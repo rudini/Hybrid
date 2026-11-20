@@ -1,0 +1,1293 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hybrid</title>
+<style>
+  /* hybrid design system
+     Black on white, flush left, one family. Colour only marks what is yours: green = stays on this Mac,
+     marker yellow = a private value (the cloud saw a placeholder, drawn as a black bar), red = left unchecked.
+     The cloud itself has no colour. No glow, no glass, no gradient: edges are lines.
+     States: hover = tint · selected = ink line or solid fill · focus = 2px ink outline · disabled = 50%. */
+  :root {
+    color-scheme: light dark;
+    /* surfaces */
+    --bg: #FFFFFF; --side: #F5F5F3; --panel: #FFFFFF; --tint: #F0F0EE; --tint-2: #E2E2DF;
+    /* ink (--accent is ink: primary action, focus, selection) */
+    --text: #000000; --muted: #5C5C5C; --line: rgba(0,0,0,.14);
+    --accent: #000000; --accent-ink: #333333; --on-accent: #FFFFFF;
+    /* roles */
+    --safe: #0A6B3C; --safe-soft: #E3F3E8;
+    --mark: #FFE84D; --accent-soft: #FFF6BF;
+    --warn: #C22A12; --warn-soft: #FCE9E4;
+    /* type: one family, six sizes, three weights */
+    --font: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --t-xs: 15px; --t-s: 17px; --t-m: 19px; --t-l: 24px; --t-xl: 32px; --t-2xl: clamp(36px, 4vw, 48px);
+    --w-ui: 500; --w-strong: 700; --w-brand: 700;
+    /* space (4px grid) */
+    --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 64px;
+    /* shape */
+    --r-xs: 3px; --r-s: 6px; --r-m: 8px; --r-l: 12px;
+    --h-s: 38px; --h-m: 46px;                 /* control heights */
+    --i-s: 18px; --i-m: 24px; --i-l: 30px;    /* icon sizes */
+    --side-w: 300px; --measure: 840px;
+    /* edges: hairline, ink line (hover), composer, modal */
+    --e-ring: 0 0 0 1px var(--line);
+    --e-1: 0 0 0 1px var(--line);
+    --e-2: 0 0 0 1px var(--text);
+    --e-3: 0 0 0 1.5px var(--text);
+    --e-4: 0 0 0 1px var(--line), 0 24px 60px rgba(0,0,0,.25);
+    /* motion */
+    --ease: cubic-bezier(.2,.8,.2,1); --fast: .15s;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121212; --side: #1A1A1A; --panel: #1C1C1C; --tint: #262626; --tint-2: #343434;
+      --text: #FFFFFF; --muted: #A8A8A8; --line: rgba(255,255,255,.12);
+      --accent: #FFFFFF; --accent-ink: #DDDDDD; --on-accent: #000000;
+      --safe: #5FD497; --safe-soft: #14301F;
+      --mark: rgba(255,232,77,.3); --accent-soft: #3A3410;
+      --warn: #FF9478; --warn-soft: #3A1A12;
+      --e-4: 0 0 0 1px var(--line), 0 24px 60px rgba(0,0,0,.7);
+    }
+  }
+
+  /* ---------- base ---------- */
+  * { box-sizing: border-box; }
+  html { scroll-padding-bottom: calc(var(--dock-h, 240px) + 16px); }  /* --dock-h: measured height of the fixed composer */
+  body { margin: 0; min-height: 100vh; display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr);
+         background: var(--bg); color: var(--text); font: var(--t-m)/1.55 var(--font); accent-color: var(--accent);
+         -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, h4, h5, h6, legend { margin: 0; font-weight: var(--w-strong); letter-spacing: -.02em; }
+  p { margin: 0; }
+  strong, b { font-weight: var(--w-strong); }
+  code { font: .88em var(--mono); overflow-wrap: anywhere; }
+  svg { width: var(--i-m); height: var(--i-m); flex: none; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; pointer-events: none; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  [hidden] { display: none !important; }
+
+  /* ---------- primitives ---------- */
+  /* caption: every hint, note and status line */
+  .sidenote, .note, .fine, .empty, .msg, .fmsg, .marklegend, .field small, .fcount, .sub {
+    font-size: var(--t-xs); line-height: 1.45; color: var(--muted); }
+  .msg, .fmsg { min-height: 1.45em; }
+  .msg.ok { color: var(--safe); }
+  .msg.bad, .fmsg.bad { color: var(--warn); }
+
+  /* buttons: .btn solid (.primary = the one main action), .retry on coloured surfaces, .iconbtn ghost, .newbtn/.gear sidebar rows */
+  .btn, .retry, .iconbtn, .newbtn, .gear { display: inline-flex; align-items: center; gap: var(--s-2); border: 0;
+    font-size: var(--t-s); font-weight: var(--w-ui); transition: background var(--fast), color var(--fast), box-shadow var(--fast); }
+  .btn, .retry, .iconbtn { border-radius: var(--r-s); }
+  .btn { min-height: var(--h-m); padding: 0 var(--s-5); background: var(--tint); font-weight: var(--w-strong); }
+  .btn:hover { background: var(--tint-2); }
+  .btn.primary { background: var(--accent); color: var(--on-accent); }
+  .btn.primary:hover { background: var(--accent-ink); }
+  .retry { justify-self: start; min-height: var(--h-s); margin-top: var(--s-1); padding: 0 var(--s-4); background: var(--panel);
+           font-weight: var(--w-strong); box-shadow: var(--e-ring); }
+  .retry:hover { box-shadow: 0 0 0 1px var(--accent); color: var(--accent-ink); }
+  .iconbtn { min-height: var(--h-s); padding: 0 var(--s-3); background: transparent; color: var(--muted); }
+  .iconbtn:hover { background: var(--tint); color: var(--text); }
+  .iconbtn svg { width: var(--i-s); height: var(--i-s); }
+  .newbtn, .gear { gap: var(--s-3); width: 100%; min-height: var(--h-m); padding: 0 var(--s-3); border-radius: var(--r-s);
+                   background: transparent; text-align: left; }
+  .newbtn { background: var(--panel); box-shadow: var(--e-1); }
+  .newbtn:hover, .gear:hover { background: var(--tint); }
+  .newbtn kbd { margin-left: auto; font: var(--t-xs) var(--font); color: var(--muted); }
+
+  /* chips: where something lives or went */
+  .badge, .filechip, .answer a.cite { display: inline-flex; align-items: center; gap: var(--s-1); padding: 2px var(--s-2);
+    border-radius: var(--r-xs); background: var(--tint); color: var(--muted); font-size: var(--t-xs); font-weight: var(--w-ui); line-height: 1.45; }
+  .badge { margin-left: auto; flex: none; white-space: nowrap; }
+  .badge.cloud { background: var(--tint-2); color: var(--text); }
+  .badge.local { background: var(--safe-soft); color: var(--safe); }
+  .badge.raw { background: var(--warn-soft); color: var(--warn); }
+  .filechip { padding: var(--s-1) var(--s-3); color: var(--text); font-weight: var(--w-ui); overflow-wrap: anywhere; }
+  .filechip svg { width: var(--i-s); height: var(--i-s); }
+  .answer a.cite { display: inline-block; color: var(--text); font-weight: var(--w-ui); text-decoration: none; transition: background var(--fast), color var(--fast); }
+  .answer a.cite:hover { background: var(--accent-soft); color: var(--accent-ink); }
+  /* a placeholder is a redaction: a black bar */
+  .tok { padding: 1px var(--s-1); border-radius: 2px; background: var(--text); color: var(--bg); font: .85em var(--mono); white-space: nowrap; }
+
+  /* tables: answer, privacy details, protocol */
+  table { width: 100%; border-collapse: collapse; font-size: var(--t-s); line-height: 1.45; }
+  th, td { padding: var(--s-2) var(--s-4) var(--s-2) 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  th { font-size: var(--t-xs); font-weight: var(--w-strong); color: var(--muted); }
+
+  /* disclosure */
+  details > summary { list-style: none; cursor: pointer; }
+  details > summary::-webkit-details-marker { display: none; }
+  .chev { width: var(--i-s); height: var(--i-s); transition: transform var(--fast) var(--ease); }
+  details[open] > summary .chev { transform: rotate(90deg); }
+
+  /* status dot */
+  .dot { width: 10px; height: 10px; margin: 7px; flex: none; border-radius: 50%; background: var(--safe); }
+  .dot.bad { background: var(--warn); }
+  .dot.wait { background: var(--muted); }
+  .spin { width: var(--i-s); height: var(--i-s); flex: none; border-radius: 50%; border: 2px solid var(--tint-2); border-top-color: var(--accent);
+          animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* the logo is a character: a screen with two eyes */
+  .eyes { overflow: visible; }
+  .face { color: var(--text); }
+  .face .scr, .face .stand { fill: none; stroke: currentColor; stroke-width: 2; }
+  .eyes .pupil { fill: currentColor; stroke: none; transition: transform .12s ease-out; }
+  .eyes .lid { transform-origin: 15px 11px; transform-box: view-box; }
+  .eyes.blink .lid { animation: blink .16s ease-in-out; }
+  @keyframes blink { 50% { transform: scaleY(.1); } }
+  .eyes.busy .pupil { animation: scan 1.4s ease-in-out infinite; transition: none; }
+  @keyframes scan { 0%, 100% { transform: translate(-3px, 0); } 50% { transform: translate(3px, 0); } }
+
+  /* ---------- sidebar ---------- */
+  aside { position: sticky; top: 0; align-self: start; height: 100vh; display: flex; flex-direction: column; gap: var(--s-1);
+          padding: var(--s-5) var(--s-3) var(--s-3); background: var(--side); border-right: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-3) var(--s-4); font-size: var(--t-l); font-weight: var(--w-brand); letter-spacing: -.045em; }
+  .brand .eyes { width: 38px; height: 33px; }
+  .history { flex: 1; min-height: 0; overflow-y: auto; margin-top: var(--s-4); }
+  .label { padding: 0 var(--s-3); font-size: var(--t-xs); letter-spacing: 0; color: var(--muted); }
+  .sidenote { padding: 0 var(--s-3); margin-bottom: var(--s-2); }
+  .history a { display: block; padding: var(--s-2) var(--s-3); border-radius: var(--r-s); color: var(--text); font-size: var(--t-s);
+               text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background var(--fast); }
+  .history a:hover { background: var(--tint); }
+  .status { display: grid; gap: var(--s-3); padding: var(--s-3); border-radius: var(--r-m); background: var(--panel);
+            box-shadow: var(--e-ring); font-size: var(--t-s); }
+  .status > div, .status .row { display: flex; align-items: flex-start; gap: var(--s-2); line-height: 1.4; }
+  .status button.row { border: 0; background: transparent; padding: 0; text-align: left; font-weight: var(--w-ui); }
+  body.private .status .cloudrow { color: var(--safe); }
+  .topbar { display: none; }
+
+  /* ---------- main + hero ---------- */
+  main { min-width: 0; padding: 0 var(--s-6); }
+  .hero { min-height: 100vh; max-width: var(--measure); margin: 0 auto; padding: var(--s-7) 0 12vh;
+          display: flex; flex-direction: column; justify-content: center; }
+  /* flush left: the buddy, the question, the instrument */
+  .halo { margin-bottom: var(--s-5); }
+  .hero-face { display: block; width: 96px; height: 83px; }
+  .hero h1 { margin-bottom: var(--s-6); font-size: var(--t-2xl); line-height: 1; letter-spacing: -.04em; }
+  .thread { max-width: var(--measure); margin: 0 auto; padding: var(--s-7) 0 calc(var(--dock-h, 260px) + 32px); }
+  body.home .thread { display: none; }
+  body:not(.home) .hero { display: none; }
+
+  /* ---------- composer: the one floating object ---------- */
+  .dock { width: 100%; }
+  body:not(.home) .dock { position: fixed; left: var(--side-w); right: 0; bottom: 0; z-index: 2; width: auto; padding: var(--s-5) var(--s-6) var(--s-4);
+                          background: linear-gradient(transparent, var(--bg) 34%); }
+  .composer { max-width: var(--measure); margin: 0 auto; border-radius: var(--r-l); background: var(--panel);
+              box-shadow: var(--e-3); transition: box-shadow var(--fast); }
+  .composer:focus-within { box-shadow: 0 0 0 3px var(--accent); }
+  body:not(.home) .composer { box-shadow: var(--e-1), 0 8px 28px -10px rgba(0,0,0,.25); }
+  body:not(.home) .composer:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 8px 28px -10px rgba(0,0,0,.25); }
+  .pill { display: flex; align-items: center; gap: var(--s-4); padding: var(--s-4) var(--s-3) var(--s-4) var(--s-4); }
+  textarea { field-sizing: content; flex: 1; min-width: 0; min-height: 28px; max-height: 240px; padding: 0; border: 0; outline: 0; resize: none;
+             background: transparent; color: var(--text); font: var(--t-l)/1.4 var(--font); }
+  body:not(.home) textarea { font-size: var(--t-m); }
+  textarea::placeholder { color: var(--muted); }
+  textarea:focus-visible { outline: none; }
+  .buddy { width: 40px; height: 35px; align-self: center; }
+  .send { flex: none; width: var(--h-m); height: var(--h-m); display: grid; place-items: center; border: 0; border-radius: var(--r-s);
+          background: transparent; color: var(--text); box-shadow: inset 0 0 0 1.5px var(--muted); transition: background var(--fast), color var(--fast); }
+  .pill:has(textarea:not(:placeholder-shown)) .send, .send.stop { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+  .send svg { stroke-width: 2.2; }
+  .send .i-stop, .send.stop .i-send { display: none; }
+  .send.stop .i-stop { display: block; }
+
+  /* tools: what to ask on the left, what stays private on the right */
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); padding: var(--s-2); border-top: 1px solid var(--line); }
+  .tool { display: flex; align-items: center; gap: var(--s-2); min-height: var(--h-s); padding: 0 var(--s-3); border: 0; border-radius: var(--r-s);
+          background: transparent; font-weight: var(--w-ui); transition: background var(--fast), color var(--fast); }
+  .tool::after { content: attr(data-l); font-size: var(--t-s); white-space: nowrap; }
+  .tool:hover { background: var(--tint); }
+  .tool[aria-expanded="true"] { background: var(--tint); box-shadow: inset 0 0 0 2px var(--text); }
+  .tool.lock[aria-pressed="true"] { background: var(--safe); color: var(--bg); }
+  .sep { flex: 1; }
+  /* private mode: the composer turns green, nothing leaves */
+  body.private .composer { --accent: var(--safe); --accent-ink: var(--safe); box-shadow: 0 0 0 3px var(--safe); }
+  body.private .buddy { color: var(--safe); }
+
+  .attached { display: flex; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-3) var(--s-4) 0; }
+  .attached:empty { display: none; }
+  body.drag::after { content: "Datei hier ablegen – sie wird nur auf diesem Mac gespeichert"; position: fixed; inset: var(--s-3); z-index: 5;
+                     display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: var(--r-l);
+                     background: color-mix(in srgb, var(--bg) 88%, transparent); font-size: var(--t-l); font-weight: var(--w-strong); color: var(--accent); }
+
+  /* folder panel: the folders hybrid may read, as tiles; sage and a check mark the connected ones */
+  .folderpanel { padding: var(--s-4); border-top: 1px solid var(--line); }
+  .fgrid { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+  .ftile { position: relative; width: 148px; padding: var(--s-3) var(--s-2); border: 0; border-radius: var(--r-m); background: transparent;
+           display: grid; justify-items: center; gap: 2px; transition: background var(--fast); }
+  .ftile:hover { background: var(--tint); }
+  .ftile .fold { width: 76px; height: 62px; margin-bottom: var(--s-1); stroke: none; }
+  .ftile .fold .back { fill: color-mix(in srgb, var(--muted) 45%, var(--panel)); }
+  .ftile .fold .front { fill: color-mix(in srgb, var(--muted) 28%, var(--panel)); stroke: color-mix(in srgb, var(--muted) 60%, var(--panel)); stroke-width: 1.5; }
+  .ftile.on .fold .back { fill: color-mix(in srgb, var(--safe) 75%, #000); }
+  .ftile.on .fold .front { fill: var(--safe); stroke: none; }
+  .ftile .fname { max-width: 132px; font-size: var(--t-s); font-weight: var(--w-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ftile .fcheck { position: absolute; top: var(--s-2); right: var(--s-5); width: 22px; height: 22px; padding: 3px;
+                   border-radius: 50%; background: var(--panel); color: var(--safe); stroke-width: 3; box-shadow: var(--e-ring); }
+  .ftile:not(.on) .fcheck { display: none; }
+  .fmsg { margin-top: var(--s-2); }
+  .factions { display: flex; gap: var(--s-2); margin-top: var(--s-3); }
+
+  /* trust: the path of your data in three numbered columns; the rule is green while it is still on this Mac */
+  .howto { list-style: none; counter-reset: step; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-5);
+           margin: var(--s-7) 0 0; padding: 0; }
+  .howto li { counter-increment: step; display: grid; gap: var(--s-1); align-content: start; padding-top: var(--s-3);
+              border-top: 3px solid var(--safe); font-size: var(--t-xs); line-height: 1.45; color: var(--muted); }
+  .howto li:last-child { border-top-color: var(--text); }
+  .howto li::before { content: counter(step); font-size: var(--t-l); font-weight: var(--w-strong); line-height: 1.1; color: var(--text); }
+  .howto li svg { display: none; }
+  .howto b { display: block; margin-bottom: 2px; color: var(--text); font-size: var(--t-s); }
+  .disclose { display: flex; align-items: center; max-width: var(--measure); margin-inline: auto; gap: var(--s-2); margin-top: var(--s-4);
+              font-size: var(--t-s); font-weight: var(--w-ui); color: var(--safe); cursor: help; }
+  .privnote { margin-top: var(--s-2); font-size: var(--t-s); color: var(--muted); }
+  body:not(.home) :is(.howto, .privnote), body.private .privnote, body.private .howto li:last-child { display: none; }
+  body:not(.home) .disclose { margin-top: var(--s-2); font-size: var(--t-xs); }
+  body:not(.home) .disclose svg { width: var(--i-s); height: var(--i-s); }
+
+  /* ---------- a turn ---------- */
+  .turn { margin-bottom: var(--s-8); scroll-margin-top: var(--s-6); }
+  .turn + .turn { padding-top: var(--s-7); border-top: 1px solid var(--line); }
+  .turn h2 { margin-bottom: var(--s-5); font-size: var(--t-xl); line-height: 1.2; letter-spacing: -.03em; overflow-wrap: anywhere; }
+  .tabs { display: flex; gap: var(--s-5); margin-bottom: var(--s-5); border-bottom: 1px solid var(--line); }
+  .tabs button { display: inline-flex; align-items: center; gap: var(--s-2); margin-bottom: -1px; padding: 0 0 var(--s-2); border: 0;
+                 border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-size: var(--t-s); font-weight: var(--w-ui);
+                 transition: color var(--fast); }
+  .tabs button svg { width: var(--i-s); height: var(--i-s); }
+  .tabs button:hover { color: var(--text); }
+  .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
+  .tabs .count, .tabs .scount { color: var(--muted); }
+  .tabs button.warn { color: var(--warn); }
+
+  /* sources: one calm row above the answer (strip), a grid in the Quellen tab */
+  .sources { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-2); margin-bottom: var(--s-5); }
+  .strip { display: flex; gap: var(--s-2); margin-bottom: var(--s-5); }
+  .strip > .card { flex: 1 1 0; min-width: 0; }
+  .strip > .card.more { flex: 0 0 auto; }
+  .strip:empty, .sources:empty { display: none; }
+  /* a source tile is a small poster in the site's own colour, its initial cropped large in the corner;
+     files are green (read locally) */
+  .card { --c-bg: hsl(var(--h, 0) 80% 94%); --c-ink: hsl(var(--h, 0) 65% 20%); --c-ghost: hsl(var(--h, 0) 75% 87%);
+          position: relative; overflow: hidden; display: flex; flex-direction: column; gap: var(--s-3); min-height: 124px; padding: var(--s-3) var(--s-4);
+          border-radius: var(--r-m); background: var(--c-bg); color: var(--c-ink); text-decoration: none; font-size: var(--t-s); line-height: 1.25;
+          transition: box-shadow var(--fast); }
+  @media (prefers-color-scheme: dark) {
+    .card { --c-bg: hsl(var(--h, 0) 40% 17%); --c-ink: hsl(var(--h, 0) 80% 88%); --c-ghost: hsl(var(--h, 0) 40% 25%); } }
+  .card.file { --c-bg: var(--safe-soft); --c-ink: var(--safe); }
+  /* web tiles keep their large initial; file tiles have none (it ran under "lokal gelesen") */
+  a.card::after { content: attr(data-i); position: absolute; right: -.03em; bottom: -.2em; font-size: 132px; font-weight: var(--w-strong);
+                  line-height: 1; letter-spacing: -.06em; color: var(--c-ghost); pointer-events: none; }
+  .card.more { --c-bg: var(--tint); --c-ink: var(--text); }
+  .card > * { position: relative; z-index: 1; }
+  a.card:hover, .card.more:hover { box-shadow: 0 0 0 2px var(--c-ink); }
+  .card .t { font-weight: var(--w-strong); letter-spacing: -.01em; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+             overflow: hidden; overflow-wrap: break-word; }
+  .card .m { display: flex; align-items: center; gap: var(--s-2); margin-top: auto; min-width: 0; font-size: var(--t-xs); font-weight: var(--w-ui); }
+  .card .m > span:not(.badge):not(.fav) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card.file .m .kind { display: none; }
+  .card .m .badge { margin-left: auto; }
+  .card.file .badge { margin-left: 0; }
+  .fav { width: var(--i-m); height: var(--i-m); flex: none; display: grid; place-items: center; border-radius: var(--r-xs);
+         background: hsl(var(--h, 0) 65% 26%); color: #fff; font-size: 13px; font-weight: var(--w-strong); }
+  .fav svg { width: 15px; height: 15px; }
+  .card.file .fav { background: var(--safe); color: var(--bg); }
+  .card.more { min-width: 112px; justify-content: center; align-items: center; gap: var(--s-2); border: 0; font-weight: var(--w-strong); cursor: pointer; }
+  .card.more .stack { display: flex; }
+  .card.more .stack .fav { margin-left: -5px; box-shadow: 0 0 0 2px var(--c-bg); }
+  .card.more .stack .fav:first-child { margin-left: 0; }
+
+  /* messages: privacy verdict, alert, notice share one surface */
+  .privacy, .alert, .notice { margin-bottom: var(--s-5); border-radius: var(--r-m); background: var(--tint); font-size: var(--t-s); }
+  /* privacy verdict: the product's promise, one calm line with a seal */
+  .privacy > summary { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--r-m); }
+  .privacy > summary > svg { padding: var(--s-2); box-sizing: content-box; border-radius: 50%; background: var(--panel); color: var(--muted); }
+  .privacy .sumtxt { display: grid; gap: 2px; min-width: 0; }
+  .privacy .verdict { line-height: 1.35; }
+  .privacy .more { margin-left: auto; flex: none; display: flex; align-items: center; gap: var(--s-1); color: var(--muted); font-size: var(--t-xs); font-weight: var(--w-ui); }
+  .privacy.ok { background: var(--safe-soft); } .privacy.ok .verdict, .privacy.ok > summary > svg { color: var(--safe); }
+  .privacy.mid { background: var(--accent-soft); } .privacy.mid .verdict, .privacy.mid > summary > svg { color: var(--accent-ink); }
+  .privacy.warn { background: var(--warn-soft); } .privacy.warn .verdict, .privacy.warn > summary > svg { color: var(--warn); }
+  .turn.finished .privacy > summary > svg { animation: seal .5s var(--ease); }
+  @keyframes seal { 0% { transform: scale(1.4) rotate(-12deg); opacity: 0; } 60% { transform: scale(.94); } 100% { transform: none; opacity: 1; } }
+  .sent { margin: 0; max-height: 320px; overflow: auto; padding: var(--s-3); border-radius: var(--r-s); background: var(--panel);
+          box-shadow: var(--e-1); font: 14px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+  .sent .tok { padding: 0 3px; border-radius: 3px; background: var(--text); color: var(--bg); }
+  .outbox details { border-top: 1px solid var(--line); padding: var(--s-2) 0; }
+  .outbox summary { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: baseline; font-weight: var(--w-ui); }
+  .outbox summary small { color: var(--muted); font-weight: 400; }
+  .outbox .save { margin-top: var(--s-2); }
+  .privacy[open] .pbody { background: var(--panel); margin: 0 var(--s-2) var(--s-2); border-radius: var(--r-s); padding-top: var(--s-4); }
+  .tool.fetchoff::after { content: "Web: nur Suche"; }
+  textarea::selection { background: color-mix(in srgb, var(--text) 14%, transparent); }
+  .pbody { display: grid; gap: var(--s-4); padding: var(--s-1) var(--s-4) var(--s-4) calc(var(--i-m) + 44px); }  /* summary padding + seal + gap */
+  .pbody h4 { margin-bottom: var(--s-1); font-size: var(--t-s); letter-spacing: 0; }
+  .pbody ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--s-1); }
+  .pbody li { display: flex; gap: var(--s-2); align-items: baseline; overflow-wrap: anywhere; }
+  .pbody li .badge { margin-left: 0; }
+  .pbody .scroll { overflow-x: auto; }
+  .pbody .fine { margin-top: var(--s-2); }
+
+  .alert, .notice { display: grid; grid-template-columns: auto 1fr; column-gap: var(--s-4); row-gap: var(--s-1); align-items: start; padding: var(--s-4); }
+  .alert { background: var(--warn-soft); }
+  .alert .spot { grid-row: span 4; width: 72px; height: 72px; color: var(--warn); stroke-width: 1.5; }
+  .alert strong, .notice strong { display: flex; align-items: center; gap: var(--s-2); }
+  .alert strong { color: var(--warn); }
+  .alert strong svg, .notice strong svg { width: var(--i-s); height: var(--i-s); }
+  .notice p { color: var(--muted); }
+  .alert details { font-size: var(--t-xs); color: var(--muted); }
+  .alert > :not(.spot) { grid-column: 2; }
+  .notice > * { grid-column: 1 / -1; }
+
+  .now { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-4); color: var(--muted); font-size: var(--t-s); }
+  .now .nowtxt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .turn.finished .now { display: none; }
+
+  .steplist { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); font-size: var(--t-s); }
+  .steplist li { display: flex; gap: var(--s-2); color: var(--muted); overflow-wrap: anywhere; }
+  .steplist li svg { width: var(--i-s); height: var(--i-s); margin-top: 4px; }
+  .steplist li.gate { color: var(--safe); }
+  .steplist li.fail { color: var(--warn); }
+
+  /* the answer: reading comes first */
+  .answer { max-width: 68ch; line-height: 1.55; overflow-wrap: anywhere; }
+  .answer > :first-child { margin-top: 0; }
+  .answer p, .answer ul, .answer ol { margin: 0 0 var(--s-4); }
+  .answer li { margin: var(--s-1) 0; }
+  .answer h3, .answer h4, .answer h5, .answer h6 { margin: var(--s-6) 0 var(--s-2); font-size: var(--t-l); line-height: 1.3; }
+  .answer code { padding: 2px var(--s-1); border-radius: var(--r-xs); background: var(--tint); }
+  .answer pre { padding: var(--s-4); border-radius: var(--r-s); background: var(--tint); overflow-x: auto; line-height: 1.5; }
+  .answer pre code { padding: 0; background: none; overflow-wrap: normal; }
+  .answer table { display: block; overflow-x: auto; margin: var(--s-2) 0 var(--s-5); }
+  .answer td { min-width: 7ch; hyphens: manual; }
+  /* marker yellow: a value this Mac put back in */
+  .answer mark.pv, .pbody mark, .marklegend span { padding: 0 3px; border-radius: 2px; background: var(--mark); color: inherit; }
+  .answer.busy:empty::before { content: ""; display: block; width: 62%; height: 14px; border-radius: var(--r-xs);
+    background: linear-gradient(90deg, var(--tint) 0 30%, var(--tint-2) 50%, var(--tint) 70%) 0 / 300% 100%;
+    animation: shimmer 1.4s linear infinite; }
+  @keyframes shimmer { to { background-position: -150% 0; } }
+  .marklegend { margin-top: var(--s-1); }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); margin-top: var(--s-3); }
+  .ftile .fremove { font-size: var(--t-xs); color: var(--muted); text-decoration: underline; }
+  .auditlist th:nth-child(n+4), .auditlist td:nth-child(n+4), .auditlist td:first-child { white-space: nowrap; }
+  .auditlist th:nth-child(n+4), .auditlist td:nth-child(n+4) { text-align: right; }
+  .auditlist tr.group td { padding-top: var(--s-5); font-weight: var(--w-strong); color: var(--text); text-align: left; white-space: normal; }
+  .actions .note { margin-left: auto; display: flex; align-items: center; gap: var(--s-1); }
+  .actions .note svg { width: var(--i-s); height: var(--i-s); }
+  .turn:has(.answer.busy) .actions { visibility: hidden; }
+
+  /* ---------- dialogs: settings, protocol ---------- */
+  dialog { width: min(680px, calc(100vw - var(--s-6))); padding: 0; border: 0; border-radius: var(--r-l); background: var(--panel); color: var(--text);
+           box-shadow: var(--e-4); }
+  #auditdlg { width: min(960px, calc(100vw - var(--s-6))); }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  .dlg { display: grid; gap: var(--s-5); padding: var(--s-6) var(--s-6) var(--s-5); max-height: calc(100vh - 48px); overflow: auto; }
+  .dlg .foot { position: sticky; bottom: calc(-1 * var(--s-5)); background: var(--panel); padding: var(--s-3) 0 var(--s-5); border-top: 1px solid var(--line); }
+  .dlg h2 { font-size: var(--t-l); line-height: 1.3; }
+  .dlg fieldset { display: grid; gap: var(--s-3); min-width: 0; margin: 0; padding: 0; border: 0; }
+  .dlg legend { margin-bottom: var(--s-3); padding: 0; font-size: var(--t-m); letter-spacing: -.01em; }
+  .field { display: grid; gap: var(--s-1); font-size: var(--t-s); }
+  .field > span { font-weight: var(--w-ui); }
+  .field input { min-height: var(--h-m); padding: 0 var(--s-3); border: 0; border-radius: var(--r-s); background: var(--tint); color: var(--text); font: var(--t-m) var(--font); }
+  .field input:focus-visible { outline-offset: 0; }
+  .choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-2); }
+  .choice { display: flex; align-items: center; gap: var(--s-2); min-height: var(--h-m); padding: var(--s-2) var(--s-3); border-radius: var(--r-s); background: var(--tint);
+            font-size: var(--t-s); line-height: 1.3; font-weight: var(--w-ui); cursor: pointer; transition: background var(--fast); }
+  .choice:hover { background: var(--tint-2); }
+  .choice:has(input:checked) { background: var(--panel); box-shadow: inset 0 0 0 2px var(--accent); }
+  .check { display: flex; gap: var(--s-2); align-items: center; font-size: var(--t-s); color: var(--muted); }
+  .dlg .row { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; }
+  .foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s-2); }
+  .foot .msg { flex: 1 0 100%; }
+  .foot .msg:empty { display: none; }
+  .foot code { margin-right: auto; }
+  .auditlist { max-height: 55vh; overflow: auto; }
+  th { white-space: nowrap; overflow-wrap: normal; }
+  .auditlist th { position: sticky; top: 0; background: var(--panel); }
+
+  /* ---------- small screens, zoom ---------- */
+  @media (max-width: 860px) {
+    html { scroll-padding-top: 70px; }
+    body { grid-template-columns: minmax(0, 1fr); }
+    aside { display: none; }
+    .topbar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-4);
+              background: var(--side); border-bottom: 1px solid var(--line); }
+    .topbar .brand { padding: 0; font-size: var(--t-m); }
+    .topbar .gate { display: flex; align-items: center; font-size: var(--t-xs); color: var(--muted); }
+    .topbar .dot { margin: 0 var(--s-2) 0 var(--s-1); }
+    .topbar .newbtn { width: auto; margin-left: auto; }
+    .topbar .newbtn kbd { display: none; }
+    .topbar .gear { width: var(--h-m); padding: 0; justify-content: center; }
+    main { padding: 0 var(--s-4); }
+    .hero { min-height: calc(100vh - 64px); }
+    body:not(.home) .dock { left: 0; padding: var(--s-4) var(--s-3) var(--s-2); }
+    body:not(.home) .disclose { display: none; }
+    .turn h2 { font-size: var(--t-l); }
+    .pbody { padding-left: var(--s-4); }
+    .choices, .howto { grid-template-columns: 1fr; }
+    .strip { flex-wrap: wrap; } .strip > .card { flex-basis: 40%; }
+    .alert { grid-template-columns: 1fr; } .alert .spot { display: none; } .alert > :not(.spot) { grid-column: 1; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body class="home">
+<header class="topbar">
+  <div class="brand"><svg class="eyes face" viewBox="0 0 30 26" aria-hidden="true"><rect class="scr" x="3" y="3" width="24" height="16" rx="4.5"/><g class="lid"><circle class="pupil" cx="11.5" cy="11" r="1.9"/><circle class="pupil" cx="18.5" cy="11" r="1.9"/></g><path class="stand" d="M7 23.5h16"/></svg>hybrid</div>
+  <span class="gate"><span class="dot"></span>Prüfung aktiv</span>
+  <button class="newbtn" type="button" data-new>Neues Gespräch</button>
+  <button class="gear" type="button" data-settings aria-label="Einstellungen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+</header>
+<aside aria-label="Seitenleiste">
+  <div class="brand">
+    <svg class="eyes face" viewBox="0 0 30 26" aria-hidden="true"><rect class="scr" x="3" y="3" width="24" height="16" rx="4.5"/><g class="lid"><circle class="pupil" cx="11.5" cy="11" r="1.9"/><circle class="pupil" cx="18.5" cy="11" r="1.9"/></g><path class="stand" d="M7 23.5h16"/></svg>
+    hybrid
+  </div>
+  <button class="newbtn" id="new" type="button" data-new>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Neues Gespräch<kbd aria-hidden="true">⌘K</kbd>
+  </button>
+  <button class="gear" type="button" data-settings><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Einstellungen</button>
+  <button class="gear" type="button" id="openaudit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8l3 3v13H5V4z"/><path d="M8.5 10h7M8.5 13.5h7M8.5 17h4"/></svg>Protokoll</button>
+  <div class="history"><h2 class="label" id="hist-label">Verlauf</h2><p class="sidenote">Gespräche werden nicht gespeichert.</p><nav id="history" aria-labelledby="hist-label"></nav></div>
+  <div class="status">
+    <button class="row" type="button" id="localstatus" data-settings-row><span class="dot wait" id="localdot"></span><span id="localtxt">Lokales Modell wird geprüft …</span></button>
+    <div title="" id="folderrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z"/></svg><span id="foldertxt">Ordner …</span></div>
+    <div class="cloudrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6-1.5A4.5 4.5 0 0 1 17.5 18z"/></svg><span class="cloudname"></span><span id="cloudoff" hidden>Online-KI aus (Privat-Modus)</span></div>
+  </div>
+</aside>
+<main>
+  <section class="hero" id="hero">
+    <div class="halo"><svg class="eyes face hero-face" viewBox="0 0 30 26" role="img" aria-label="hybrid"><rect class="scr" x="3" y="3" width="24" height="16" rx="4.5"/><g class="lid"><circle class="pupil" cx="11.5" cy="11" r="1.9"/><circle class="pupil" cx="18.5" cy="11" r="1.9"/></g><path class="stand" d="M7 23.5h16"/></svg></div>
+    <h1>Was möchten Sie wissen?</h1>
+    <div class="dock" id="dock">
+      <form class="composer" id="form">
+        <div class="attached" id="attached" aria-live="polite"></div>
+        <div class="pill">
+          <label for="q" class="sr">Frage</label>
+          <svg class="eyes face buddy" id="buddy" viewBox="0 0 30 26" aria-hidden="true"><rect class="scr" x="3" y="3" width="24" height="16" rx="4.5"/><g class="lid"><circle class="pupil" cx="11.5" cy="11" r="1.9"/><circle class="pupil" cx="18.5" cy="11" r="1.9"/></g><path class="stand" d="M7 23.5h16"/></svg>
+          <textarea id="q" rows="1" placeholder="Frage stellen …" autofocus></textarea>
+          <button class="send" id="send" type="submit" aria-label="Senden">
+            <svg class="i-send" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            <svg class="i-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/></svg>
+          </button>
+        </div>
+        <input type="file" id="file" class="sr" multiple tabindex="-1" aria-hidden="true">
+        <div class="tools" role="toolbar" aria-label="Werkzeuge">
+          <button class="tool" type="button" id="foldersbtn" data-l="Ordner" aria-expanded="false" aria-controls="folderpanel" title="Ordner verbinden – hybrid liest nur verbundene Ordner" aria-label="Ordner">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg></button>
+          <button class="tool" type="button" data-q="Fassen Sie die hochgeladene Datei zusammen." data-l="Zusammenfassen" title="Datei zusammenfassen" aria-label="Datei zusammenfassen">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h7l4 4v11a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM15 4v4h4M10 12h6M10 15.5h6"/><path d="M4 8v12a1 1 0 0 0 1 1h9"/></svg></button>
+          <button class="tool" type="button" data-q="Was gibt es Neues zu " data-l="Web" title="Im Web suchen" aria-label="Im Web suchen">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></button>
+          <span class="sep" aria-hidden="true"></span>
+          <button class="tool lock" id="privmode" data-l="Privat" type="button" aria-pressed="false" title="Privat-Modus: nur das lokale Modell antwortet, nichts geht in die Cloud" aria-label="Privat-Modus">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path class="shackle" d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/><circle cx="12" cy="15.2" r="1.2" fill="currentColor" stroke="none"/></svg></button>
+          <button class="tool" id="attach" data-l="Anhang" type="button" title="Datei nur für dieses Gespräch hinzufügen (oder in die Seite ziehen)" aria-label="Datei hinzufügen">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7L9.2 17.2a1.7 1.7 0 0 1-2.4-2.4L14.5 7"/></svg></button>
+        </div>
+        <div class="folderpanel" id="folderpanel" hidden>
+          <div class="fgrid" id="fgrid"></div>
+          <p class="fmsg" id="fmsg" role="status"></p>
+          <div class="factions">
+            <button class="btn" type="button" id="choosefolder" title="Einen beliebigen Ordner freigeben">Ordner wählen …</button>
+          </div>
+        </div>
+      </form>
+      <ol class="howto" aria-label="So schützt hybrid Ihre Daten">
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2.5"/><path d="M8 20h8M12 16v4"/></svg><span><b>Lokal gelesen</b><span id="howlocal">Ihr eigenes Modell liest die Dateien.</span></span></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span><b>Geprüft</b>Erkannte Namen, Nummern, Adressen werden ersetzt – automatisch, nicht lückenlos.</span></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6-1.5A4.5 4.5 0 0 1 17.5 18z"/></svg><span><b>Nur Platzhalter</b>Die Cloud sieht <span class="tok">[PERSON_1]</span> statt Namen.</span></li>
+      </ol>
+      <p class="disclose" title="Frage und Dateiinhalte werden vor dem Senden automatisch geprüft; erkannte private Werte gehen nur als Platzhalter in die Cloud. Was die Prüfung nicht erkennt, geht so raus. Sensible Dateien liest nur das lokale Modell."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span id="disclosetxt">Erkannte private Werte gehen nur als Platzhalter in die Cloud – ausser Firmennamen, die Sie selbst tippen</span></p>
+      <p class="privnote">Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: <b>Privat</b> einschalten – dann geht nichts in die Cloud. Oder «Mandant A» statt des Firmennamens schreiben.</p>
+    </div>
+  </section>
+  <div class="thread" id="thread"></div>
+  <div class="sr" id="live" role="status" aria-live="polite"></div>
+</main>
+<dialog id="auditdlg" aria-labelledby="audit-title">
+  <div class="dlg">
+    <h2 id="audit-title">Protokoll: was diesen Mac verlassen hat</h2>
+    <p class="note">Jeder Eintrag ist ein Text, der an die Online-KI, eine Suchmaschine oder eine Webseite ging – mit Zeichenzahl und Anzahl ersetzter privater Werte. Läuft Ihr lokales Modell auf einem anderen Gerät, steht auch jede Datei darin, die es gelesen hat – auch im Privat-Modus.</p>
+    <div class="auditlist" id="auditlist"></div>
+    <div class="foot"><code id="auditpath" class="note"></code><button class="btn primary" type="button" id="closeaudit">Schliessen</button></div>
+  </div>
+</dialog>
+<dialog id="settings" aria-labelledby="set-title">
+  <form class="dlg" id="setform" novalidate>
+    <h2 id="set-title">Einstellungen</h2>
+    <fieldset>
+      <legend>Online-KI (plant und sucht im Web)</legend>
+      <div class="choices">
+        <label class="choice"><input type="radio" name="cloud" value="claude">Claude (empfohlen)</label>
+        <label class="choice"><input type="radio" name="cloud" value="codex">Codex</label>
+        <label class="choice"><input type="radio" name="cloud" value="opencode">OpenCode</label>
+      </div>
+      <label class="field"><span>Modell (optional)</span><input type="text" name="cloud_model" autocomplete="off" spellcheck="false">
+        <small>Claude stammt von Anthropic, Codex von OpenAI; OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text. Die Sperre für Webseiten nach Dateizugriff wirkt voll nur mit Claude; Codex und OpenCode sind experimentell. Modell leer lassen für das Standardmodell. Bei OpenCode: anbieter/modell. Ein Wechsel beginnt ein neues Gespräch.</small></label>
+    </fieldset>
+    <fieldset>
+      <legend>Lokales Modell (liest Ihre Dateien)</legend>
+      <label class="field"><span>Server-Adresse</span><input type="url" name="local_url" autocomplete="off" spellcheck="false" required>
+        <small>Zum Beispiel http://localhost:1234/v1 (LM Studio) oder http://localhost:11434/v1 (Ollama). Unverschlüsseltes HTTP nur auf diesem Mac oder über Tailscale.</small></label>
+      <label class="check" id="remote" hidden><input type="checkbox" name="confirm_remote">Ich vertraue diesem Server; er darf meine Dateien ungeschwärzt lesen.</label>
+      <label class="field"><span>API-Key</span><input type="password" name="local_api_key" autocomplete="new-password" spellcheck="false">
+        <small id="keyhint">Nur nötig, wenn der Server einen verlangt.</small></label>
+      <label class="check" id="clearkey" hidden><input type="checkbox" name="clear_api_key">Gespeicherten Key löschen</label>
+      <label class="field"><span>Modellname</span><input type="text" name="local_model" list="models" autocomplete="off" spellcheck="false" required>
+        <datalist id="models"></datalist></label>
+      <div class="row"><button class="btn" type="button" id="test">Verbindung testen</button><p class="msg" id="testmsg" role="status"></p></div>
+    </fieldset>
+    <p class="note">Gespeichert in <code id="cfgpath"></code>, der API-Key separat in <code id="envpath"></code> (Variable <code>HYBRID_LOCAL_API_KEY</code>). Beide nur für Ihr Benutzerkonto lesbar; der Key wird nie an diese Seite zurückgegeben.</p>
+    <div class="foot"><p class="msg" id="savemsg" role="status"></p>
+      <button class="btn" type="button" id="cancel">Abbrechen</button><button class="btn primary" type="submit" id="save">Speichern</button></div>
+  </form>
+</dialog>
+<script nonce="__NONCE__">
+const TOKEN = "__TOKEN__";
+const CLOUDS = { claude: "Claude (Anthropic)", codex: "Codex (OpenAI)", opencode: "OpenCode" };
+let CLOUD = CLOUDS["__CLOUD__"] || "__CLOUD__";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const say = (text) => { $("live").textContent = ""; setTimeout(() => { $("live").textContent = text; }, 50); };
+const smooth = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+const showCloud = () => { for (const n of document.querySelectorAll(".cloudname")) n.textContent = CLOUD; };
+showCloud();
+const ICON = {
+  search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>',
+  globe: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
+  file: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/></svg>',
+  chip: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7.5 7 9 4-1.5 7-5 7-9V6z"/></svg>',
+  dot: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/></svg>',
+  warn: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2 20h20zM12 10v4M12 17v.5"/></svg>',
+  answer: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+  sources: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v14H4zM13 5h7v14h-7z"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>',
+  retry: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg>',
+  steps: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h2M5 12h2M5 18h2M10 6h9M10 12h9M10 18h9"/></svg>',
+  folder: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z"/></svg>',
+  chev: '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
+};
+const SPOT_UNPLUGGED = `<svg class="spot" viewBox="0 0 80 80" aria-hidden="true">
+  <rect x="8" y="14" width="40" height="30" rx="5"/><path d="M20 52h16M28 44v8"/>
+  <path d="M48 29h6a6 6 0 0 1 6 6v4"/><rect x="54" y="39" width="12" height="9" rx="2"/><path d="M57 48v6M63 48v6"/>
+  <path d="M60 64v6M54 68l-4 3M66 68l4 3" stroke-dasharray="2 4"/></svg>`;
+const typeOf = (tok, val) => /\b(CHF|EUR|USD|Fr\.)\b|[€$£]/.test(val) ? "Betrag" : (TYPE[tok.slice(1).split("_")[0]] || "Angabe");
+const TYPE = { ORG: "Firma", PERSON: "Person", EMAIL: "E-Mail", PHONE: "Telefon", ADDRESS: "Adresse", URL: "Adresse/Pfad", DATE: "Datum",
+               ACCOUNT: "Nummer/Konto", AHV: "AHV-Nummer", IBAN: "IBAN", SECRET: "Schlüssel", PII: "Persönliche Angabe", CARD: "Kartennummer" };
+const TOOL = { read_file: "Datei an Cloud", list_files: "Liste der Dateinamen an Cloud", ask_local: "Ergebnis des lokalen Modells an Cloud",
+               prompt: "Ihre Frage an Cloud", WebSearch: "Suchbegriff an Suchmaschine", WebFetch: "Webseite abgerufen",
+               local_read: "Datei an lokales Modell", local_search: "Suche des lokalen Modells", local_task: "Auftrag an lokales Modell" };
+const hue = (s) => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);  // a steady colour per site
+// where the local model runs: on this Mac, or on another device of the user (then files go there raw)
+let DEV = { left: "Ihren Mac", on: "dem Mac", host: null };
+const what = (e) => (e.host ? `Gerät «${e.host.split(".")[0]}»: ` : "") + (e.tool === "prompt" ? ((e.paths || [])[0] ? `«${e.paths[0]}${e.chars_out > 80 ? " …" : ""}»` : "Ihre Frage (geprüft)") : e.tool === "local_task" ? "Aufgabe (ungeschwärzt)"
+  : e.tool === "list_files" || e.tool === "local_search" ? "Muster " + (e.paths || []).join(", ")
+  : /^Web/.test(e.tool) ? (e.paths || []).join(", ") : (e.paths || []).map(base).join(", "));
+
+// A value this Mac put in for a placeholder arrives as U+E000 token U+E002 value U+E001; the cloud only saw the token.
+const MARKED = /([^]*)([^]*)/g;
+let typed = "";  // the current question: a value from it is marked as well, with its own explanation
+const marks = (html) => html.replace(MARKED, (_, tok, val) => `<mark class="pv" title="${typed.includes(val)
+  ? `Aus Ihrer Frage – die Cloud sah dafür nur ${tok}` : `Erst auf diesem Mac eingesetzt – die Cloud sah nur ${tok}`}">${val}<span class="sr"> (privater Wert, die Cloud sah nur einen Platzhalter)</span></mark>`);
+const plain = (s) => s.replace(MARKED, "$2");   // for copying: the real values
+const tokens = (s) => s.replace(MARKED, "$1");  // inside a link: never a real value, so a click cannot carry one away
+
+function inline(s) {
+  return marks(esc(s)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => `<a class="cite" href="${tokens(u)}" target="_blank" rel="noopener noreferrer">${t}</a>`));
+}
+
+// shortcut: minimal Markdown (paragraphs, headings, lists, tables, code, links, bold). Swap in a vetted renderer
+// only if answers need more, and keep it local: the page shows real, unredacted values.
+function md(src) {
+  const out = []; let para = [], list = null, code = null;
+  const endPara = () => { if (para.length) out.push("<p>" + para.map(inline).join("<br>") + "</p>"); para = []; };
+  const endList = () => { if (list) out.push(`</${list}>`); list = null; };
+  let table = null;
+  const cells = (l) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => inline(c.trim()));
+  const endTable = () => {
+    if (!table) return;
+    const [head, ...rows] = table.filter((r) => !/^\s*\|?\s*:?-{2,}/.test(r));
+    out.push("<table><thead><tr>" + cells(head).map((c) => `<th scope="col">${c}</th>`).join("") + "</tr></thead><tbody>"
+      + rows.map((r) => "<tr>" + cells(r).map((c) => `<td>${c}</td>`).join("") + "</tr>").join("") + "</tbody></table>");
+    table = null;
+  };
+  const pre = (lines) => "<pre><code>" + marks(esc(lines.join("\n"))) + "</code></pre>";
+  for (const line of src.split("\n")) {
+    if (code) { if (line.startsWith("```")) { out.push(pre(code)); code = null; } else code.push(line); continue; }
+    if (line.startsWith("```")) { endPara(); endList(); endTable(); code = []; continue; }
+    if (/^\s*\|.*\|\s*$/.test(line)) { endPara(); endList(); (table ||= []).push(line); continue; }
+    endTable();
+    let m;
+    if ((m = line.match(/^(#{1,4})\s+(.*)/))) { endPara(); endList(); const h = m[1].length + 2; out.push(`<h${h}>${inline(m[2])}</h${h}>`); continue; }
+    if ((m = line.match(/^\s*([-*]|\d+\.)\s+(.*)/))) {
+      endPara(); const t = /\d/.test(m[1]) ? "ol" : "ul";
+      if (list !== t) { endList(); out.push(`<${t}>`); list = t; }
+      out.push(`<li>${inline(m[2])}</li>`); continue;
+    }
+    if (!line.trim()) { endPara(); endList(); continue; }
+    endList(); para.push(line);
+  }
+  if (code) out.push(pre(code));
+  endTable(); endPara(); endList();
+  return out.join("");
+}
+
+const base = (p) => String(p).split("/").filter(Boolean).pop() || String(p);
+// input: what the cloud sent (search terms and URLs keep their placeholders); shown: local file arguments restored
+function step(name, input, shown = {}) {
+  const f = (k) => shown[k] ?? input[k];
+  switch (name) {
+    case "WebSearch": return [ICON.search, "Websuche: " + (input.query || ""), null];
+    case "WebSearchResult": return [ICON.dot, `${(input.urls || []).length} Treffer`, { webs: input.urls || [] }];
+    case "WebFetch": return [ICON.globe, "Liest Webseite " + (input.url || ""), { web: input.url }];
+    case "mcp__hybrid__list_files": return [ICON.file, "Dateiliste anfordern", null];
+    case "mcp__hybrid__read_file": return [ICON.file, "Datei anfordern: " + base(f("path") || ""), { file: f("path") }];
+    case "mcp__hybrid__ask_local": return [ICON.chip, "Auftrag ans lokale Modell: " + (f("task") || ""), { files: f("paths") || [] }];
+    default: return [ICON.dot, name, null];
+  }
+}
+
+// Gate lines from the server mark file cards. Order matters: "ungeprüft" must not count as checked.
+function gateStatus(msg) {
+  let m;
+  if ((m = msg.match(/^an Cloud, ungeprüft \(upload_anyway\): (.+)$/))) return [m[1], "raw", "ungeprüft", "ungeprüft an Cloud (Ausnahmeliste)"];
+  if ((m = msg.match(/^an Cloud: (.+?) \((\d+) Stellen ersetzt\)$/)))
+    return [m[1], "cloud", "an Cloud", m[2] === "0" ? "geprüft an Cloud · nichts Privates gefunden" : `geprüft an Cloud · ${m[2]} Stellen ersetzt`];
+  if ((m = msg.match(/^bleibt lokal \(([^)]*)\): (.+)$/))) return [m[2], "local", "bleibt lokal", m[1] === "Sperrliste" ? "gesperrt (Sperrliste)" : "gesperrt: als sensibel erkannt"];
+  if ((m = msg.match(/^lokales Modell liest: (.+?)(?: \(ab Zeichen \d+\))?$/))) return [m[1], "local", "lokal gelesen", DEV.host ? `vom lokalen Modell auf dem Gerät ${DEV.host} gelesen` : "nur vom lokalen Modell gelesen"];
+  return null;
+}
+
+let running = false;
+function addTurn(question) {
+  document.body.classList.remove("home");
+  const n = $("thread").children.length + 1;
+  const el = document.createElement("article");
+  el.className = "turn"; el.id = "turn-" + n; el.setAttribute("aria-labelledby", el.id + "-q");
+  el.innerHTML = `<h2 id="${el.id}-q">${esc(question)}</h2>
+    <div class="tabs" role="tablist" aria-label="Ansicht dieser Antwort">
+      <button role="tab" type="button" data-tab="answer" aria-selected="true">${ICON.answer}Antwort</button>
+      <button role="tab" type="button" data-tab="sources" aria-selected="false" tabindex="-1">${ICON.sources}Quellen <span class="count">0</span></button>
+      <button role="tab" type="button" data-tab="steps" aria-selected="false" tabindex="-1">${ICON.steps}Schritte <span class="scount">0</span></button>
+    </div>
+    <div class="panel" data-panel="answer" role="tabpanel">
+      <div class="strip"></div>
+      <details class="privacy"><summary>${ICON.shield}<span class="sumtxt"><strong class="verdict">Datenschutz wird geprüft …</strong><span class="sub"></span></span>
+        <span class="more">Details ${ICON.chev}</span></summary><div class="pbody"></div></details>
+      <p class="now"><span class="spin"></span><span class="nowtxt">Arbeitet …</span></p>
+      <div class="alerts"></div>
+      <div class="answer busy" aria-busy="true"></div>
+      <div class="actions"><button class="iconbtn copy" type="button">${ICON.copy}<span>Kopieren</span></button><button class="iconbtn again" type="button" hidden>${ICON.retry}<span>Nochmals fragen</span></button><span class="note"></span></div>
+    </div>
+    <div class="panel" data-panel="sources" role="tabpanel" hidden><div class="sources"></div></div>
+    <div class="panel" data-panel="steps" role="tabpanel" hidden><ol class="steplist"></ol></div>`;
+  $("thread").append(el);
+  const h = document.createElement("a"); h.href = "#" + el.id; h.textContent = question; $("history").append(h);
+  el.scrollIntoView({ behavior: smooth(), block: "start" });
+
+  const showTab = (name) => {
+    for (const b of el.querySelectorAll("[data-tab]")) { b.setAttribute("aria-selected", String(b.dataset.tab === name)); b.tabIndex = b.dataset.tab === name ? 0 : -1; }
+    for (const p of el.querySelectorAll("[data-panel]")) p.hidden = p.dataset.panel !== name;
+  };
+  el.querySelector(".tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
+  el.querySelector(".tabs").addEventListener("keydown", (e) => {  // ARIA tabs: arrows move between the enabled tabs
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    const tabs = [...el.querySelectorAll("[data-tab]:not(:disabled)")], i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    const next = e.key === "Home" ? tabs[0] : e.key === "End" ? tabs.at(-1) : tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+    e.preventDefault(); showTab(next.dataset.tab); next.focus();
+  });
+
+  // sources: full list in the Quellen tab, the first four (files first, one per site) in the strip above the answer
+  const sources = el.querySelector(".sources"), strip = el.querySelector(".strip"), cards = new Map();
+  const renderStrip = () => {
+    const all = [...cards.values()].sort((a, b) => b.classList.contains("file") - a.classList.contains("file"));
+    const seen = new Set(), pick = [];
+    for (const c of all) { const k = c.dataset.host || c.title; if (!seen.has(k)) { seen.add(k); pick.push(c); } }
+    strip.replaceChildren(...pick.slice(0, all.length > 4 ? 3 : 4).map((c) => { const m = c.cloneNode(true); m.classList.add("mini"); return m; }));
+    if (all.length > 4) {
+      const rest = all.filter((c) => !pick.slice(0, 3).includes(c));
+      const more = document.createElement("button"); more.type = "button"; more.className = "card mini more";
+      more.setAttribute("aria-label", `${rest.length} weitere Quellen zeigen`);
+      more.innerHTML = `<span class="stack">${rest.slice(0, 3).map((c) => c.querySelector(".fav").outerHTML).join("")}</span>+${rest.length}`;
+      more.onclick = () => showTab("sources");
+      strip.append(more);
+    }
+    el.querySelector(".count").textContent = cards.size;
+  };
+  const web = (url, title) => {
+    let u; try { u = new URL(url); } catch { return; }
+    if (!/^https?:$/.test(u.protocol)) return;
+    const host = u.hostname.replace(/^www\./, "");
+    let a = cards.get(u.href);
+    if (!a) {
+      a = document.createElement("a");
+      a.className = "card"; a.href = u.href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.title = u.href; a.dataset.host = host;
+      a.dataset.i = host[0].toUpperCase(); a.style.setProperty("--h", hue(host));  // the tile takes the site's colour
+      a.innerHTML = `<span class="t"></span><span class="m"><span class="fav" aria-hidden="true" style="--h:${hue(host)}">${esc(host[0].toUpperCase())}</span><span>${esc(host)}</span></span>`;
+      // until the answer names the page: its path reads better than the bare site name
+      const path = decodeURIComponent(u.pathname).replace(/\/+$/, "").split("/").filter(Boolean).pop() || "";
+      a.querySelector(".t").textContent = path ? path.replace(/[-_]+/g, " ").replace(/\.\w{2,5}$/, "") : host;
+      cards.set(u.href, a); sources.append(a);
+    }
+    if (title) a.querySelector(".t").textContent = title;
+    renderStrip();
+  };
+  const file = (path) => {
+    const name = base(path || "");
+    if (!name) return null;
+    if (!cards.has("file:" + name)) {
+      const folder = !/\.[A-Za-z0-9]{1,5}$/.test(name);  // no extension: the cloud named a folder
+      const d = document.createElement("div");
+      d.className = "card file" + (folder ? " folder" : ""); d.title = name;
+      if (!folder) d.dataset.i = name.split(".").pop().toUpperCase();
+      d.innerHTML = `<span class="t"></span><span class="m"><span class="fav">${folder ? ICON.folder : ICON.file}</span><span class="kind">${folder ? "Ordner" : "Datei"}</span><span class="badge">${folder ? "durchsucht" : "angefordert"}</span></span>`;
+      d.querySelector(".t").textContent = name.replace(/([_.\-])/g, "$1\u200b");  // break file names at _ . - only
+      cards.set("file:" + name, d); sources.append(d); renderStrip();
+    }
+    return cards.get("file:" + name);
+  };
+
+  const steplist = el.querySelector(".steplist");
+  let fails = 0;
+  const log = (icon, text, cls) => {
+    const li = document.createElement("li"); li.innerHTML = icon; li.append(text); if (cls) li.className = cls;
+    steplist.append(li);
+    el.querySelector(".scount").textContent = steplist.children.length;
+    el.querySelector(".nowtxt").textContent = text;
+    if (cls === "fail") { fails++; el.querySelector('[data-tab="steps"]').classList.add("warn"); }
+  };
+
+  const alerts = el.querySelector(".alerts");
+  const alert = (title, text, detail, retry, kind = "alert") => {
+    const box = document.createElement("div"); box.className = kind; box.setAttribute("role", kind === "alert" ? "alert" : "status");
+    box.innerHTML = (kind === "alert" ? SPOT_UNPLUGGED : "") + `<strong>${kind === "alert" ? ICON.warn : ICON.dot}<span></span></strong><p></p>`;
+    box.querySelector("strong span").textContent = title; box.querySelector("p").textContent = text;
+    if (detail) {
+      const d = document.createElement("details"); d.innerHTML = "<summary>Technische Details</summary><code></code>";
+      d.querySelector("code").textContent = detail; box.append(d);
+    }
+    if (retry) {
+      const b = document.createElement("button"); b.type = "button"; b.className = "retry"; b.textContent = "Nochmals fragen";
+      b.onclick = () => { if (!running) submit(question); }; box.append(b);
+    }
+    alerts.append(box);
+  };
+  let localDown = false;
+  const fail = (msg) => {
+    log(ICON.warn, msg, "fail");
+    if (/local model not reachable/.test(msg)) {
+      if (localDown) return; localDown = true;
+      alert("Das lokale Modell ist nicht erreichbar",
+        `Dateien, die es lesen sollte, haben ${DEV.left} nicht verlassen. Prüfen Sie unter Einstellungen die Verbindung und fragen Sie dann nochmals.`,
+        msg, true);
+      checkLocal();
+    }
+  };
+
+  // privacy ledger of this turn: a verdict sentence first, the evidence in the details
+  let outbox = null;
+  let items = [], audit = null, finished = false, summaries = 0, localonly = false, notRun = false, incomplete = false;
+  const status = new Map();  // file name -> [class, short, long]
+  const privacy = () => {
+    const by = (c) => [...status].filter(([, s]) => s[0] === c);
+    const local = by("local"), cloud = by("cloud"), raw = by("raw");
+    const sent = items.filter((i) => i[3]);
+    const fromQ = sent.filter((i) => i[2] === "Ihre Frage").length;
+    const split = () => fromQ && fromQ < sent.length ? ` (${fromQ} aus Ihrer Frage, ${sent.length - fromQ} aus Dateien)` : fromQ ? " (aus Ihrer Frage)" : "";
+    const readLocally = local.filter(([, s]) => s[1] === "lokal gelesen").length;
+    const p = el.querySelector(".privacy");
+    let kind = "", verdict = "Datenschutz wird geprüft …";
+    if (notRun) { kind = ""; verdict = "Nicht ausgeführt – es wurde nichts gesendet."; }
+    else if (incomplete) { kind = "warn"; verdict = "Unvollständig abgebrochen – was bis dahin gesendet wurde, steht im Protokoll."; }
+    else if (localonly) { kind = "ok"; verdict = "Privat-Modus: nichts ging in die Cloud – nur Ihr lokales Modell hat geantwortet" + (DEV.host ? ` (auf dem Gerät ${DEV.host}; Dateiinhalte gingen dorthin).` : "."); }
+    else if (raw.length) { kind = "warn"; verdict = `${raw.length} Datei${raw.length === 1 ? "" : "en"} ging${raw.length === 1 ? "" : "en"} ungeprüft an die Cloud.`; }
+    else if (summaries) {
+      kind = "mid";
+      verdict = `Eine Zusammenfassung aus ${readLocally || local.length} Datei${(readLocally || local.length) === 1 ? "" : "en"} ging an ${CLOUD.split(" ")[0]}` +
+        (sent.length ? ` – ${sent.length} private Wert${sent.length === 1 ? "" : "e"} durch Platzhalter ersetzt` + split() + "." : ".");
+    }
+    else if (sent.length) { kind = "mid"; verdict = `${sent.length} erkannte${sent.length === 1 ? "r" : ""} private${sent.length === 1 ? "r" : ""} Wert${sent.length === 1 ? "" : "e"} ging${sent.length === 1 ? "" : "en"} nur als Platzhalter an die Cloud.`; }
+    else if (finished) { kind = "ok"; verdict = `Keine erkannten privaten Werte haben ${DEV.left} verlassen.`; }
+    p.className = "privacy " + kind;
+    p.querySelector(".verdict").textContent = verdict;
+    const files = local.length + cloud.length + raw.length;
+    p.querySelector(".sub").textContent = summaries && !cloud.length && !raw.length
+      ? `Die Dateien selbst blieben auf ${DEV.on}; gelesen hat sie das lokale Modell` + (DEV.host ? ` auf dem Gerät ${DEV.host}.` : ".")
+      : files
+      ? `${files} Datei${files === 1 ? "" : "en"}: ` + [local.length && `${local.length} blieb${local.length === 1 ? "" : "en"} auf ${DEV.on}`,
+         cloud.length && `${cloud.length} geprüft in die Cloud`, raw.length && `${raw.length} ungeprüft`].filter(Boolean).join(", ")
+      : (finished ? "Keine Dateien verwendet." : "");
+    const li = ([name, s]) => `<li><span class="badge ${s[0]}">${esc(s[2])}</span>${esc(name)}</li>`;
+    const list = (rows, none) => rows.length ? `<ul>${rows.map(li).join("")}</ul>` : `<p class="empty">${none}</p>`;
+    el.querySelector(".pbody").innerHTML = `
+      <div><h4>Ihre Frage</h4><p>Vor dem Senden an ${esc(CLOUD)} automatisch geprüft: erkannte private Werte gingen nur als Platzhalter raus (unten «Gefunden in: Ihre Frage»). Firmennamen, die Sie selbst tippen, gehen unverändert raus (sonst fände die Websuche nichts). Passwörter, Schlüssel und Kartennummern werden blockiert. Was die Prüfung nicht erkennt, geht so raus, wie Sie es tippen.</p></div>
+      <div><h4>${DEV.host ? `Ging nicht in die Cloud – nur an das lokale Modell auf ${esc(DEV.host)}` : "Hat Ihren Mac nicht verlassen"}</h4>${list(local, "Keine Datei.")}</div>
+      <div><h4>Dateien als Text an die Cloud, nach automatischer Prüfung</h4>${list(cloud, summaries ? "Keine Datei selbst – nur eine geprüfte Zusammenfassung (unten «Was genau an die Cloud ging»)." : "Keine Datei.")}</div>
+      ${raw.length ? `<div><h4>An die Cloud, ungeprüft (Ausnahmeliste upload_anyway)</h4>${list(raw, "")}</div>` : ""}
+      <div><h4>Erkannte private Werte</h4>${items.length ? `<div class="scroll"><table>
+        <thead><tr><th scope="col">Echter Wert (nur hier)</th><th scope="col">Erkannt als</th><th scope="col">Gefunden in</th><th scope="col">An die Cloud</th></tr></thead>
+        <tbody>${items.map(([tok, val, src, sent]) => `<tr><td>${esc(val)}</td><td>${esc(typeOf(tok, val))}</td><td>${esc(src || "–")}</td><td>${sent
+          ? `nur als Platzhalter <span class="tok">${esc(tok)}</span>` : "nicht gesendet"}</td></tr>`).join("")}</tbody>
+        </table></div>` : '<p class="empty">In dieser Antwort keine neuen Werte.</p>'}
+        <p class="fine">Die Erkennung läuft automatisch auf diesem Mac und kann Werte übersehen oder falsch einordnen. In der Antwort sind Werte, die erst dieser Mac eingesetzt hat, <mark>so markiert</mark>. Unmarkierte Werte stammen nicht aus der Ersetzung, etwa aus Webquellen oder aus Text, den die Prüfung nicht erkannt hat.</p></div>
+      ${outbox && outbox.length ? `<div class="outbox"><h4>Was genau an die Cloud ging</h4>
+        <p class="fine">Die Cloud bekommt nie eine Datei, nur Text. Hier steht er Zeichen für Zeichen, wie er gesendet wurde; <span class="tok">[PERSON_1]</span> usw. sind Platzhalter.</p>
+        ${outbox.map((o, i) => `<details data-i="${i}"><summary>${esc(o.label)} <small>${o.text.length.toLocaleString("de-CH")} Zeichen${o.replaced ? ` · ${o.replaced} ersetzt` : ""}</small></summary>
+          <pre class="sent">${esc(o.text).replace(/\[[A-Z]+_\d+\]/g, '<span class="tok">$&</span>')}</pre>
+          <button class="btn save" type="button" data-save="${i}">Als Textdatei speichern</button></details>`).join("")}</div>` : ""}
+      ${audit ? `<div><h4>Protokoll dieser Antwort</h4>${audit.entries.length ? `<div class="scroll"><table>
+        <thead><tr><th scope="col">Zeit</th><th scope="col">Was</th><th scope="col">Was genau</th><th scope="col">Zeichen</th><th scope="col">Ersetzt</th></tr></thead>
+        <tbody>${audit.entries.map((e) => `<tr><td>${esc((e.ts || "").slice(11, 16))}</td><td>${esc(TOOL[e.tool] || e.tool)}</td><td>${esc(what(e))}</td><td>${e.chars_out}</td><td>${e.redacted}</td></tr>`).join("")}</tbody>
+        </table></div>` : '<p class="empty">Keine Einträge.</p>'}
+        <p class="fine">Erfasst: Ihre Frage, Dateien, Dateilisten, Ergebnisse des lokalen Modells, Websuchen und Webseiten. Vollständiges Protokoll: <code>${esc(audit.path)}</code></p></div>` : ""}`;
+  };
+  privacy();
+  el.querySelector(".pbody").addEventListener("click", (e) => {  // save one sent text as a file, on this Mac only
+    const b = e.target.closest("[data-save]"); if (!b || !outbox) return;
+    const o = outbox[+b.dataset.save];
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([o.text], { type: "text/plain;charset=utf-8" }));
+    a.download = "an-die-cloud-" + o.label.toLowerCase().replace(/[^a-z0-9äöü]+/g, "-").replace(/^-|-$/g, "") + ".txt";
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  const gate = (msg) => {
+    const g = gateStatus(msg);
+    if (/^lokales Ergebnis an Cloud/.test(msg)) { summaries++; privacy(); }
+    if (g) {
+      const prev = status.get(g[0]);
+      // the strictest fact wins: a file that went to the cloud stays "an Cloud" even if the local model reads it later,
+      // and a file the gate kept local is never shown as sent
+      const rank = (s) => s && (s[0] === "raw" ? 3 : s[0] === "cloud" ? 2 : s[1] === "bleibt lokal" ? 4 : 1);
+      if (!prev || rank(g.slice(1)) > rank(prev)) status.set(g[0], g.slice(1));
+      const [cls, short] = status.get(g[0]);
+      const b = file(g[0])?.querySelector(".badge"); if (b) { b.className = "badge " + cls; b.textContent = short; }
+      renderStrip(); privacy();
+    }
+    log(ICON.shield, msg, "gate");
+  };
+
+  const answer = el.querySelector(".answer");
+  let pending = false;
+  const render = (raw) => {
+    if (pending) return; pending = true;
+    requestAnimationFrame(() => { pending = false; typed = esc(question); answer.innerHTML = md(raw); });
+  };
+  const stopping = () => { el.querySelector(".nowtxt").textContent = "Wird gestoppt …"; };
+  const done = (raw, how) => {
+    finished = true;
+    el.classList.add("finished");
+    typed = esc(question); answer.innerHTML = md(raw); answer.classList.remove("busy"); answer.removeAttribute("aria-busy");
+    if (answer.querySelector("mark.pv")) {
+      const lg = document.createElement("p"); lg.className = "marklegend";
+      lg.innerHTML = "<span>Hinterlegt</span> = erst bei Ihnen eingesetzt; die Cloud sah dort nur einen Platzhalter.";
+      answer.after(lg);
+    }
+    for (const m of raw.matchAll(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g)) web(tokens(m[2]), plain(m[1]));  // titles from the answer
+    if (how === "Abgebrochen." && !raw.trim())
+      alert("Abgebrochen", "Was bis dahin an die Cloud ging, steht im Datenschutz-Kasten.", null, true, "notice");
+    for (const c of cards.values()) {  // nothing may stay "angefordert" once the run is over
+      const b = c.querySelector(".badge");
+      if (b && b.textContent === "angefordert") b.textContent = "nicht gelesen";
+    }
+    renderStrip();
+    privacy();
+    const n = steplist.children.length;
+    for (const [tab, count] of [["sources", cards.size], ["steps", n]]) el.querySelector(`[data-tab="${tab}"]`).disabled = !count;
+    if (!n && how !== "Abgebrochen.") el.querySelector(".note").textContent = "";
+    else {
+      const link = document.createElement("button"); link.type = "button"; link.className = "iconbtn";
+      link.innerHTML = ICON.steps; link.append(how === "Abgebrochen." ? "abgebrochen" : `${n} Arbeitsschritt${n === 1 ? "" : "e"}` + (fails ? ` · ${fails} Problem${fails === 1 ? "" : "e"}` : ""));
+      link.onclick = () => n && showTab("steps");
+      el.querySelector(".note").replaceChildren(link);
+    }
+    const again = el.querySelector(".again"); again.hidden = false; again.onclick = () => { if (!running) submit(question); };
+    const btn = el.querySelector(".copy");
+    btn.hidden = !raw.trim();
+    btn.onclick = async () => {
+      try { await navigator.clipboard.writeText(plain(raw)); btn.lastChild.textContent = "Kopiert"; say("Antwort kopiert."); }
+      catch { btn.lastChild.textContent = "Kopieren fehlgeschlagen"; say("Kopieren fehlgeschlagen."); }
+      setTimeout(() => { btn.lastChild.textContent = "Kopieren"; }, 1800);
+    };
+    say(how);
+  };
+  return { web, file, log, gate, fail, alert, render, done, stopping,
+           anonymized: (list) => { items = list; privacy(); },
+           sentTexts: (list) => { outbox = list; privacy(); },
+           localOnly: () => { localonly = true; privacy(); },
+           failed: () => { if (steplist.children.length) incomplete = true; else notRun = true; privacy(); },
+           audited: (a) => { audit = a; privacy(); } };
+}
+
+// the composer is fixed at the bottom; its height changes (labels, long input, attachments), so the thread
+// keeps exactly that much room below the last answer
+new ResizeObserver(([e]) => document.documentElement.style.setProperty("--dock-h", e.borderBoxSize[0].blockSize + "px"))
+  .observe($("dock"));
+
+function setRunning(on) {
+  running = on;
+  for (const svg of document.querySelectorAll("svg.eyes")) svg.classList.toggle("busy", on);
+  $("send").classList.toggle("stop", on);
+  $("send").setAttribute("aria-label", on ? "Stoppen" : "Senden");
+  for (const b of document.querySelectorAll("[data-new], [data-settings]")) b.disabled = on;
+}
+
+let current = null, privateMode = false;
+$("privmode").addEventListener("click", () => {
+  privateMode = !privateMode;
+  $("privmode").setAttribute("aria-pressed", String(privateMode));
+  document.body.classList.toggle("private", privateMode);
+  $("disclosetxt").textContent = privateMode ? "Privat-Modus: nichts geht in die Cloud" : "Erkannte private Werte gehen nur als Platzhalter in die Cloud – ausser Firmennamen, die Sie selbst tippen";
+  document.querySelector(".cloudname").hidden = privateMode; $("cloudoff").hidden = !privateMode;
+  const webbtn = document.querySelector('.tool[data-l="Web"]');  // the local model has no internet
+  webbtn.disabled = privateMode; webbtn.title = privateMode ? "Im Privat-Modus gibt es keine Websuche" : "Im Web suchen";
+  $("q").placeholder = privateMode ? "Frage nur an Ihr lokales Modell …" : (document.body.classList.contains("home") ? "Frage stellen …" : "Folgefrage stellen …");
+  say(privateMode ? "Privat-Modus an: nur das lokale Modell antwortet." : "Privat-Modus aus.");
+});
+let conv = crypto.randomUUID();  // this tab's conversation; a reload or "Neues Gespräch" starts a new one
+async function ask(question, note = "") {
+  const t = current = addTurn(question);
+  let raw = "", how = "Antwort fertig.", busyElsewhere = false;
+  setRunning(true); say("Frage gesendet, Antwort wird erstellt.");
+  try {
+    const res = await fetch("/ask?t=" + encodeURIComponent(TOKEN), {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: question + note, conv, local: privateMode, only_uploads: !!note }),
+    });
+    if (res.status === 409) { busyElsewhere = true; throw new Error("busy"); }
+    if (!res.ok) throw new Error(`Server antwortet mit ${res.status}.`);
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value;
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+        let ev; try { ev = JSON.parse(line); } catch { continue; }
+        if (ev.type === "text") { raw += ev.text; t.render(raw); }
+        else if (ev.type === "log") { if (!gateStatus(ev.msg) && /not reachable|error|Fehler/i.test(ev.msg)) t.fail(ev.msg); else t.gate(ev.msg); }
+        else if (ev.type === "error") { how = "Fehler."; t.alert("Das hat nicht geklappt", ev.msg, null, /Code/.test(ev.msg)); }
+        else if (ev.type === "stopped") { how = "Abgebrochen."; t.log(ICON.dot, "Von Ihnen abgebrochen"); }
+        else if (ev.type === "privacy") t.anonymized(ev.items);
+        else if (ev.type === "localonly") t.localOnly();
+        else if (ev.type === "audit") t.audited(ev);
+        else if (ev.type === "outbox") t.sentTexts(ev.items);
+        else if (ev.type === "fetchlock") fetchOff(ev.on);
+        else if (ev.type === "tool") {
+          const [icon, text, src] = step(ev.name, ev.input, ev.shown);
+          if (ev.name !== "WebSearchResult") t.log(icon, text);
+          for (const u of [src?.web, ...(src?.webs || [])]) if (u) t.web(u);
+          if (src?.file) t.file(src.file);
+          for (const f of src?.files || []) t.file(f);
+        }
+      }
+    }
+  } catch (err) {
+    how = "Fehler."; t.failed();
+    if (busyElsewhere) t.alert("Gerade läuft schon eine Frage", "hybrid beantwortet eine Frage nach der anderen, vielleicht in einem anderen Fenster. Warten Sie kurz und fragen Sie dann nochmals.", null, true, "notice");
+    else t.alert("Verbindung zum hybrid-Server unterbrochen", "Bitte hybrid neu starten und diese Seite neu laden.", `${err.message} – im Terminal: hybrid --ui`, false);
+  } finally {
+    t.done(raw, how);
+    setRunning(false);
+    $("q").focus();
+  }
+}
+
+let uploadDir = null, attached = [];
+async function upload(files) {
+  for (const f of files) {
+    const chip = document.createElement("span"); chip.className = "filechip"; chip.innerHTML = ICON.file; chip.append(f.name + " …");
+    $("attached").append(chip);
+    try {
+      const res = await fetch(`/upload?t=${encodeURIComponent(TOKEN)}&name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
+      if (!res.ok) throw new Error(res.status === 400 ? "zu gross (max. 50 MB) oder ungültig" : `Fehler ${res.status}`);
+      const r = await res.json(); uploadDir = r.dir; attached.push(r.name); chip.lastChild.textContent = r.name; loadInfo();
+      say(`${r.name} hinzugefügt.`);
+    } catch (err) { chip.lastChild.textContent = `${f.name}: ${err.message}`; chip.style.color = "var(--warn)"; say(`${f.name}: ${err.message}`); }
+  }
+  $("q").focus();
+}
+$("attach").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", (e) => { upload([...e.target.files]); e.target.value = ""; });
+let depth = 0;
+document.addEventListener("dragenter", (e) => { e.preventDefault(); if (depth++ === 0) document.body.classList.add("drag"); });
+document.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; document.body.classList.remove("drag"); } });
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", (e) => {
+  e.preventDefault(); depth = 0; document.body.classList.remove("drag");
+  upload([...e.dataTransfer.files]);
+});
+
+const stop = () => { if (!running) return; current?.stopping(); say("Wird gestoppt."); fetch("/stop?t=" + encodeURIComponent(TOKEN), { method: "POST" }); };
+function submit(q) {
+  if (document.body.classList.contains("home")) document.body.append($("dock"));
+  $("q").placeholder = privateMode ? "Frage nur an Ihr lokales Modell …" : "Folgefrage stellen …";
+  // Names stay out of the prompt (they can carry personal data); list_files returns them through the gate.
+  // the question is about the uploads only: name their folder so the cloud does not search the connected ones
+  const note = attached.length ? `\n\n(Es geht nur um ${attached.length === 1 ? "die Datei, die ich" : `die ${attached.length} Dateien, die ich`} hochgeladen habe. Sie liegen in ${uploadDir}; list_files mit dem Muster ${uploadDir}/* zeigt sie. Lies keine anderen Dateien.)` : "";
+  attached = []; $("attached").innerHTML = "";
+  ask(q, note);
+}
+$("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (running) return stop();
+  const q = $("q").value.trim();
+  if (!q) return;
+  $("q").value = ""; $("q").style.height = "";
+  if (asked.at(-1) !== q) asked.push(q);
+  recall = asked.length; draft = "";
+  submit(q);
+});
+// earlier questions of this page, like a shell history: ↑ in the first line goes back, ↓ in the last line forward
+const asked = []; let recall = 0, draft = "";
+const showRecalled = (text) => {
+  const q = $("q"); q.value = text; q.style.height = ""; q.style.height = q.scrollHeight + "px";
+  q.setSelectionRange(text.length, text.length);
+};
+$("q").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!running) $("form").requestSubmit(); return; }
+  if (e.isComposing || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return;
+  const v = e.target.value, at = e.target.selectionStart;
+  const untouched = v === "" || v === (recall < asked.length ? asked[recall] : draft);
+  if (e.key === "ArrowUp" && recall > 0 && untouched && !v.slice(0, at).includes("\n")) {
+    if (recall === asked.length) draft = v;  // keep what was typed, ↓ brings it back
+    e.preventDefault(); showRecalled(asked[--recall]);
+  } else if (e.key === "ArrowDown" && recall < asked.length && untouched && !v.slice(at).includes("\n")) {
+    e.preventDefault(); recall++; showRecalled(recall === asked.length ? draft : asked[recall]);
+  }
+});
+$("q").addEventListener("input", (e) => { e.target.style.height = ""; e.target.style.height = e.target.scrollHeight + "px"; });
+for (const b of document.querySelectorAll("[data-q]")) {
+  b.addEventListener("click", () => {
+    $("q").value = b.dataset.q; $("q").focus(); $("q").setSelectionRange(9e9, 9e9);
+    $("folderpanel").hidden = true; $("foldersbtn").setAttribute("aria-expanded", "false");
+  });
+}
+async function newThread() {
+  if (running) return;
+  if ($("thread").children.length && !confirm("Dieses Gespräch schliessen und ein neues beginnen?")) return;
+  conv = crypto.randomUUID();
+  resetView(); say("Neues Gespräch.");
+}
+// after file contents went to the cloud, this conversation may still search but not open web pages
+function fetchOff(on) {
+  const w = document.querySelector('.tool[data-l="Web"]');
+  w.classList.toggle("fetchoff", on);
+  if (!privateMode) w.title = on ? "In diesem Gespräch nur Websuche: Dateiinhalte gingen an die Cloud, darum öffnet sie keine Webseiten mehr. Suchbegriffe stehen im Protokoll." : "Im Web suchen";
+}
+function resetView() {
+  fetchOff(false); $("q").style.height = "";
+  $("thread").innerHTML = ""; $("history").innerHTML = "";
+  $("hero").append($("dock"));
+  document.body.classList.add("home");
+  $("q").placeholder = "Frage stellen …"; $("q").focus();
+}
+
+// settings
+const dlg = $("settings"), sf = $("setform");
+const api = (path, body) => fetch(`${path}?t=${encodeURIComponent(TOKEN)}`, body === undefined ? {} :
+  { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const fill = (c) => {
+  for (const r of sf.cloud) r.checked = r.value === c.cloud;
+  sf.cloud_model.value = c.cloud_model; sf.local_url.value = c.local_url; sf.local_model.value = c.local_model;
+  sf.local_api_key.value = ""; sf.clear_api_key.checked = false;
+  sf.local_api_key.placeholder = c.local_api_key_set ? "gespeichert – leer lassen, um ihn zu behalten" : "kein Key gespeichert";
+  $("clearkey").hidden = !c.local_api_key_set;
+  $("remote").hidden = true; sf.confirm_remote.checked = false;
+  $("cfgpath").textContent = c.config_path; $("envpath").textContent = c.env_path;
+};
+async function openSettings() {
+  if (running) return;
+  $("testmsg").textContent = ""; $("savemsg").textContent = "";
+  const res = await api("/settings");
+  if (!res.ok) return;
+  fill(await res.json());
+  dlg.showModal(); sf.local_url.focus();
+}
+for (const b of document.querySelectorAll("[data-settings], [data-settings-row]")) b.addEventListener("click", openSettings);
+$("openaudit").addEventListener("click", async () => {
+  const r = await (await api("/audit")).json();
+  $("auditpath").textContent = r.path;
+  // one group per question (a "prompt" entry starts it), newest first; times as 00:22, the date once per group
+  const groups = [];
+  for (const e of [...r.entries].reverse()) {
+    if (e.tool === "prompt" || !groups.length) groups.push([]);
+    groups.at(-1).push(e);
+  }
+  const day = (ts) => ts ? `${ts.slice(8, 10)}.${ts.slice(5, 7)}.${ts.slice(0, 4)}, ${ts.slice(11, 16)}` : "";
+  $("auditlist").innerHTML = r.entries.length ? `<table><thead><tr><th scope="col">Zeit</th><th scope="col">Was</th><th scope="col">Was genau</th><th scope="col">Zeichen</th><th scope="col">Ersetzt</th></tr></thead><tbody>${
+    groups.reverse().map((g) => `<tr class="group"><td colspan="5">${g[0].tool === "prompt" && (g[0].paths || [])[0] ? esc(g[0].paths[0].slice(0, 60)) + (g[0].paths[0].length > 60 ? " …" : "") + " · " : g[0].tool === "prompt" ? "Frage · " : "Ohne Frage · "}${esc(day(g[0].ts))}</td></tr>` +
+      g.map((e) => `<tr><td>${esc((e.ts || "").slice(11, 16))}</td><td>${esc(TOOL[e.tool] || e.tool)}</td><td>${esc(what(e))}</td><td>${e.chars_out}</td><td>${e.redacted}</td></tr>`).join("")).join("")
+  }</tbody></table>` : '<p class="note">Noch nichts – bisher hat nichts diesen Mac verlassen.</p>';
+  $("auditdlg").showModal();
+});
+$("closeaudit").addEventListener("click", () => $("auditdlg").close());
+
+// folders: connect or disconnect with one click; the panel says what hybrid may read
+const FOLDER_ART = '<svg class="fold" viewBox="0 0 64 52" aria-hidden="true"><path class="back" d="M4 8a4 4 0 0 1 4-4h16l6 6h26a4 4 0 0 1 4 4v30a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z"/><path class="front" d="M2 18a4 4 0 0 1 4-4h52a4 4 0 0 1 4 4v26a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4z"/></svg>';
+const CHECK = '<svg class="fcheck" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>';
+async function loadFolders() {
+  const r = await (await api("/folders")).json();
+  $("fgrid").replaceChildren(...r.folders.map((f) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "ftile" + (f.connected ? " on" : ""); b.title = f.path;
+    b.setAttribute("aria-pressed", String(f.connected));
+    b.setAttribute("aria-label", `${f.name}: ${f.connected ? "verbunden, zum Trennen klicken" : "nicht verbunden, zum Verbinden klicken"}`);
+    b.innerHTML = FOLDER_ART + CHECK + `<span class="fname"></span><span class="fcount"></span>`;
+    b.querySelector(".fname").textContent = f.name;
+    b.querySelector(".fcount").textContent = f.connected ? "Freigegeben ✓" : f.items === null ? "Zugriff erlauben" : "Freigeben";
+    if (f.connected) { const x = document.createElement("span"); x.className = "fremove"; x.textContent = "Entfernen"; b.append(x); }
+    b.onclick = () => setFolder(f.path, !f.connected, f.name);
+    return b;
+  }));
+  const on = r.folders.filter((f) => f.connected).length;
+  $("fmsg").className = "fmsg";
+  $("fmsg").textContent = on ? `hybrid liest nur ${on === 1 ? "den grünen Ordner" : "die " + on + " grünen Ordner"} – nichts sonst auf Ihrem Mac. Anhänge gelten nur für ein Gespräch.`
+                            : "Kein Ordner freigegeben – hybrid sieht keine Dateien.";
+  return r.folders.filter((f) => f.connected).map((f) => f.name);
+}
+async function setFolder(path, connect, name) {
+  const res = await api("/folders", { path, connect });
+  const r = await res.json();
+  if (!res.ok) { $("fmsg").className = "fmsg bad"; $("fmsg").textContent = r.error; return; }
+  say(`${name} ${connect ? "verbunden" : "getrennt"}.`);
+  suggestFor(await loadFolders()); loadInfo();
+}
+// after the user changes the folders: a first question that names exactly the green ones. Only our own
+// suggestion is replaced or removed, never text the user typed; focus stays where it is.
+let suggested = "";
+function suggestFor(names) {
+  const q = $("q");
+  if (q.value.trim() && q.value !== suggested) return;
+  const list = names.map((n) => `«${n}»`);
+  suggested = !list.length ? ""
+    : list.length === 1 ? `Fassen Sie den Inhalt des Ordners ${list[0]} zusammen: Welche Dateien gibt es, und worum geht es?`
+    : `Fassen Sie den Inhalt der Ordner ${list.slice(0, -1).join(", ")} und ${list.at(-1)} zusammen: Welche Dateien gibt es, und worum geht es?`;
+  q.value = suggested; q.style.height = ""; if (suggested) q.style.height = q.scrollHeight + "px";
+  if (suggested) say(`Vorschlag in der Eingabe: ${suggested}`);
+}
+$("foldersbtn").addEventListener("click", async () => {
+  const open = $("folderpanel").hidden;
+  $("folderpanel").hidden = !open; $("foldersbtn").setAttribute("aria-expanded", String(open));
+  if (open) await loadFolders();
+});
+$("choosefolder").addEventListener("click", async () => {
+  $("fmsg").className = "fmsg"; $("fmsg").textContent = "Wählen Sie im macOS-Dialog einen Ordner …";
+  const res = await api("/folders/choose", {});
+  const r = await res.json();
+  if (!res.ok) { $("fmsg").className = "fmsg bad"; $("fmsg").textContent = r.error; return; }
+  const names = await loadFolders(); loadInfo();
+  if (r.name) suggestFor(names);
+});
+
+// sidebar: is the local model reachable, and which folders can the tools see
+async function checkLocal() {
+  $("localdot").className = "dot wait"; $("localtxt").textContent = "Lokales Modell wird geprüft …";
+  try {
+    const r = await (await api("/settings/test", {})).json();
+    $("localdot").className = "dot" + (r.ok ? "" : " bad");
+    $("localtxt").textContent = r.ok ? "Lokales Modell bereit" : "Lokales Modell offline";
+  } catch { $("localdot").className = "dot bad"; $("localtxt").textContent = "hybrid-Server nicht erreichbar"; }
+}
+async function loadInfo() {
+  try {
+    const r = await (await api("/info")).json();
+    const names = r.folders.map((f) => f.name).join(", ");
+    $("foldertxt").textContent = `${names} – ${r.capped ? "500+" : r.files} Datei${r.files === 1 ? "" : "en"}`;
+    $("folderrow").title = r.folders.map((f) => f.path).join("\n");
+    const dev = r.local_host && `«${r.local_host.split(".")[0]}»`;  // rogers-mac-mini.tail….ts.net -> «rogers-mac-mini»
+    DEV = dev ? { left: `diesen Mac und das Gerät ${dev}`, on: `diesem Mac und dem Gerät ${dev}`, host: dev, full: r.local_host }
+              : { left: "Ihren Mac", on: "dem Mac", host: null, full: null };
+    $("howlocal").textContent = dev ? `Das lokale Modell auf dem Gerät ${dev} (privates Netz) liest die Dateien.` : "Ihr eigenes Modell liest die Dateien.";
+    $("howlocal").title = r.local_host || "";
+  } catch {}
+}
+checkLocal(); loadInfo();
+
+const allEyes = () => document.querySelectorAll("svg.eyes");
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function look(x, y) {
+  for (const svg of allEyes()) {
+    const r = svg.getBoundingClientRect();
+    if (!r.width) continue;
+    const k = svg.viewBox.baseVal.width / r.width;  // screen px to viewBox units
+    for (const c of svg.querySelectorAll(".pupil")) {
+      const cx = r.left + c.cx.baseVal.value / k, cy = r.top + c.cy.baseVal.value / k;
+      const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy) || 1, m = Math.min(3, d / 50);
+      c.style.transform = `translate(${(dx / d * m).toFixed(2)}px, ${(dy / d * m).toFixed(2)}px)`;
+    }
+  }
+}
+let pointer = null;
+document.addEventListener("pointermove", (e) => {
+  if (still() || pointer) return;
+  pointer = requestAnimationFrame(() => { pointer = null; look(e.clientX, e.clientY); });
+});
+$("q").addEventListener("input", () => {  // while typing, the buddy reads along
+  if (still()) return;
+  const r = $("q").getBoundingClientRect();
+  look(r.left + Math.min(r.width, 12 + $("q").value.length * 9), r.top + r.height / 2 + 6);
+});
+(function blinkLater() {
+  setTimeout(() => {
+    if (!still()) for (const svg of allEyes()) { svg.classList.add("blink"); setTimeout(() => svg.classList.remove("blink"), 180); }
+    blinkLater();
+  }, 3000 + Math.random() * 4000);
+})();
+$("cancel").addEventListener("click", () => dlg.close());
+$("test").addEventListener("click", async () => {
+  const m = $("testmsg"); m.className = "msg"; m.textContent = "Prüfe …";
+  const r = await (await api("/settings/test", { local_url: sf.local_url.value, local_api_key: sf.local_api_key.value })).json();
+  if (r.ok) {
+    $("models").innerHTML = r.models.map((x) => `<option value="${esc(x)}">`).join("");
+    m.className = "msg ok";
+    m.textContent = r.models.length ? `Verbunden. ${r.models.length} Modell${r.models.length === 1 ? "" : "e"} verfügbar` + (r.models.includes(sf.local_model.value) ? "." : " – Modellname bitte aus der Liste wählen.") : "Verbunden, aber kein Modell geladen.";
+  } else {
+    m.className = "msg bad";
+    m.textContent = /refused|timed out|nodename|not known/i.test(r.error)
+      ? "Unter dieser Adresse läuft kein Server. Ist LM Studio bzw. Ollama gestartet?"
+      : /401|403|Unauthorized|Forbidden/i.test(r.error) ? "Der Server lehnt ab: API-Key fehlt oder ist falsch." : "Keine Verbindung: " + r.error;
+  }
+});
+sf.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const m = $("savemsg"); m.className = "msg"; m.textContent = "Speichere …";
+  const before = CLOUD;
+  const res = await api("/settings", { cloud: sf.cloud.value, cloud_model: sf.cloud_model.value, local_url: sf.local_url.value,
+    local_model: sf.local_model.value, local_api_key: sf.local_api_key.value, clear_api_key: sf.clear_api_key.checked,
+    confirm_remote: sf.confirm_remote.checked });
+  const r = await res.json();
+  if (!res.ok) {
+    const remote = (r.error || "").startsWith("REMOTE: ");
+    $("remote").hidden = !remote && $("remote").hidden;
+    m.className = "msg bad"; m.textContent = (r.error || "Speichern fehlgeschlagen.").replace(/^REMOTE: /, "");
+    return;
+  }
+  CLOUD = CLOUDS[r.cloud] || r.cloud; showCloud();
+  dlg.close();
+  if (CLOUD !== before && $("thread").children.length) { conv = crypto.randomUUID(); resetView(); say(`Gespeichert. Neues Gespräch mit ${CLOUD}.`); }
+  else say("Einstellungen gespeichert.");
+  checkLocal();
+});
+for (const b of document.querySelectorAll("[data-new]")) b.addEventListener("click", newThread);
+document.addEventListener("keydown", (e) => {
+  if (document.querySelector("dialog[open]")) return;  // the dialog owns the keys (Esc closes it)
+  if ((e.metaKey || e.ctrlKey) && e.key === "k") { e.preventDefault(); newThread(); }
+  else if (e.key === "Escape" && running) { e.preventDefault(); stop(); }
+  else if (e.key === "/" && !/^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); $("q").focus(); }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,241 @@
+"""Pure logic: config, path guard, URL rule, pattern detection, pseudonyms. No model, no network."""
+from __future__ import annotations
+
+import fnmatch
+import ipaddress
+import os
+import re
+import tomllib
+from pathlib import Path
+from urllib.parse import urlparse
+
+CONFIG_PATH = Path.home() / ".config/hybrid/config.toml"
+ENV_KEY = "HYBRID_LOCAL_API_KEY"  # in the environment or in .env next to config.toml
+DEFAULTS = {
+    "cloud": "claude",  # claude | codex | opencode
+    "cloud_model": "",  # opencode wants provider/model, e.g. for MiniMax
+    "local_url": "http://localhost:1234/v1",
+    "local_model": "qwen3.6-35b-a3b-splash",
+    "local_api_key": "",
+    "allow_insecure_http": False,
+    "always_local": [],  # globs: never leave the Mac, not even scanned for release
+    "upload_anyway": [],  # globs: leave the Mac unchecked
+    "allowed_folders": [],  # extra folders the UI suggests as tiles (Desktop, Documents, Downloads always)
+}
+
+
+def load_config(path: Path = CONFIG_PATH) -> dict:
+    cfg = dict(DEFAULTS)
+    if path.exists():
+        user = tomllib.loads(path.read_text())
+        unknown = set(user) - set(DEFAULTS)
+        if unknown:
+            raise ValueError(f"{path}: unknown keys {sorted(unknown)}")
+        cfg.update(user)
+    # The key lives in .env beside the config, never in the folder hybrid runs in: the tools may read that one.
+    cfg["local_api_key"] = os.environ.get(ENV_KEY) or read_env(path.parent / ".env").get(ENV_KEY) or cfg["local_api_key"]
+    return cfg
+
+
+def read_env(path: Path) -> dict[str, str]:
+    """KEY=value lines; blank lines, # comments, `export ` and surrounding quotes are allowed."""
+    out = {}
+    if path.exists():
+        for line in path.read_text().splitlines():
+            line = line.strip().removeprefix("export ").strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                value = value.strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                    value = value[1:-1]
+                out[key.strip()] = value
+    return out
+
+
+def write_env(path: Path, key: str, value: str) -> None:
+    """Set or (with an empty value) remove one key, keeping the other lines; the file stays readable only by the user."""
+    lines = [l for l in (path.read_text().splitlines() if path.exists() else [])
+             if l.strip().removeprefix("export ").strip().split("=", 1)[0].strip() != key]
+    if value:
+        lines.append(f"{key}={value}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text("".join(f"{l}\n" for l in lines))
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+
+
+def check_local_url(url: str, allow_insecure: bool = False) -> None:
+    """The local LLM receives unredacted file contents, so the link to it must not be plain LAN HTTP."""
+    u = urlparse(url)
+    host = u.hostname or ""
+    if u.scheme == "https" or host == "localhost" or host.endswith(".ts.net"):
+        return
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    # 100.64.0.0/10 is the Tailscale range; WireGuard encrypts it.
+    if ip and (ip.is_loopback or ip in ipaddress.ip_network("100.64.0.0/10")):
+        return
+    if allow_insecure:
+        return
+    raise ValueError(
+        f"local_url {url} is unencrypted HTTP outside localhost/Tailscale. "
+        "Use https, a Tailscale address, or set allow_insecure_http = true."
+    )
+
+
+def remote_host(url: str) -> str | None:
+    """The host of the local model when it runs on another device; None when it runs on this Mac."""
+    host = urlparse(url).hostname or ""
+    if host == "localhost":
+        return None
+    try:
+        return None if ipaddress.ip_address(host).is_loopback else host
+    except ValueError:
+        return host
+
+
+DENIED_HOME_DIRS = (".ssh", ".aws", ".gnupg", "Library/Keychains", ".config/hybrid")
+
+
+def resolve(path: str, roots: list[Path]) -> Path:
+    """Resolve symlinks first, then require the result to sit inside an allowed root."""
+    p = Path(path).expanduser()
+    if not p.is_absolute():
+        p = roots[0] / p
+    p = p.resolve()
+    root = next((r for r in roots if p.is_relative_to(r)), None)
+    if root is None:
+        raise PermissionError(f"{path}: outside the allowed directories")
+    if any(part.startswith(".") for part in p.relative_to(root).parts):  # .env, .git, .ssh copies on a drive …
+        raise PermissionError(f"{path}: hidden files and folders are always blocked")
+    if any(p.is_relative_to(Path.home() / d) for d in DENIED_HOME_DIRS):
+        raise PermissionError(f"{path}: credential directories are always blocked")
+    return p
+
+
+def matches(path: Path, globs: list[str]) -> bool:
+    return any(fnmatch.fnmatch(str(path), str(Path(g).expanduser())) for g in globs)
+
+
+def _luhn(digits: str) -> bool:
+    total = 0
+    for i, d in enumerate(reversed(digits)):
+        n = int(d)
+        if i % 2:
+            n = n * 2 - 9 if n > 4 else n * 2
+        total += n
+    return total % 10 == 0
+
+
+def _iban_ok(iban: str) -> bool:
+    s = iban[4:] + iban[:4]
+    return int("".join(str(int(c, 36)) for c in s)) % 97 == 1
+
+
+_PATTERNS = [
+    ("secret", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"), None),
+    ("secret", re.compile(
+        r"\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}"
+        r"|AKIA[0-9A-Z]{16}|hf_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,})"), None),
+    ("account_number", re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b"),
+     lambda m: _iban_ok(m.replace(" ", ""))),
+    ("card", re.compile(r"\b\d(?:[ -]?\d){12,18}\b"), lambda m: _luhn(re.sub(r"\D", "", m))),
+    ("other_pii", re.compile(r"\b756\.\d{4}\.\d{4}\.\d{2}\b"), None),  # Swiss AHV number
+    ("private_email", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b"), None),
+    # international (+41 / 0041 ...) and Swiss national (079 555 12 34) numbers
+    ("private_phone", re.compile(
+        r"(?<![\w+])(?:(?:\+|00)[1-9]\d{0,2}[ ./-]?(?:\(0\))?(?:[ ./-]?\d{2,4}){2,5}"
+        r"|0[1-9]\d[ ./-]?\d{3}[ ./-]?\d{2}[ ./-]?\d{2})(?!\w)"), None),
+    # Firms the detector does not know: "Schreinerei Gerber AG" names the owner. 1-3 capitalised words + legal form.
+    ("organization", re.compile(
+        r"\b(?:(?!(?:Die|Der|Das|Den|Dem|Des|Ein|Eine|Bei|Von|Vom|Mit|Und|Für|Ist|An|Im|In|Zur|Zum)\b)"
+        r"(?:[A-ZÄÖÜ][\w&'-]*|&)\s+){1,4}(?:AG|GmbH|SA|Sàrl|SARL|KlG|KmG|KG|Genossenschaft|Stiftung|e\.V\.|Ltd\.?|LLC|Inc\.)(?![\w])"),
+     None),
+]
+# Pattern hits with these labels are replaced but do not keep a whole file local on their own.
+SOFT_LABELS = {"private_email", "private_phone", "organization"}
+# These stop a prompt outright: the cloud model never needs them.
+HARD_LABELS = {"secret", "card"}
+
+Span = tuple[int, int, str]  # start, end, label
+
+
+def regex_spans(text: str) -> list[Span]:
+    return [
+        (m.start(), m.end(), label)
+        for label, rx, valid in _PATTERNS
+        for m in rx.finditer(text)
+        if valid is None or valid(m.group())
+    ]
+
+
+_SHORT = {
+    "private_person": "PERSON", "private_email": "EMAIL", "private_phone": "PHONE",
+    "private_address": "ADDRESS", "private_url": "URL", "private_date": "DATE",
+    "account_number": "ACCOUNT", "secret": "SECRET", "other_pii": "PII", "card": "CARD", "organization": "ORG",
+}
+
+
+_SEP = r"[ \t.,'’`_/:-]*"  # never brackets or newlines, so a match cannot swallow part of a token
+
+
+def _loose_patterns(value: str) -> list[re.Pattern]:
+    """Patterns that find a value despite reformatting: 45'000 -> 45000, an IBAN -> its bare digits."""
+    norm = re.sub(r"[\W_]", "", value)
+    digits = re.sub(r"\D", "", value)
+    forms = {norm, norm[::-1]} | ({digits, digits[::-1]} if len(digits) >= 6 else set())
+    return [
+        re.compile(r"(?<!\w)" + _SEP.join(map(re.escape, form)) + r"(?!\w)", re.IGNORECASE)
+        for form in forms
+        if len(form) >= 4
+    ]
+
+
+_TITLES = re.compile(r"(?:(?:Herrn?|Frau|Hr\.|Fr\.|Dr\.|Prof\.|med\.|iur\.|Mr\.?|Mrs\.?|Ms\.?)\s+)*")
+
+
+class Pseudonyms:
+    """Session table value <-> [LABEL_n]. Lives in memory only; the cloud sees tokens, the user sees values."""
+
+    def __init__(self) -> None:
+        self.token_of: dict[str, str] = {}
+        self.value_of: dict[str, str] = {}
+        self._counts: dict[str, int] = {}
+        self._loose: list[tuple[re.Pattern, str]] = []
+
+    def _token(self, label: str, value: str) -> str:
+        if value not in self.token_of:
+            short = _SHORT.get(label, "PII")
+            self._counts[short] = self._counts.get(short, 0) + 1
+            token = f"[{short}_{self._counts[short]}]"
+            self.token_of[value] = token
+            self.value_of[token] = value
+            self._loose += [(rx, token) for rx in _loose_patterns(value)]
+            self._loose.sort(key=lambda p: len(p[0].pattern), reverse=True)
+        return self.token_of[value]
+
+    def redact(self, text: str, spans: list[Span]) -> tuple[str, int]:
+        out, pos, n = [], 0, 0
+        for start, end, label in sorted(spans, key=lambda s: (s[0], -s[1])):
+            if label == "private_person":  # "Herr Urs Tanner" and "Urs Tanner" must share one token
+                start += _TITLES.match(text[start:end]).end()
+            value = text[start:end].strip()
+            if start < pos or not value:  # overlaps an earlier, longer span
+                continue
+            out += [text[pos:start], self._token(label, value)]
+            pos, n = end, n + 1
+        result = "".join(out) + text[pos:]
+        # A value the detector caught once is replaced everywhere, also where it missed it this time
+        # and where a model rewrote it (other case, other separators, digits only, reversed).
+        for rx, token in self._loose:
+            result, k = rx.subn(token, result)
+            n += k
+        return result, n
+
+    def restore(self, text: str) -> str:
+        for token, value in self.value_of.items():
+            text = text.replace(token, value)
+        return text

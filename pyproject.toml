@@ -1,0 +1,19 @@
+[project]
+name = "hybrid"
+version = "0.1.0"
+description = "Cloud agent plans, a local model reads private files, a local privacy gate decides what leaves the Mac."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "mcp>=1.12,<2",  # shortcut: v1 FastMCP API; port to mcp 2.x MCPServer when v1 stops getting fixes
+    "pypdf>=5",
+    "python-docx>=1.1",
+    "torch>=2.6",
+    "transformers>=5.2",
+]
+
+[project.scripts]
+hybrid = "hybrid.app:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

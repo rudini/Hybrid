@@ -1,0 +1,252 @@
+"""Run: uv run python tests/test_ui.py  (no model, no cloud: the cloud CLI is replaced by sh)"""
+import json
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from types import SimpleNamespace
+
+from hybrid import app, core, ui
+from hybrid.core import Pseudonyms
+
+assert ui.allowed("127.0.0.1:5000", 5000, "tok", "tok")
+assert not ui.allowed("evil.example:5000", 5000, "tok", "tok")  # DNS rebinding
+assert not ui.allowed("127.0.0.1:5000", 5000, "", "tok")
+
+
+class FakeGate:
+    def scan(self, text):
+        spans = []
+        if (i := text.find("sk-")) >= 0:
+            spans.append((i, i + 27, "secret"))
+        if (i := text.find("Hans Muster")) >= 0:
+            spans.append((i, i + 11, "private_person"))
+        return spans, False
+
+
+app.AUDIT_PATH = Path(tempfile.mkdtemp()) / "audit.jsonl"  # never the user's real log
+session = app.Session({"always_local": [], "upload_anyway": []}, [], FakeGate())
+session.pseudo.redact("Hans Muster", [(0, 11, "private_person")])
+calls, prompts = [], []
+app.cloud_command = lambda cfg, prompt, url, workdir, sid, first, lock=None: calls.append(first) or prompts.append(prompt) or \
+    ["sh", "-c", "printf 'Antwort für [PERSON_1]'; exit 0"]
+
+started = threading.Event()
+box = {}
+with tempfile.TemporaryDirectory() as wd:
+    threading.Thread(target=ui.run_ui, daemon=True, args=({"cloud": "claude"}, session, FakeGate(), "", wd),
+                     kwargs={"open_browser": False, "ready": lambda u, s: (box.update(url=u, server=s), started.set())}).start()
+    assert started.wait(5)
+    base = box["url"].split("/?")[0]
+    tok = box["url"].split("t=")[1]
+
+    conv = {"id": "tab-one-0001"}
+
+    def post(path, body=None, t=tok):
+        if path == "/ask":
+            body = {"conv": conv["id"], **(body or {})}
+        req = urllib.request.Request(f"{base}{path}?t={t}", json.dumps(body or {}).encode(), method="POST")
+        with urllib.request.urlopen(req) as r:
+            return [json.loads(l) for l in r.read().decode().splitlines()]
+
+    with urllib.request.urlopen(box["url"]) as r:
+        page = r.read().decode()
+        assert tok in page and "__NONCE__" not in page and "nonce-" in r.headers["Content-Security-Policy"]
+    try:
+        post("/ask", {"prompt": "x"}, t="wrong")
+        raise AssertionError("wrong token accepted")
+    except urllib.error.HTTPError as e:
+        assert e.code == 403
+
+    events = post("/ask", {"prompt": "Wer?"})
+    text = "".join(e["text"] for e in events if e["type"] == "text")
+    # placeholders restored for the user, marked so the page can show which values this Mac put in
+    assert text == "Antwort für \ue000[PERSON_1]\ue002Hans Muster\ue001", events
+    assert [e["type"] for e in events][-2:] == ["audit", "outbox"], events
+    # what went to the cloud, exactly: the question with its placeholder, nothing restored
+    assert events[-1]["items"] == [{"label": "Ihre Frage", "text": "Wer?", "replaced": 0}], events[-1]
+    post("/ask", {"prompt": "Und was zahlt Hans Muster?"})
+    assert prompts[-1] == "Und was zahlt [PERSON_1]?", prompts  # names in the question go out as placeholders
+    out = [e for e in post("/ask", {"prompt": "Und Hans Muster?"}) if e["type"] == "outbox"][0]["items"]
+    assert out == [{"label": "Ihre Frage", "text": "Und [PERSON_1]?", "replaced": 1}], out  # shown as sent, value never
+    assert calls[:2] == [True, False]  # second question resumes the session
+
+    blocked = post("/ask", {"prompt": "key sk-" + "a" * 24})
+    assert blocked[0]["type"] == "error" and len(calls) == 3  # secret never reaches the cloud
+
+    def upload(name, data):
+        req = urllib.request.Request(f"{base}/upload?t={tok}&name={urllib.parse.quote(name)}", data, method="POST")
+        with urllib.request.urlopen(req) as r:
+            return json.loads(r.read())
+
+    up = upload("../../brief.txt", b"Hallo")  # path parts are dropped
+    assert up["name"] == "brief.txt" and (session.roots[-1] / "brief.txt").read_bytes() == b"Hallo"
+    for bad in (".env", ""):
+        try:
+            upload(bad, b"x")
+            raise AssertionError(f"accepted {bad!r}")
+        except urllib.error.HTTPError as e:
+            assert e.code == 400
+
+    # private mode: the local model answers, the cloud command is never built
+    before = len(calls)
+    session.local_agent = lambda msgs: "Nur lokal: " + msgs[-1]["content"]
+    events = post("/ask", {"prompt": "Was steht in lohn.txt?", "local": True})
+    assert len(calls) == before and {"type": "localonly"} in events, events
+    assert "".join(e["text"] for e in events if e["type"] == "text") == "Nur lokal: Was steht in lohn.txt?"
+    with urllib.request.urlopen(f"{base}/audit?t={tok}") as r:
+        assert "entries" in json.loads(r.read())
+
+    # stop: the running cloud process is terminated and the page is told so
+    app.cloud_command = lambda *a: calls.append("slow") or ["sh", "-c", "sleep 10"]
+    res = {}
+    th = threading.Thread(target=lambda: res.update(ev=post("/ask", {"prompt": "lang"})))
+    th.start()
+    time.sleep(0.5)
+    post("/stop")
+    th.join(5)
+    assert any(e["type"] == "stopped" for e in res["ev"]), res
+    app.cloud_command = lambda cfg, prompt, url, workdir, sid, first, lock=None: calls.append(first) or \
+        ["sh", "-c", "printf 'Antwort für [PERSON_1]'; exit 0"]
+
+    conv["id"] = "tab-two-0002"  # another tab or "Neues Gespräch": a fresh cloud session
+    post("/ask", {"prompt": "Neu"})
+    assert calls[-1] is True
+    conv["id"] = "tab-one-0001"  # the first tab still resumes its own
+    post("/ask", {"prompt": "Weiter"})
+    assert calls[-1] is False
+    box["server"].shutdown()
+    time.sleep(0.2)
+    assert not session.roots[-1].exists()  # uploads are removed when the UI stops
+# list_files accepts an absolute pattern inside an extra root (the upload folder is one)
+with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+    A, B = Path(a).resolve(), Path(b).resolve()
+    (A / "x.txt").write_text("1")
+    (B / "up.txt").write_text("2")
+    s = app.Session({}, [A, B], None)
+    assert [n for _, n in s._files(f"{B}/**/*")] == [str(B / "up.txt")]
+    assert [n for _, n in s._files("**/*")] == ["x.txt", str(B / "up.txt")]
+# tool errors never carry restored values to the cloud (a placeholder resolved to a path with a real name)
+with tempfile.TemporaryDirectory() as d:
+    root = Path(d).resolve()
+    s2 = app.Session({"always_local": [], "upload_anyway": []}, [root], FakeGate())
+    s2.pseudo.redact("Urs Tanner", [(0, 10, "private_person")])
+    out = app.guarded(s2.read_file, "[PERSON_1]")
+    assert "Tanner" not in out and out.startswith("error:"), out
+    out = app.guarded(s2.read_file, "../../etc/[PERSON_1]")
+    assert "Tanner" not in out and "outside" in out, out
+    def down(*_):
+        raise RuntimeError("local model not reachable at https://secret-host.ts.net/v1")
+    assert "secret-host" not in app.guarded(down)
+
+# settings: a server outside this Mac/tailnet/LAN needs an explicit yes; the saved key only goes to the saved URL
+with tempfile.TemporaryDirectory() as d:
+    cfgp = Path(d) / "c.toml"
+    cfg = dict(core.DEFAULTS) | {"local_api_key": "k"}
+    try:
+        ui.apply_settings(cfg, {"local_url": "https://api.example.com/v1"}, cfgp)
+        raise AssertionError("remote URL accepted without confirmation")
+    except ValueError as e:
+        assert str(e).startswith("REMOTE: ")
+    ui.apply_settings(cfg, {"local_url": "https://api.example.com/v1", "confirm_remote": True}, cfgp)
+    assert ui.on_this_side("https://box.tail1.ts.net/v1") and ui.on_this_side("http://192.168.1.4:1234/v1")
+    sent = {}
+    ui.urllib.request.urlopen = lambda req, timeout: sent.update(h=dict(req.headers)) or (_ for _ in ()).throw(OSError("x"))
+    ui.test_local(cfg, {"local_url": "https://other.example/v1"})
+    assert "Authorization" not in sent["h"], sent  # typed-in URL: no saved key
+    ui.test_local(cfg, {})
+    assert sent["h"].get("Authorization") == "Bearer k"
+# folders: any single folder in home (or on an external drive), never home, a drive root or credential dirs
+with tempfile.TemporaryDirectory(dir=Path.home()) as d:
+    assert ui.folder_ok(Path(d)) == Path(d).resolve()
+for bad in (Path.home(), Path("/etc"), Path("/Volumes"), Path.home() / ".ssh", Path.home() / "does-not-exist-xyz",
+            Path.home() / "Library", Path.home() / ".config"):
+    try:
+        ui.folder_ok(bad)
+        raise AssertionError(f"accepted {bad}")
+    except ValueError:
+        pass
+assert all(f.is_dir() for f in ui.suggested_folders({"allowed_folders": ["~/does-not-exist-xyz"]}))
+
+# xlsx: cell text of every sheet, shared and inline strings, numbers
+import zipfile
+x = Path(tempfile.mkdtemp()) / "t.xlsx"
+M = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+with zipfile.ZipFile(x, "w") as z:
+    z.writestr("xl/workbook.xml", f'<workbook {M}><sheets><sheet name="Prämien"/></sheets></workbook>')
+    z.writestr("xl/sharedStrings.xml", f'<sst {M}><si><t>Hans Muster</t></si></sst>')
+    z.writestr("xl/worksheets/sheet1.xml", f'<worksheet {M}><sheetData><row><c t="s"><v>0</v></c><c><v>412.5</v></c>'
+               f'<c t="inlineStr"><is><t>Medix</t></is></c></row></sheetData></worksheet>')
+assert app.read_text(x) == "## Prämien\nHans Muster\t412.5\tMedix", app.read_text(x)
+(bad := x.with_name("b.xlsx")).write_text("kein zip")
+try:
+    app.read_text(bad); raise AssertionError("accepted a broken xlsx")
+except ValueError:
+    pass
+
+# local model on another device: the block list holds for it too, and every read is in the audit log
+root = Path(tempfile.mkdtemp()).resolve()
+(root / "geheim.txt").write_text("Diagnose"); (root / "ok.txt").write_text("Hallo")
+rs = app.Session({"always_local": ["*geheim*"], "upload_anyway": [], "local_url": "https://box.tail1.ts.net/v1"}, [root], FakeGate())
+assert "must stay" in rs._local_tool("read_file", {"path": str(root / "geheim.txt")})
+assert rs._local_tool("read_file", {"path": str(root / "ok.txt")}) == "Hallo"
+assert "Diagnose" not in rs._local_tool("search", {"pattern": "Diagnose"})
+last = [json.loads(l) for l in app.AUDIT_PATH.read_text().splitlines()][-2:]
+assert [e["tool"] for e in last] == ["local_read", "local_search"] and last[0]["host"] == "box.tail1.ts.net", last
+ls = app.Session({"always_local": ["*geheim*"], "upload_anyway": [], "local_url": "http://localhost:1234/v1"}, [root], FakeGate())
+assert ls._local_tool("read_file", {"path": str(root / "geheim.txt")}) == "Diagnose"  # on this Mac it may read it
+assert core.remote_host("http://127.0.0.1:1234/v1") is None and core.remote_host("https://box.ts.net/v1") == "box.ts.net"
+
+# hidden files are blocked everywhere, also inside a connected folder
+(root / ".env").write_text("DB_PASSWORD=hunter2")
+try:
+    core.resolve(str(root / ".env"), [root]); raise AssertionError("read a dot file")
+except PermissionError:
+    pass
+# a model on another device does not even learn the names on the block list
+assert "geheim" not in rs._local_tool("list_files", {"pattern": "*"}) and "ok.txt" in rs._local_tool("list_files", {"pattern": "*"})
+
+# WebFetch: allowed until file contents left in this conversation, then refused (hook during the run, gone after)
+import os
+os.environ.setdefault("HYBRID_TOKEN", "t")
+lock = Path(tempfile.mkdtemp()) / "nofetch"
+cfgc = {"cloud": "claude", "cloud_model": ""}
+from importlib import reload
+app_audit = app.AUDIT_PATH
+fresh = reload(app)  # the module's own cloud_command, not the test stub above
+fresh.AUDIT_PATH = app_audit  # reload reset it to the user's real log
+cmd = fresh.cloud_command(cfgc, "q", "http://x", "/tmp", "id", True, lock)
+assert "WebSearch,WebFetch" in cmd and "--settings" in cmd and str(lock) in cmd[cmd.index("--settings") + 1]
+s3 = fresh.Session({"always_local": [], "upload_anyway": [], "local_url": "http://localhost:1/v1"}, [root], FakeGate())
+s3.fetch_lock = lock
+s3.read_file("ok.txt")
+assert lock.exists()
+cmd = fresh.cloud_command(cfgc, "q", "http://x", "/tmp", "id", False, lock)
+assert cmd[cmd.index("--tools") + 1] == "WebSearch" and "--settings" not in cmd
+c2 = fresh.cloud_command(cfgc, "q", "http://x", "/tmp", "id", True, lock.with_name("other"))
+hook = json.loads(c2[c2.index("--settings") + 1])
+import subprocess
+check = hook["hooks"]["PreToolUse"][0]["hooks"][0]["command"].replace(str(lock.with_name("other")), str(lock))
+r = subprocess.run(["sh", "-c", check], capture_output=True, text=True)
+assert r.returncode == 2 and "WebFetch is off" in r.stderr, r
+assert subprocess.run(["sh", "-c", check.replace(str(lock), str(lock) + "-none")]).returncode == 0
+
+# PDF form fields: typed-in values are read too (they are the personal part of a form)
+from pypdf import PdfWriter
+from pypdf.generic import NameObject, TextStringObject, DictionaryObject, ArrayObject, NumberObject
+w = PdfWriter(); w.add_blank_page(200, 200)
+field = DictionaryObject({NameObject("/FT"): NameObject("/Tx"), NameObject("/T"): TextStringObject("Name"),
+                          NameObject("/V"): TextStringObject("Hans Muster"), NameObject("/Type"): NameObject("/Annot"),
+                          NameObject("/Subtype"): NameObject("/Widget"),
+                          NameObject("/Rect"): ArrayObject([NumberObject(0), NumberObject(0), NumberObject(50), NumberObject(20)])})
+ref = w._add_object(field)
+w.pages[0][NameObject("/Annots")] = ArrayObject([ref])
+w._root_object[NameObject("/AcroForm")] = DictionaryObject({NameObject("/Fields"): ArrayObject([ref])})
+pdf = Path(tempfile.mkdtemp()) / "form.pdf"
+with pdf.open("wb") as fh:
+    w.write(fh)
+assert "Name: Hans Muster" in fresh.read_text(pdf), fresh.read_text(pdf)
+print("ok")
