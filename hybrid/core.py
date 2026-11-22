@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 CONFIG_PATH = Path.home() / ".config/hybrid/config.toml"
 ENV_KEY = "HYBRID_LOCAL_API_KEY"  # in the environment or in .env next to config.toml
 DEFAULTS = {
-    "cloud": "claude",  # claude | codex | opencode
+    "cloud": "claude",  # claude | codex | opencode | antigravity
     "cloud_model": "",  # opencode wants provider/model, e.g. for MiniMax
     "local_url": "http://localhost:1234/v1",
     "local_model": "qwen3.6-35b-a3b-splash",
@@ -162,6 +162,85 @@ HARD_LABELS = {"secret", "card"}
 
 Span = tuple[int, int, str]  # start, end, label
 
+_NUM_WORDS = (r"null|eins?|zwei|drei|vier|fünf|fuenf|sechs|sieben|acht|neun|zero|one|two|three|four|five|six|seven"
+              r"|eight|nine|zéro|un|deux|trois|quatre|cinq|sept|huit|neuf|uno|due|tre|quattro|cinque|sei|sette|otto|nove")
+_SPELLED = re.compile(rf"(?<![\w])(?:(?:{_NUM_WORDS})[\s,;/-]+){{5,}}(?:{_NUM_WORDS})(?![\w])", re.IGNORECASE)
+_B64 = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{12,}={0,2}(?![A-Za-z0-9+/=])")
+
+
+def encoded_spans(text: str) -> list[str]:
+    """Pieces of text that carry a value in a form the gate cannot read: six or more digits written as words,
+    or a Base64 block that decodes to readable text. A local model should never write these; the guard tells it so."""
+    import base64
+    import binascii
+
+    found = [m.group() for m in _SPELLED.finditer(text)]
+    for m in _B64.finditer(text):
+        tok = m.group()
+        if tok.isalpha() and (tok.islower() or tok.isupper()):  # a plain long word, not Base64
+            continue
+        try:
+            raw = base64.b64decode(tok + "=" * (-len(tok) % 4), validate=True).decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError):
+            continue
+        if raw and sum(c.isprintable() for c in raw) / len(raw) > 0.9:
+            found.append(tok)
+    return found
+
+
+# Numbers and addresses a business publishes for everyone: free, shared-cost and premium numbers, role mailboxes.
+_PUBLIC_PHONE = re.compile(r"(?:\+41|0041)?[\s(]*0?(?:800|84[0248]|90[016])(?!\d)")
+_ROLE_MAILBOXES = {"info", "support", "kontakt", "contact", "jobs", "job", "hr", "service", "kundendienst", "office",
+                   "hello", "hallo", "mail", "noreply", "no-reply", "sales", "verkauf", "bestellung", "bestellungen",
+                   "team", "help", "hilfe", "empfang", "sekretariat", "admin", "presse", "media", "medien",
+                   "redaktion", "buchhaltung", "rechnung", "rechnungen", "billing", "booking", "reservation"}
+_TIME = re.compile(r"\d{1,2}[.:]\d{2}(?:\s*(?:Uhr|h))?", re.IGNORECASE)
+_DAY_MONTH = re.compile(r"\d{1,2}\.\s?\d{1,2}\.")
+
+
+def public_contact(value: str, label: str) -> bool:
+    """A hotline (0800 …) or a role mailbox (info@ …): replaced like any number or address, but it does not count
+    toward keeping a text local (a shop's contact block is not a private record)."""
+    value = value.strip()
+    if label == "private_phone":
+        return bool(_PUBLIC_PHONE.match(value))
+    if label == "private_email":
+        return value.split("@", 1)[0].casefold() in _ROLE_MAILBOXES
+    return False
+
+
+def counts(value: str, label: str) -> bool:
+    """Whether a soft span counts toward "two findings keep the text local". A place without a house number or
+    postcode ("Bern") and a time or weekday ("8.02 Uhr", "Sonntag") are still replaced, but alone they do not
+    make a timetable private; a date with a year or day and month does."""
+    value = value.strip()
+    if label == "private_address":
+        return any(c.isdigit() for c in value)
+    if label == "private_date":
+        return not _TIME.fullmatch(value) and bool(re.search(r"\d{4}", value) or _DAY_MONTH.search(value))
+    return True
+
+
+_LIST_SEP = re.compile(r"\s*(?:[,;|·]\s+|\n+)\s*")
+
+
+def split_long(text: str, spans: list[Span], limit: int = 40) -> list[Span]:
+    """The detector sometimes marks a whole enumeration ("Anna Keller, Urs Tanner, Seestrasse 4, CH93 …") as one
+    person; replaced as one token the answer is useless to the cloud. Long spans are cut at list separators."""
+    out = []
+    for start, end, label in spans:
+        if end - start <= limit:
+            out.append((start, end, label))
+            continue
+        pos = start
+        for m in _LIST_SEP.finditer(text, start, end):
+            if m.start() > pos:
+                out.append((pos, m.start(), label))
+            pos = m.end()
+        if pos < end:
+            out.append((pos, end, label))
+    return out
+
 
 def regex_spans(text: str) -> list[Span]:
     return [
@@ -176,6 +255,7 @@ _SHORT = {
     "private_person": "PERSON", "private_email": "EMAIL", "private_phone": "PHONE",
     "private_address": "ADDRESS", "private_url": "URL", "private_date": "DATE",
     "account_number": "ACCOUNT", "secret": "SECRET", "other_pii": "PII", "card": "CARD", "organization": "ORG",
+    "file": "FILE",
 }
 
 
@@ -188,7 +268,8 @@ def _loose_patterns(value: str) -> list[re.Pattern]:
     digits = re.sub(r"\D", "", value)
     forms = {norm, norm[::-1]} | ({digits, digits[::-1]} if len(digits) >= 6 else set())
     return [
-        re.compile(r"(?<!\w)" + _SEP.join(map(re.escape, form)) + r"(?!\w)", re.IGNORECASE)
+        # '_' counts as a boundary: "Rechnung_Moretti.txt" must give up "Moretti" too
+        re.compile(r"(?<![^\W_])" + _SEP.join(map(re.escape, form)) + r"(?![^\W_])", re.IGNORECASE)
         for form in forms
         if len(form) >= 4
     ]
@@ -218,14 +299,17 @@ class Pseudonyms:
         return self.token_of[value]
 
     def redact(self, text: str, spans: list[Span]) -> tuple[str, int]:
+        # Values already in the table count as spans too, so a shorter detector hit inside one ("Zurbuchen"
+        # in "Beat Zurbuchen") cannot split it and let the rest ("Beat") through.
+        known = [(m.start(), m.end(), token) for rx, token in self._loose for m in rx.finditer(text)]
         out, pos, n = [], 0, 0
-        for start, end, label in sorted(spans, key=lambda s: (s[0], -s[1])):
+        for start, end, label in sorted([*spans, *known], key=lambda s: (s[0], -s[1])):
             if label == "private_person":  # "Herr Urs Tanner" and "Urs Tanner" must share one token
                 start += _TITLES.match(text[start:end]).end()
             value = text[start:end].strip()
             if start < pos or not value:  # overlaps an earlier, longer span
                 continue
-            out += [text[pos:start], self._token(label, value)]
+            out += [text[pos:start], label if label in self.value_of else self._token(label, value)]
             pos, n = end, n + 1
         result = "".join(out) + text[pos:]
         # A value the detector caught once is replaced everywhere, also where it missed it this time
@@ -234,6 +318,10 @@ class Pseudonyms:
             result, k = rx.subn(token, result)
             n += k
         return result, n
+
+    def register(self, label: str, value: str) -> str:
+        """Make value a known private value (replaced wherever it shows up from now on); returns its token."""
+        return self._token(label, value)
 
     def restore(self, text: str) -> str:
         for token, value in self.value_of.items():

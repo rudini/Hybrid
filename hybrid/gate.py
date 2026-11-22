@@ -14,9 +14,11 @@ import sys
 import time
 from pathlib import Path
 
-from .core import SOFT_LABELS, Span, regex_spans
+from .core import SOFT_LABELS, Span, counts, public_contact, regex_spans, split_long
 
-STRONG_LABELS = {"private_person", "account_number", "secret", "other_pii"}
+# account_number is not here: PII-Tracer gives it to product and error codes (E-42, AL1352, K-90385), which kept
+# harmless files local (eval/bench_gate.py). IBANs are caught by their checksum in core.regex_spans instead.
+STRONG_LABELS = {"private_person", "secret", "other_pii"}
 
 REPO = "perplexity-ai/PII-Tracer"
 # Pinned: the repo ships Python that runs on load (trust_remote_code), so a later push must not reach this Mac.
@@ -72,22 +74,34 @@ class Gate:
 
     def scan(self, text: str) -> tuple[list[Span], bool]:
         """Return (spans, flagged). flagged means: the text as a whole must not leave the Mac."""
-        hard = regex_spans(text)
         resp = _request({"text": text})
         if "error" in resp:
             raise RuntimeError(resp["error"])
-        found = [tuple(s) for s in resp["spans"]]
-        # The model's sensitivity score is not used: on German texts it rated clean prose above patient
-        # records (tests/eval_german.py). Rule instead: a key, card, IBAN or AHV pattern, any person, account,
-        # secret or other-PII span, or two spans of any kind keep the text local. A lone address, date,
-        # phone number or e-mail (a city in a news text, a support hotline) is only replaced.
-        flagged = (
-            any(label not in SOFT_LABELS for _, _, label in hard)
-            or any(label in STRONG_LABELS for _, _, label in found)
-            or len(found) >= 2
-        )
-        spans = hard + found
-        return spans, flagged
+        return prepare(text, regex_spans(text), [tuple(s) for s in resp["spans"]])
+
+
+def prepare(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], bool]:
+    """From raw pattern and model spans to (spans to replace, keep local). Long enumerations are split;
+    eval/bench_gate.py runs the same functions on the same raw spans."""
+    hard, found = clean(text, hard, found)
+    return hard + found, keep_local(text, hard, found)
+
+
+def clean(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], list[Span]]:
+    return hard, split_long(text, found)
+
+
+def keep_local(text: str, hard: list[Span], found: list[Span]) -> bool:
+    # The model's sensitivity score is not used: on German texts it rated clean prose above patient
+    # records (tests/eval_german.py). Rule instead: a key, card, IBAN or AHV pattern, any person, secret or
+    # other-PII span, or two spans that count (core.counts: not a bare place name or a time; not a hotline or a
+    # role mailbox, which are still replaced: support@mueller.ch can name the owner of a small firm) keep it local.
+    # A lone address, date, phone number or e-mail (a city in a news text) is only replaced.
+    return (
+        any(label not in SOFT_LABELS for _, _, label in hard)
+        or any(label in STRONG_LABELS for _, _, label in found)
+        or sum(counts(text[s:e], label) and not public_contact(text[s:e], label) for s, e, label in found) >= 2
+    )
 
 
 class _Model:

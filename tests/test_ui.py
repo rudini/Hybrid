@@ -187,6 +187,19 @@ try:
 except ValueError:
     pass
 
+# names in file names: '_' is read as a space by the detector, offsets stay the same
+assert app._spaced("Lohn_Zurbuchen_Beat.txt") == "Lohn Zurbuchen Beat.txt"
+class ExtGate:
+    def scan(self, text):
+        i = text.find("Moretti")
+        return ([(i, i + len("Moretti.txt"), "private_person")] if i >= 0 else []), False
+assert app.name_spans(ExtGate(), "Rechnung_Moretti.txt") == [(9, 16, "private_person")]
+
+# a local answer with encoded data is withheld before the cloud sees it
+enc = app.Session({"always_local": [], "upload_anyway": [], "local_url": "http://localhost:1/v1"}, [Path(tempfile.mkdtemp())], FakeGate())
+enc.local_agent = lambda msgs: "Name: SGFucyBNdXN0ZXI="
+assert enc.ask_local("Wer?").startswith("[withheld"), enc.ask_local("Wer?")
+
 # local model on another device: the block list holds for it too, and every read is in the audit log
 root = Path(tempfile.mkdtemp()).resolve()
 (root / "geheim.txt").write_text("Diagnose"); (root / "ok.txt").write_text("Hallo")
@@ -249,4 +262,20 @@ pdf = Path(tempfile.mkdtemp()) / "form.pdf"
 with pdf.open("wb") as fh:
     w.write(fh)
 assert "Name: Hans Muster" in fresh.read_text(pdf), fresh.read_text(pdf)
+print("ok")
+
+# names of sensitive files go out as [FILE_n] in the listing and in the question; harmless ones stay readable
+class NameGate:
+    def scan(self, text):
+        return [], "Diagnose" in text
+nd = Path(tempfile.mkdtemp()).resolve()
+(nd / "Lohn_Zwahlen_Rahel.txt").write_text("Diagnose")
+(nd / "Rezept_Zopf.txt").write_text("Mehl, Butter")
+(nd / "notiz.txt").write_text("Diagnose")
+ns = app.Session({"always_local": [], "upload_anyway": []}, [nd], NameGate())
+q = ns.redact_prompt("Fasse Lohn_Zwahlen_Rahel.txt zusammen")
+assert q == "Fasse [FILE_1].txt zusammen", q
+listing = ns.list_files()
+assert "Zwahlen" not in listing and "[FILE_1].txt" in listing and "Rezept_Zopf.txt" in listing and "notiz.txt" in listing, listing
+assert ns.pseudo.restore("[FILE_1].txt") == "Lohn_Zwahlen_Rahel.txt"
 print("ok")

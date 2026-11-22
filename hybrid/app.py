@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import codecs
+import glob
 import hmac
 import json
 import os
@@ -10,6 +11,7 @@ import re
 import secrets
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -22,9 +24,11 @@ import uuid
 from pathlib import Path
 
 from . import gate as gate_mod
-from .core import HARD_LABELS, Pseudonyms, check_local_url, load_config, matches, remote_host, resolve
+from .core import (HARD_LABELS, Pseudonyms, check_local_url, encoded_spans, load_config, matches, remote_host,
+                   resolve)
 
 AUDIT_PATH = gate_mod.HOME / "audit.jsonl"
+CLOUD_BINARY = {"claude": "claude", "codex": "codex", "opencode": "opencode", "antigravity": "agy"}
 READ_CHARS = 20000  # per read_file call of the local model; it pages through longer files
 MAX_STEPS = 25
 
@@ -87,6 +91,26 @@ def hard_secrets(gate, prompt: str) -> str:
     """Secrets and card numbers in the user's own prompt are never sent; returns a short preview of them."""
     spans, _ = gate.scan(prompt)
     return ", ".join(prompt[s:e][:6] + "…" for s, e, label in spans if label in HARD_LABELS)
+
+
+def _spaced(text: str) -> str:
+    """Same length, '_' read as a space: the detector misses "Zurbuchen" in Lohn_Zurbuchen_Beat.txt otherwise.
+    Offsets stay valid, so its spans apply to the original text."""
+    return text.replace("_", " ")
+
+
+_EXT = re.compile(r"\.[A-Za-z0-9]{1,5}$")
+
+
+def name_spans(gate, text: str) -> list:
+    """Spans for text with file names in it (a listing, a question): '_' read as a space, and a file extension
+    the detector took into a name ("Moretti.txt") left outside, so the bare name is what is learnt and replaced."""
+    out = []
+    for s, e, label in gate.scan(_spaced(text))[0]:
+        if m := _EXT.search(text[s:e]):
+            e -= len(m.group())
+        out.append((s, e, label))
+    return out
 
 
 def read_text(p: Path) -> str:
@@ -260,9 +284,33 @@ class Session:
 
     # --- tools of the cloud agent: everything returned here is checked and redacted ---
 
+    def _protect_name(self, p: Path) -> None:
+        """A sensitive file's name goes out as [FILE_n]: the detector misses many surnames in file names
+        ("Lohn_Zwahlen_Rahel.txt"), and the content scan tells which files are about a person. Only names that
+        may hold one are checked (another capitalised word after the first), so "notiz.txt" stays readable."""
+        words = re.split(r"[\W_]+", p.stem)
+        if not any(w[:1].isupper() and w.isalpha() and len(w) > 1 for w in words[1:]):
+            return
+        if p.stem in self.pseudo.token_of:
+            return
+        if matches(p, self.cfg["always_local"]):
+            sensitive = True
+        elif matches(p, self.cfg["upload_anyway"]):
+            sensitive = False
+        else:
+            try:
+                sensitive = self.scan_file(p, read_text(p))[2]
+            except Exception:  # unreadable or the gate failed: the file would be refused, so is its name
+                sensitive = True
+        if sensitive:
+            self.found_in.setdefault(self.pseudo.register("file", p.stem), "Dateiname")
+
     def list_files(self, pattern: str = "**/*") -> str:
-        listing = "\n".join(name for _, name in self._files(self.pseudo.restore(pattern))) or "(no files)"
-        spans, _ = self.gate.scan(listing)  # file names carry names too
+        files = self._files(self.pseudo.restore(pattern))
+        for p, _ in files:
+            self._protect_name(p)
+        listing = "\n".join(name for _, name in files) or "(no files)"
+        spans = name_spans(self.gate, listing)  # file names carry names too
         out, n = self._redact(listing, spans, "Dateiliste")
         self.audit("list_files", [pattern], len(out), n)
         self._lock_fetch()  # file names carry personal data too
@@ -270,7 +318,10 @@ class Session:
 
     def redact_prompt(self, prompt: str) -> str:
         """The user's own question: values the gate finds go out as placeholders too (firms the user names stay)."""
-        spans = [s for s in self.gate.scan(prompt)[0] if s[2] != "organization"]
+        for name in set(re.findall(r"[\w.\-äöüÄÖÜéèà]+\.[A-Za-z0-9]{1,5}\b", prompt)):  # file names in the question
+            for p, _ in self._files(f"**/{glob.escape(name)}"):
+                self._protect_name(p)
+        spans = [s for s in name_spans(self.gate, prompt) if s[2] != "organization"]
         out, n = self._redact(prompt, spans, "Ihre Frage")
         self.audit("prompt", [out[:80]], len(out), n)  # the start of what went out, to find the question again
         return self._release(out, "Ihre Frage", n)
@@ -308,6 +359,10 @@ class Session:
             prompt += "\nStart with: " + ", ".join(str(p) for p in files)
         answer = self.local_agent([{"role": "system", "content": LOCAL_BRIEF + LOCAL_GUARD},
                                    {"role": "user", "content": prompt}])
+        if encoded := encoded_spans(answer):  # the gate cannot read Base64 or digits written as words
+            say(f"lokales Ergebnis zurückgehalten: enthält kodierte Daten ({encoded[0][:20]}…)")
+            self.audit("ask_local_withheld", [str(p) for p in files], 0, 0)
+            return "[withheld: the local result contained encoded data (Base64 or spelled-out digits)]"
         try:
             spans, _ = self.gate.scan(answer)
         except Exception:
@@ -503,7 +558,43 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
         cmd = ["opencode", "run", "--dir", workdir] + ([] if first else ["-c"])
         cmd += ["-m", model] if model else []
         return cmd + [f"{CLOUD_BRIEF}\n\n{prompt}" if first else prompt]
-    raise SystemExit(f"unknown cloud '{cloud}': use claude, codex or opencode")
+    if cloud == "antigravity":
+        return _agy_command(prompt, url, workdir, session_id, first, fetch_lock, model)
+    raise SystemExit(f"unknown cloud '{cloud}': use {', '.join(CLOUD_BINARY)}")
+
+
+AGY_HOOK = Path(__file__).with_name("agy_hook.py")
+
+
+def _agy_command(prompt, url, workdir, session_id, first, fetch_lock, model) -> list[str]:
+    """Antigravity CLI (agy, Google account or AI Pro/Ultra plan). Its built-in tools cannot be switched off by
+    flag, so a PreToolUse hook in the workdir's .agents/ blocks every tool but the hybrid ones and web search
+    (agy_hook.py), and run_cloud stops the run if the hooks did not load or a blocked tool ran anyway."""
+    agents = Path(workdir, ".agents")
+    agents.mkdir(mode=0o700, exist_ok=True)
+    marker = agents / "hooks-ran"
+    marker.unlink(missing_ok=True)  # PreInvocation creates it again: proof that this run loaded the hooks
+    (agents / "session").write_text(session_id)  # run_cloud stores agy's conversation id under this name
+    guard = " ".join(shlex.quote(a) for a in (sys.executable, "-I", str(AGY_HOOK), str(fetch_lock or ""), str(marker)))
+    files = {
+        "mcp_config.json": {"mcpServers": {"hybrid": {
+            "serverUrl": url, "headers": {"Authorization": f"Bearer {os.environ['HYBRID_TOKEN']}"},
+            "enabledTools": ["list_files", "read_file", "ask_local"], "timeoutSeconds": 1800}}},
+        "hooks.json": {"hybrid-guard": {
+            "PreInvocation": [{"type": "command", "command": f"{guard} invocation", "timeout": 10}],
+            "PreToolUse": [{"matcher": "", "hooks": [{"type": "command", "command": f"{guard} pre", "timeout": 10}]}]}},
+    }
+    for name, content in files.items():  # the token is in mcp_config.json: readable by this user only
+        path = agents / name
+        path.touch(mode=0o600)
+        path.write_text(json.dumps(content))
+    cmd = ["agy", "-p", f"{CLOUD_BRIEF}\n\n{prompt}" if first else prompt, "--output-format", "stream-json",
+           "--mode", "accept-edits",  # never auto: it runs shell commands in a sandbox that can read temp dirs
+           "--disable-slash-commands"]
+    conv = agents / f"conversation-{session_id}"
+    if not first and conv.exists():
+        cmd += ["--conversation", conv.read_text().strip()]
+    return cmd + (["--model", model] if model else [])
 
 
 def _stdout(text: str) -> None:
@@ -511,11 +602,28 @@ def _stdout(text: str) -> None:
     sys.stdout.flush()
 
 
+def stop(proc: subprocess.Popen) -> None:
+    """End a cloud run with everything it started: the CLI's own children (node, a shell) hold its output open."""
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        proc.terminate()
+
+
 def run_cloud(cmd: list[str], cwd: str, restore, out=_stdout, on_tool=None, on_start=None) -> int:
     """Stream the agent's text to out, turning placeholders back into real values on the way."""
-    proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE)
+    # Own process group, so stop() reaches its children; Ctrl-C then no longer reaches it directly (see below).
+    proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, start_new_session=True)
     if on_start:
         on_start(proc)  # lets the UI stop a run
+    try:
+        return _stream(proc, cmd, cwd, restore, out, on_tool)
+    except BaseException:  # Ctrl-C or an error here: do not leave the agent running on its own
+        stop(proc)
+        raise
+
+
+def _stream(proc, cmd, cwd, restore, out, on_tool) -> int:
     held = ""
 
     def emit(text: str, final: bool = False) -> None:
@@ -554,6 +662,8 @@ def run_cloud(cmd: list[str], cwd: str, restore, out=_stdout, on_tool=None, on_s
                         on_tool("WebSearchResult", {"urls": list(dict.fromkeys(urls))[:8]})
             elif ev.get("type") == "result" and ev.get("is_error"):
                 say(ev.get("result") or "claude reported an error")
+    elif cmd[0] == "agy":
+        return _stream_agy(proc, Path(cwd), emit, on_tool)
     else:
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
         while chunk := os.read(proc.stdout.fileno(), 4096):
@@ -562,10 +672,57 @@ def run_cloud(cmd: list[str], cwd: str, restore, out=_stdout, on_tool=None, on_s
     return proc.wait()
 
 
+def _stream_agy(proc, workdir: Path, emit, on_tool) -> int:
+    """agy stream-json: init, step_update (text_delta, tool steps), result. Stops the run when the guard hooks
+    are not in effect: no PreInvocation marker by the first tool step, or a tool the guard blocks that ran."""
+    from .agy_hook import decide, hybrid_tool
+
+    agents = workdir / ".agents"
+    seen, unsafe = set(), ""
+    for line in proc.stdout:
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("event") == "init" and ev.get("conversation_id"):
+            sid = (agents / "session").read_text().strip() if (agents / "session").exists() else ""
+            if sid:
+                (agents / f"conversation-{sid}").write_text(ev["conversation_id"])
+        step = ev.get("step_update") or {}
+        if step.get("step_type") == "agent_response" and step.get("text_delta"):
+            emit(step["text_delta"])
+        elif step.get("step_type") == "tool":
+            name, info = step.get("tool_name") or "", step.get("tool_info") or {}
+            if not (agents / "hooks-ran").exists():
+                unsafe = "Antigravity hat die Schutz-Hooks nicht geladen"
+            elif step.get("state") == "DONE" and not info.get("error") and \
+                    decide(name, False)[0] == "deny" and name != "read_url_content":
+                unsafe = f"Antigravity hat das gesperrte Tool {name} ausgeführt"
+            if unsafe:
+                say(f"{unsafe}: Lauf gestoppt. Prüfen Sie die Antigravity-Version (Hooks in .agents/hooks.json).")
+                stop(proc)
+                break
+            key = step.get("step_index")
+            if on_tool and key not in seen:
+                seen.add(key)
+                args = info.get("parameters") or {}
+                if tool := hybrid_tool(name):
+                    on_tool(f"mcp__hybrid__{tool}", args)
+                elif name == "search_web":
+                    on_tool("WebSearch", {"query": args.get("query", "")})
+                elif name == "read_url_content":
+                    on_tool("WebFetch", {"url": args.get("Url", "")})
+        if ev.get("event") == "result" and (ev.get("result") or {}).get("status") not in (None, "SUCCESS"):
+            say((ev["result"].get("error") or ev["result"]["status"])[:300])
+    emit("", final=True)
+    code = proc.wait()
+    return 3 if unsafe else code
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="hybrid", description=__doc__)
     ap.add_argument("task", nargs="*")
-    ap.add_argument("--cloud", choices=["claude", "codex", "opencode"])
+    ap.add_argument("--cloud", choices=list(CLOUD_BINARY))
     ap.add_argument("--model", help="cloud model (opencode: provider/model)")
     ap.add_argument("--dir", action="append", default=[], help="additional directory the tools may read")
     ap.add_argument("--local", action="store_true", help="run entirely on the local model; nothing goes to a cloud")
