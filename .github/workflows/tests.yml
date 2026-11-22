@@ -1,0 +1,31 @@
+name: tests
+
+# Tests without the PII-Tracer model and without a cloud or local LLM: they replace both with stand-ins,
+# so the job installs only the light dependencies (no torch/transformers, ~5 GB).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install light dependencies
+        run: pip install "mcp>=1.12,<2" "pypdf>=5" "python-docx>=1.1"
+      - name: Core (patterns, pseudonyms, path guard, config)
+        run: PYTHONPATH=. python tests/test_core.py
+      - name: UI and session (cloud CLI replaced by sh)
+        run: PYTHONPATH=. python tests/test_ui.py
+      - name: Antigravity adapter (fake agy runs the guard hooks)
+        run: PYTHONPATH=. python tests/test_agy.py
