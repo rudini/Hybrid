@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import codecs
+import glob
 import hmac
 import json
 import os
@@ -283,8 +284,32 @@ class Session:
 
     # --- tools of the cloud agent: everything returned here is checked and redacted ---
 
+    def _protect_name(self, p: Path) -> None:
+        """A sensitive file's name goes out as [FILE_n]: the detector misses many surnames in file names
+        ("Lohn_Zwahlen_Rahel.txt"), and the content scan tells which files are about a person. Only names that
+        may hold one are checked (another capitalised word after the first), so "notiz.txt" stays readable."""
+        words = re.split(r"[\W_]+", p.stem)
+        if not any(w[:1].isupper() and w.isalpha() and len(w) > 1 for w in words[1:]):
+            return
+        if p.stem in self.pseudo.token_of:
+            return
+        if matches(p, self.cfg["always_local"]):
+            sensitive = True
+        elif matches(p, self.cfg["upload_anyway"]):
+            sensitive = False
+        else:
+            try:
+                sensitive = self.scan_file(p, read_text(p))[2]
+            except Exception:  # unreadable or the gate failed: the file would be refused, so is its name
+                sensitive = True
+        if sensitive:
+            self.found_in.setdefault(self.pseudo.register("file", p.stem), "Dateiname")
+
     def list_files(self, pattern: str = "**/*") -> str:
-        listing = "\n".join(name for _, name in self._files(self.pseudo.restore(pattern))) or "(no files)"
+        files = self._files(self.pseudo.restore(pattern))
+        for p, _ in files:
+            self._protect_name(p)
+        listing = "\n".join(name for _, name in files) or "(no files)"
         spans = name_spans(self.gate, listing)  # file names carry names too
         out, n = self._redact(listing, spans, "Dateiliste")
         self.audit("list_files", [pattern], len(out), n)
@@ -293,6 +318,9 @@ class Session:
 
     def redact_prompt(self, prompt: str) -> str:
         """The user's own question: values the gate finds go out as placeholders too (firms the user names stay)."""
+        for name in set(re.findall(r"[\w.\-äöüÄÖÜéèà]+\.[A-Za-z0-9]{1,5}\b", prompt)):  # file names in the question
+            for p, _ in self._files(f"**/{glob.escape(name)}"):
+                self._protect_name(p)
         spans = [s for s in name_spans(self.gate, prompt) if s[2] != "organization"]
         out, n = self._redact(prompt, spans, "Ihre Frage")
         self.audit("prompt", [out[:80]], len(out), n)  # the start of what went out, to find the question again

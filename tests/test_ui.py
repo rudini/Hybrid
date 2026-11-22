@@ -263,3 +263,19 @@ with pdf.open("wb") as fh:
     w.write(fh)
 assert "Name: Hans Muster" in fresh.read_text(pdf), fresh.read_text(pdf)
 print("ok")
+
+# names of sensitive files go out as [FILE_n] in the listing and in the question; harmless ones stay readable
+class NameGate:
+    def scan(self, text):
+        return [], "Diagnose" in text
+nd = Path(tempfile.mkdtemp()).resolve()
+(nd / "Lohn_Zwahlen_Rahel.txt").write_text("Diagnose")
+(nd / "Rezept_Zopf.txt").write_text("Mehl, Butter")
+(nd / "notiz.txt").write_text("Diagnose")
+ns = app.Session({"always_local": [], "upload_anyway": []}, [nd], NameGate())
+q = ns.redact_prompt("Fasse Lohn_Zwahlen_Rahel.txt zusammen")
+assert q == "Fasse [FILE_1].txt zusammen", q
+listing = ns.list_files()
+assert "Zwahlen" not in listing and "[FILE_1].txt" in listing and "Rezept_Zopf.txt" in listing and "notiz.txt" in listing, listing
+assert ns.pseudo.restore("[FILE_1].txt") == "Lohn_Zwahlen_Rahel.txt"
+print("ok")

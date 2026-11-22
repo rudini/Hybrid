@@ -20,18 +20,18 @@ from hybrid import app, core
 from hybrid import gate as gate_mod
 
 from . import corpus, external
-from .run_eval import CURRENT, OUT, calibrate, decide, leak, score
+from .run_eval import CURRENT, OUT, calibrate, decide, features, leak, score
 
 
 def run(doc, text: str) -> dict:
     raw = gate_mod._request({"text": text})
     if "error" in raw:
         raise RuntimeError(raw["error"])
-    hard = core.regex_spans(text)
-    found = [tuple(s) for s in raw["spans"]]
-    feat = {"id": doc.id, "split": doc.split, "gold": doc.route, "sens": raw["sensitivity"],
-            "labels": [s[2] for s in found], "hard": any(l not in core.SOFT_LABELS for _, _, l in hard)}
-    redacted, _ = core.Pseudonyms().redact(text, hard + found)
+    hard, found = gate_mod.clean(text, core.regex_spans(text), [tuple(s) for s in raw["spans"]])
+    spans, flagged = hard + found, gate_mod.keep_local(text, hard, found)
+    feat = features(doc, text, hard, found, raw["sensitivity"])
+    assert decide(CURRENT, feat) == flagged  # the calibration grid evaluates exactly the app's rule
+    redacted, _ = core.Pseudonyms().redact(text, spans)
     leaks = [{"value": v, "category": c, "kind": k} for v, c in doc.values.items()
              if c != "organization" and (k := leak(v, c, redacted))]
     return {"id": doc.id, "source": doc.template.split(":")[0] if ":" in doc.template else "eigen",
@@ -39,7 +39,7 @@ def run(doc, text: str) -> dict:
             "route": "local" if decide(CURRENT, feat) else "cloud", "feat": feat, "leaks": leaks,
             "n_values": sum(c != "organization" for c in doc.values.values()),
             "cats": Counter(c for c in doc.values.values() if c != "organization"),
-            "replaced": [text[s:e] for s, e, _ in hard + found] if doc.route == "cloud" else []}
+            "replaced": [text[s:e] for s, e, _ in spans] if doc.route == "cloud" else []}
 
 
 def main() -> None:

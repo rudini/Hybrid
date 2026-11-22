@@ -4,7 +4,7 @@ from pathlib import Path
 
 import os
 
-from hybrid.core import ENV_KEY, Pseudonyms, encoded_spans, check_local_url, load_config, matches, read_env, regex_spans, resolve, write_env
+from hybrid.core import ENV_KEY, Pseudonyms, counts, encoded_spans, public_contact, split_long, check_local_url, load_config, matches, read_env, regex_spans, resolve, write_env
 
 
 def labels(text):
@@ -78,6 +78,28 @@ assert f.redact("Rechnung_Moretti.txt", [])[0] == "Rechnung_[PERSON_2].txt"
 assert encoded_spans("Angaben: QmVhdCBadXJidWNoZW4=") == ["QmVhdCBadXJidWNoZW4="]
 assert encoded_spans("Nummer: null sieben neun eins zwei drei")
 assert not encoded_spans("Lohnabrechnung_2026.txt: drei Punkte, eins davon offen. Bundesverfassungsgericht, [PERSON_1].")
+
+# public contacts are not personal data; private ones are
+for v, l in (("0800 555 000", "private_phone"), ("+41 800 123 456", "private_phone"), ("0848 11 22 33", "private_phone"),
+             ("info@beispiel-shop.ch", "private_email"), ("Jobs@firma.ch", "private_email")):
+    assert public_contact(v, l), v
+for v, l in (("079 555 12 34", "private_phone"), ("031 302 44 10", "private_phone"), ("+41 79 800 12 34", "private_phone"),
+             ("vreni.luethi@gmx.ch", "private_email"), ("Bern", "private_address")):
+    assert not public_contact(v, l), v
+
+# what counts toward "two findings keep it local": not a bare place or a time
+for v, l in (("Bern", "private_address"), ("8.02 Uhr", "private_date"), ("10:58", "private_date"), ("Sonntag", "private_date")):
+    assert not counts(v, l), v
+for v, l in (("Seestrasse 4", "private_address"), ("3011 Bern", "private_address"), ("22.11.1961", "private_date"),
+             ("17. August 1990", "private_date"), ("14 MAR 1985", "private_date"), ("079 555 12 34", "private_phone")):
+    assert counts(v, l), v
+
+# a long enumeration marked as one person is split at its separators; short spans stay whole
+t = "Angaben: Ardit Moretti, Marco Pellegrini, Via Cantonale 84, CH39 5614 5579 7543 2319 4."
+s = t.index("Ardit")
+parts = [t[a:b] for a, b, _ in split_long(t, [(s, len(t) - 1, "private_person")])]
+assert parts == ["Ardit Moretti", "Marco Pellegrini", "Via Cantonale 84", "CH39 5614 5579 7543 2319 4"], parts
+assert split_long("Schneider, Marianne", [(0, 19, "private_person")]) == [(0, 19, "private_person")]
 
 # local LLM URL: loopback, Tailscale and https pass; plain LAN http needs the explicit switch
 for ok in ("http://localhost:1234/v1", "http://127.0.0.1:11434/v1", "http://100.101.102.103:1234/v1",

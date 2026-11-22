@@ -138,9 +138,16 @@ LABELS = ["private_person", "account_number", "secret", "other_pii", "private_ad
 CURRENT = {"strong": frozenset(gate_mod.STRONG_LABELS), "min_spans": 2, "sens": None}
 
 
+def features(doc, text, hard, found, sensitivity) -> dict:
+    """What the keep-local rule looks at, from gate.clean's pattern (hard) and model (found) spans."""
+    return {"id": doc.id, "split": doc.split, "gold": doc.route, "sens": sensitivity,
+            "labels": [l for _, _, l in found], "counted": sum(core.counts(text[s:e], l) for s, e, l in found),
+            "hard": any(l not in core.SOFT_LABELS for _, _, l in hard)}
+
+
 def decide(rule, feat) -> bool:
     return (feat["hard"] or any(l in rule["strong"] for l in feat["labels"])
-            or len(feat["labels"]) >= rule["min_spans"]
+            or feat["counted"] >= rule["min_spans"]
             or (rule["sens"] is not None and feat["sens"] >= rule["sens"]))
 
 
@@ -262,9 +269,8 @@ def main() -> None:
     for d in docs:
         text = app.read_text(paths[d.id])
         raw = gate_mod._request({"text": text})
-        hard = [l for _, _, l in core.regex_spans(text)]
-        feats.append({"id": d.id, "split": d.split, "gold": d.route, "sens": raw["sensitivity"],
-                      "labels": [s[2] for s in raw["spans"]], "hard": any(l not in core.SOFT_LABELS for l in hard)})
+        hard, found = gate_mod.clean(text, core.regex_spans(text), [tuple(s) for s in raw["spans"]])
+        feats.append(features(d, text, hard, found, raw["sensitivity"]))
     train = [f for f in feats if f["split"] == "train"]
     test = [f for f in feats if f["split"] == "test"]
     fitted, fitted_train = calibrate(train)

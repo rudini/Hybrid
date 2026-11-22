@@ -188,6 +188,59 @@ def encoded_spans(text: str) -> list[str]:
     return found
 
 
+# Numbers and addresses a business publishes for everyone: free, shared-cost and premium numbers, role mailboxes.
+_PUBLIC_PHONE = re.compile(r"(?:\+41|0041)?[\s(]*0?(?:800|84[0248]|90[016])(?!\d)")
+_ROLE_MAILBOXES = {"info", "support", "kontakt", "contact", "jobs", "job", "hr", "service", "kundendienst", "office",
+                   "hello", "hallo", "mail", "noreply", "no-reply", "sales", "verkauf", "bestellung", "bestellungen",
+                   "team", "help", "hilfe", "empfang", "sekretariat", "admin", "presse", "media", "medien",
+                   "redaktion", "buchhaltung", "rechnung", "rechnungen", "billing", "booking", "reservation"}
+_TIME = re.compile(r"\d{1,2}[.:]\d{2}(?:\s*(?:Uhr|h))?", re.IGNORECASE)
+_DAY_MONTH = re.compile(r"\d{1,2}\.\s?\d{1,2}\.")
+
+
+def public_contact(value: str, label: str) -> bool:
+    """A hotline (0800 …) or a role mailbox (info@ …): not personal data, neither replaced nor counted."""
+    value = value.strip()
+    if label == "private_phone":
+        return bool(_PUBLIC_PHONE.match(value))
+    if label == "private_email":
+        return value.split("@", 1)[0].casefold() in _ROLE_MAILBOXES
+    return False
+
+
+def counts(value: str, label: str) -> bool:
+    """Whether a soft span counts toward "two findings keep the text local". A place without a house number or
+    postcode ("Bern") and a time or weekday ("8.02 Uhr", "Sonntag") are still replaced, but alone they do not
+    make a timetable private; a date with a year or day and month does."""
+    value = value.strip()
+    if label == "private_address":
+        return any(c.isdigit() for c in value)
+    if label == "private_date":
+        return not _TIME.fullmatch(value) and bool(re.search(r"\d{4}", value) or _DAY_MONTH.search(value))
+    return True
+
+
+_LIST_SEP = re.compile(r"\s*(?:[,;|·]\s+|\n+)\s*")
+
+
+def split_long(text: str, spans: list[Span], limit: int = 40) -> list[Span]:
+    """The detector sometimes marks a whole enumeration ("Anna Keller, Urs Tanner, Seestrasse 4, CH93 …") as one
+    person; replaced as one token the answer is useless to the cloud. Long spans are cut at list separators."""
+    out = []
+    for start, end, label in spans:
+        if end - start <= limit:
+            out.append((start, end, label))
+            continue
+        pos = start
+        for m in _LIST_SEP.finditer(text, start, end):
+            if m.start() > pos:
+                out.append((pos, m.start(), label))
+            pos = m.end()
+        if pos < end:
+            out.append((pos, end, label))
+    return out
+
+
 def regex_spans(text: str) -> list[Span]:
     return [
         (m.start(), m.end(), label)
@@ -201,6 +254,7 @@ _SHORT = {
     "private_person": "PERSON", "private_email": "EMAIL", "private_phone": "PHONE",
     "private_address": "ADDRESS", "private_url": "URL", "private_date": "DATE",
     "account_number": "ACCOUNT", "secret": "SECRET", "other_pii": "PII", "card": "CARD", "organization": "ORG",
+    "file": "FILE",
 }
 
 
@@ -263,6 +317,10 @@ class Pseudonyms:
             result, k = rx.subn(token, result)
             n += k
         return result, n
+
+    def register(self, label: str, value: str) -> str:
+        """Make value a known private value (replaced wherever it shows up from now on); returns its token."""
+        return self._token(label, value)
 
     def restore(self, text: str) -> str:
         for token, value in self.value_of.items():
