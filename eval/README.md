@@ -6,6 +6,7 @@ Zwei Läufe, beide ohne echtes Cloud-Modell und ohne echtes lokales LLM:
 |---|---|---|---|
 | `uv run python -m eval.run_eval` | Session, MCP-Server über HTTP, Privacy Gate (PII-Tracer + Muster), Dateileser (txt/md/csv/docx/pdf/xlsx), Audit-Log | Cloud-Agent (Skript, ruft `list_files` → `read_file` → `ask_local` über MCP auf), lokales LLM (`mock_llm.py`) | ~5 min |
 | `uv run python -m eval.bench_gate` | `Gate.scan` + Lokal-Regel + `Pseudonyms.redact` auf ~1500 Dokumenten | – | ~5 min |
+| `uv run python -m eval.run_eval --split test --local-url http://localhost:1234/v1 --local-model <name>` | wie oben, dazu das echte lokale Modell (LM Studio, Ollama …) statt des Mocks | Cloud-Agent | ~25 s pro Dokument |
 
 Ergebnisse landen in `eval/results/` (nicht im Repo); ein Stand vom 22.11.2026 liegt in `eval/reports/`: `report.md`, `bench_gate.md`, plus JSON mit allen Details.
 
@@ -20,13 +21,14 @@ Telefonnummern). Formate txt, md, csv, docx, pdf (mit Textebene), xlsx. Dazu sch
 **Vorhandene Daten** (`external.py`): [naeyn/nobody-pii-synth-de](https://huggingface.co/datasets/naeyn/nobody-pii-synth-de),
 Apache-2.0, synthetisch, Deutsch zuerst, mit Schweizer Adressformen, Datums-Fallen und reinen Negativbeispielen.
 Wird beim ersten Lauf auf eine feste Revision heruntergeladen und gegen die veröffentlichten SHA-256 geprüft.
+Dazu [GraSCCo_PHI](https://zenodo.org/records/11502329) (CC BY 4.0): 63 synthetische deutsche Arztbriefe mit
+PHI-Annotationen, nur im Test-Split (eine Domäne, die beim Kalibrieren nicht vorkommt).
 
 Geprüft, aber nicht eingebunden:
 
 | Datensatz | Warum nicht |
 |---|---|
 | ai4privacy pii-masking-200k / 400k / open-500k (Deutsch-Teil) | Lizenz: nur akademisch/nicht-kommerziell, keine Weitergabe oder abgeleiteten Werke ohne schriftliche Lizenz |
-| GraSCCo_PHI / GraSCCo_PII_V2 (synthetische deutsche Arztbriefe, Zenodo) | gute Ergänzung für Medizin; zenodo.org ist aus dieser Umgebung gesperrt |
 | CodE Alltag (deutsche E-Mails) | Zugang nur per Vereinbarung |
 | Urteile des Bundesgerichts (anonymisiert) | Labels nicht öffentlich |
 
