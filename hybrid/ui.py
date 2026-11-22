@@ -10,6 +10,7 @@ import queue
 import re
 import secrets
 import shutil
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -165,6 +166,14 @@ def open_window(url: str) -> None:
         webbrowser.open(url)
 
 
+class _LoopbackServer(ThreadingHTTPServer):
+    def server_bind(self) -> None:
+        # HTTPServer.server_bind looks up socket.getfqdn(host): a reverse DNS query that takes seconds on
+        # macOS (mDNS) and is pointless for a server on 127.0.0.1.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
+
+
 def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: bool = True, ready=None) -> None:
     token = secrets.token_urlsafe(24)
     state = {"proc": None, "stopped": False}
@@ -181,7 +190,9 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
     sink: dict = {"q": None}  # event queue of the running request
     # Uploads go from the browser to this Mac only; the tools then treat them like any other file behind the gate.
     started_with = list(session.roots)  # chosen at launch (folder + --dir): may always be connected again
-    uploads = Path(tempfile.mkdtemp(prefix="hybrid-uploads-")).resolve()
+    # Not in the system temp dir: sandboxed shell commands of cloud CLIs (Antigravity auto mode) may read that.
+    app.gate_mod.HOME.mkdir(mode=0o700, exist_ok=True)
+    uploads = Path(tempfile.mkdtemp(prefix="uploads-", dir=app.gate_mod.HOME)).resolve()
     session.roots.append(uploads)
 
     def hook(msg: str) -> None:
@@ -453,7 +464,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 sink["q"] = None
                 busy.release()
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = _LoopbackServer(("127.0.0.1", 0), Handler)
     port = server.server_address[1]
     url = f"http://127.0.0.1:{port}/?t={token}"
     app.say_hook = hook

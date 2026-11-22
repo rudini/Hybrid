@@ -120,6 +120,25 @@ def matches(path: Path, globs: list[str]) -> bool:
     return any(fnmatch.fnmatch(str(path), str(Path(g).expanduser())) for g in globs)
 
 
+# Large firms everybody knows: naming them says nothing about a private person, and replacing them makes a
+# news text or a market report hard to use. Small firms ("Schreinerei Gerber AG") still name their owner.
+KNOWN_FIRMS = {
+    "abb", "alcon", "allianz", "amazon", "apple", "axa", "baloise", "barry callebaut", "bmw", "bkw", "coop",
+    "credit suisse", "emmi", "galenica", "geberit", "generali", "givaudan", "google", "helvetia", "holcim",
+    "julius bär", "julius baer", "kühne + nagel", "kuehne + nagel", "lindt & sprüngli", "logitech", "lonza",
+    "meta", "microsoft", "migros", "mobiliar", "nestlé", "nestle", "novartis", "partners group", "postfinance",
+    "raiffeisen", "richemont", "roche", "ruag", "sap", "sbb", "schindler", "sgs", "siemens", "sika", "sonova",
+    "straumann", "swatch", "swiss life", "swiss re", "swisscom", "ubs", "volkswagen", "vontobel", "zurich",
+    "zürich versicherung", "zurich insurance",
+}
+_FIRM_SUFFIX = re.compile(r"(?:\s+(?:Holding|Group|Gruppe|Schweiz|Suisse|Svizzera|Switzerland|International|"
+                          r"AG|GmbH|SA|Sàrl|SARL|KG|Ltd\.?|LLC|Inc\.))+$")
+
+
+def known_firm(name: str) -> bool:
+    return _FIRM_SUFFIX.sub("", name.strip()).casefold() in KNOWN_FIRMS
+
+
 def _luhn(digits: str) -> bool:
     total = 0
     for i, d in enumerate(reversed(digits)):
@@ -153,7 +172,7 @@ _PATTERNS = [
     ("organization", re.compile(
         r"\b(?:(?!(?:Die|Der|Das|Den|Dem|Des|Ein|Eine|Bei|Von|Vom|Mit|Und|Für|Ist|An|Im|In|Zur|Zum)\b)"
         r"(?:[A-ZÄÖÜ][\w&'-]*|&)\s+){1,4}(?:AG|GmbH|SA|Sàrl|SARL|KlG|KmG|KG|Genossenschaft|Stiftung|e\.V\.|Ltd\.?|LLC|Inc\.)(?![\w])"),
-     None),
+     lambda m: not known_firm(m)),
 ]
 # Pattern hits with these labels are replaced but do not keep a whole file local on their own.
 SOFT_LABELS = {"private_email", "private_phone", "organization"}

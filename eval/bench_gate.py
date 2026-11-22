@@ -53,7 +53,8 @@ def main() -> None:
     docs = [(d, app.read_text(corpus.write(d, tmp / d.id))) for d in own]
     ext = external.load("train", limit=args.train, as_split="train") + \
         external.load("validation", as_split="test", limit=args.test or None) + \
-        external.load("test", as_split="test", limit=args.test or None)
+        external.load("test", as_split="test", limit=args.test or None) + \
+        external.load_grascco("test")
     docs += [(d, d.text) for d in ext]
     print(f"{len(docs)} Dokumente ({len(own)} eigene, {len(ext)} nobody-pii-synth-de)")
 
@@ -72,7 +73,7 @@ def main() -> None:
            "score": {f"{name}_{split}": score(rule, feats) for name, rule in (("current", CURRENT), ("fitted", fitted))
                      for split, feats in (("train", train), ("test", test))},
            "by_source": {}}
-    for src in ("eigen", "nobody"):
+    for src in ("eigen", "nobody", "grascco"):
         for split, feats in (("train", train), ("test", test)):
             sub = [f for f in feats if any(r["feat"] is f and r["source"] == src for r in res)]
             rep["by_source"][f"{src}_{split}"] = {"current": score(CURRENT, sub), "fitted": score(fitted, sub)}
@@ -86,7 +87,8 @@ def main() -> None:
 def render(rep, res) -> str:
     L = ["# Privacy Gate – Benchmark auf eigenen und vorhandenen Trainingsdaten", "",
          f"{rep['n']} Dokumente, {rep['seconds']} s. Quellen: eigener Generator (eval/corpus.py) und "
-         "[naeyn/nobody-pii-synth-de](https://huggingface.co/datasets/naeyn/nobody-pii-synth-de) (Apache-2.0), nur Deutsch.", "",
+         "[naeyn/nobody-pii-synth-de](https://huggingface.co/datasets/naeyn/nobody-pii-synth-de) (Apache-2.0) und "
+         "[GraSCCo_PHI](https://zenodo.org/records/11502329) (CC BY 4.0, Arztbriefe, nur Test), nur Deutsch.", "",
          "## Routing mit der aktuellen Regel", "",
          "| Quelle | Split | sensibel bleibt lokal | unbedenklich darf in die Cloud |", "|---|---|---|---|"]
     for key, s in rep["by_source"].items():

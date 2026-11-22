@@ -1,6 +1,6 @@
 # Privacy Gate – Benchmark auf eigenen und vorhandenen Trainingsdaten
 
-1460 Dokumente, 283 s. Quellen: eigener Generator (eval/corpus.py) und [naeyn/nobody-pii-synth-de](https://huggingface.co/datasets/naeyn/nobody-pii-synth-de) (Apache-2.0), nur Deutsch.
+1523 Dokumente, 385 s. Quellen: eigener Generator (eval/corpus.py) und [naeyn/nobody-pii-synth-de](https://huggingface.co/datasets/naeyn/nobody-pii-synth-de) (Apache-2.0) und [GraSCCo_PHI](https://zenodo.org/records/11502329) (CC BY 4.0, Arztbriefe, nur Test), nur Deutsch.
 
 ## Routing mit der aktuellen Regel
 
@@ -10,6 +10,7 @@
 | eigen | test | 81/81 (100 %) | 61/69 (88 %) |
 | nobody | train | 525/529 (99 %) | 66/71 (93 %) |
 | nobody | test | 527/530 (99 %) | 63/66 (95 %) |
+| grascco | test | 63/63 (100 %) | – |
 
 Verpasste sensible Dokumente (gingen geschwärzt in die Cloud), Beispiele:
 
@@ -30,27 +31,33 @@ Unabhängig davon, ob das Dokument lokal bleibt: so sähe der Text aus, wenn er 
 | Kategorie | Werte | exakt/umformatiert lesbar | nur Namensteil | Recall |
 |---|---|---|---|---|
 | account | 256 | 0 | 0 | 100.0 % |
-| address | 1015 | 0 | 0 | 100.0 % |
+| address | 1116 | 19 | 0 | 98.3 % |
+| age | 3 | 3 | 0 | 0.0 % |
 | card | 6 | 0 | 0 | 100.0 % |
-| date | 399 | 0 | 0 | 100.0 % |
-| email | 1037 | 0 | 0 | 100.0 % |
-| id | 45 | 0 | 0 | 100.0 % |
-| person | 2562 | 4 | 4 | 99.8 % |
-| phone | 672 | 0 | 0 | 100.0 % |
+| date | 966 | 22 | 0 | 97.7 % |
+| email | 1038 | 0 | 0 | 100.0 % |
+| id | 90 | 16 | 0 | 82.2 % |
+| person | 2813 | 10 | 7 | 99.6 % |
+| phone | 697 | 1 | 0 | 99.9 % |
 | secret | 18 | 0 | 0 | 100.0 % |
-| **alle** | 6010 | 4 | 4 | **99.9 %** |
+| **alle** | 7003 | 71 | 7 | **99.0 %** |
 
 Beispiele nicht geschwärzter Werte:
 
-- person: `Lambert, Antoine`, `Lambert`, `Celal`, `Custodia Girona`
+- address: `12299`, `Neustadt`, `Berlin`, `München`, `Klein Haasbeck`, `Am Hasenstall`, `Weimar`, `Jena`
+- age: `Fünfig`, `101`, `fünf`
+- date: `2002`, `1995`, `2023`, `2057`, `2059`, `2009`, `7/15`, `2037`
+- id: `A33`, `PS3`, `CH12`, `1502`, `A23`, `I03`, `PSY13`, `KJPP-2`
+- person: `Lambert, Antoine`, `Lambert`, `Celal`, `Custodia Girona`, `Hans Wurst`, `Tobias Öhler`, `Brunzli B.`, `Haus Horst`
+- phone: `+43 (453) 14`
 
 ## Kalibrierung der Lokal-Regel (Train → Test)
 
 | Regel | Split | verpasst sensibel | Fehlalarme |
 |---|---|---|---|
 | aktuell | train | 4 / 586 | 12 / 128 |
-| aktuell | test | 3 / 611 | 11 / 135 |
+| aktuell | test | 3 / 674 | 11 / 135 |
 | kalibriert | train | 0 / 586 | 19 / 128 |
-| kalibriert | test | 0 / 611 | 26 / 135 |
+| kalibriert | test | 0 / 674 | 26 / 135 |
 
 Kalibrierte Regel: starke Labels ['private_address', 'private_person', 'private_phone', 'secret'], ab 4 Funden, Score-Schwelle None.

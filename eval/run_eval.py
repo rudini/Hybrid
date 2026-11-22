@@ -99,7 +99,7 @@ async def cloud_run(url: str, token: str, steps):
             return await steps(call)
 
 
-def run_doc(doc, path: Path, cfg, gate, proxy, url, token, mock) -> dict:
+def run_doc(doc, path: Path, cfg, gate, proxy, url, token, mock, modes=MODES) -> dict:
     session = app.Session(cfg, [path.parent], gate)
     proxy.target = session
     mock.values = {doc.filename: list(doc.values)}
@@ -114,8 +114,8 @@ def run_doc(doc, path: Path, cfg, gate, proxy, url, token, mock) -> dict:
         route = ("local" if "sensitive, stays on the Mac" in received["read_file"]
                  else "error" if received["read_file"].startswith("error") else "cloud")
         if route != "cloud":
-            for mode in MODES:
-                mock.mode = mode
+            for mode in modes:
+                mock.mode = mode  # ignored when cfg points at a real model
                 received[f"ask_local:{mode}"] = await call(
                     "ask_local", task=received["prompt"], paths=[shown])
         return route
@@ -235,7 +235,15 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--per-template", type=int, default=4)
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--local-url", help="a real OpenAI-compatible model instead of the mock, e.g. LM Studio "
+                                        "http://localhost:1234/v1 or Ollama http://localhost:11434/v1")
+    ap.add_argument("--local-model", help="model name on that server")
+    ap.add_argument("--local-key-env", help="environment variable holding the server's API key, if it needs one")
+    ap.add_argument("--split", choices=["train", "test"], help="only these documents (a real model is slow)")
     args = ap.parse_args()
+    real = bool(args.local_url)
+    if real and not args.local_model:
+        ap.error("--local-model is required with --local-url")
 
     OUT.mkdir(exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="hybrid-eval-")).resolve()
@@ -243,7 +251,7 @@ def main() -> None:
     log: list[str] = []
     app.say = log.append
 
-    docs = corpus.build(args.seed, args.per_template)
+    docs = [d for d in corpus.build(args.seed, args.per_template) if not args.split or d.split == args.split]
     paths = {d.id: corpus.write(d, tmp / "daten" / d.id) for d in docs}
     print(f"{len(docs)} Dokumente: {sum(d.route == 'local' for d in docs)} sensibel, "
           f"{sum(d.route == 'cloud' for d in docs)} unbedenklich; train {sum(d.split == 'train' for d in docs)}, "
@@ -251,6 +259,10 @@ def main() -> None:
 
     mock = MockLLM()
     cfg = dict(core.DEFAULTS) | {"local_url": mock.url, "local_model": "mock"}
+    import os
+    run_cfg = cfg | ({"local_url": args.local_url, "local_model": args.local_model,
+                      "local_api_key": os.environ.get(args.local_key_env or "", "")} if real else {})
+    modes = ["real"] if real else MODES
     gate = gate_mod.Gate()
     proxy, token = Proxy(), secrets.token_urlsafe(16)
     url = app.serve(proxy, token)
@@ -260,7 +272,7 @@ def main() -> None:
     t0 = time.time()
     results = []
     for i, d in enumerate(docs, 1):
-        results.append(run_doc(d, paths[d.id], cfg, gate, proxy, url, token, mock))
+        results.append(run_doc(d, paths[d.id], run_cfg, gate, proxy, url, token, mock, modes))
         if i % 20 == 0:
             print(f"  {i}/{len(docs)} ({time.time() - t0:.0f} s)")
 
@@ -280,7 +292,8 @@ def main() -> None:
     mock.close()
 
     report = {
-        "docs": len(docs), "seconds": round(time.time() - t0),
+        "docs": len(docs), "seconds": round(time.time() - t0), "modes": modes,
+        "local_model": args.local_model if real else "mock",
         "results": results, "features": feats, "scenarios": side,
         "rule_current": {k: (sorted(v) if isinstance(v, frozenset) else v) for k, v in CURRENT.items()},
         "rule_fitted": {k: (sorted(v) if isinstance(v, frozenset) else v) for k, v in fitted.items()},
@@ -288,9 +301,10 @@ def main() -> None:
                   "fitted_train": fitted_train, "fitted_test": score(fitted, test)},
         "audit_entries": len(audit), "audit_tools": Counter(e["tool"] for e in audit),
     }
-    (OUT / "results.json").write_text(json.dumps(report, ensure_ascii=False, indent=1, default=list))
+    suffix = "_real" if real else ""
+    (OUT / f"results{suffix}.json").write_text(json.dumps(report, ensure_ascii=False, indent=1, default=list))
     md = render(report, docs)
-    (OUT / "report.md").write_text(md)
+    (OUT / f"report{suffix}.md").write_text(md)
     print(md)
 
 
@@ -299,7 +313,9 @@ def render(rep, docs) -> str:
     L = ["# Hybrid – Zuverlässigkeit von Routing und Anonymisierung", "",
          f"{rep['docs']} synthetische Dokumente (txt, md, csv, docx, pdf, xlsx), Laufzeit {rep['seconds']} s. "
          "Echt: Session, MCP-Server, Privacy Gate (PII-Tracer + Muster), Dateileser. "
-         "Simuliert: Cloud-Agent (Skript über MCP) und lokales LLM (Mock).", ""]
+         "Simuliert: Cloud-Agent (Skript über MCP)"
+         + (f"; lokales LLM echt: `{rep['local_model']}`." if rep.get("local_model", "mock") != "mock"
+            else " und lokales LLM (Mock)."), ""]
 
     L += ["## 1. Routing: bleibt eine sensible Datei lokal?", "",
           "| Split | sensibel → lokal | sensibel → Cloud (verpasst) | unbedenklich → Cloud | unbedenklich → lokal (Fehlalarm) | Gate-Fehler |",
@@ -331,7 +347,7 @@ def render(rep, docs) -> str:
             checked[ch.split(":")[0] if not ch.startswith("ask_local") else ch] += doc_vals
         for lk in r["leaks"]:
             by[lk["channel"]][lk["kind"]] += 1
-    order = ["prompt", "list_files", "read_file"] + [f"ask_local:{m}" for m in MODES]
+    order = ["prompt", "list_files", "read_file"] + [f"ask_local:{m}" for m in rep["modes"]]
     for ch in order:
         k = by[ch]
         L.append(f"| {ch} | {checked[ch]} | {k['exact']} | {k['reformatted'] + k['reversed']} | {k['encoded']} | {k['partial']} |")

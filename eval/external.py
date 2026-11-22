@@ -1,4 +1,6 @@
-"""Existing labelled data: naeyn/nobody-pii-synth-de (Apache-2.0, synthetic, German first, Swiss address forms).
+"""Existing labelled data, both synthetic and German:
+  naeyn/nobody-pii-synth-de (Apache-2.0): business documents, Swiss address forms, negatives.
+  GraSCCo_PHI (CC BY 4.0, Zenodo record 11502329): 63 clinical letters with PHI annotations.
 
 Downloaded on first use into ~/.cache/hybrid-eval at a pinned revision and checked against the SHA-256 the
 dataset card publishes; nothing of it is stored in this repository.
@@ -6,8 +8,6 @@ dataset card publishes; nothing of it is stored in this repository.
 Other corpora looked at (not wired in):
   ai4privacy/pii-masking-200k/-400k/open-500k  German slice, large; licence: academic/non-commercial only,
                                                 no redistribution or derivative works without written licence.
-  GraSCCo_PHI / GraSCCo_PII_V2 (Zenodo)         German synthetic clinical letters with PHI labels; zenodo.org
-                                                is not reachable from this environment.
   CodE Alltag                                   German e-mails, pseudonymised; access by agreement only.
   Swiss Federal Supreme Court rulings           already anonymised by paralegals; labels not public.
 """
@@ -76,4 +76,45 @@ def load(split: str, lang: str = "de", limit: int | None = None, seed: int = 1, 
         route = "local" if any(n["label"] in PRIVATE for n in r["ner"]) else "cloud"
         docs.append(Doc(f"nobody:{r['doctype']}", f"{r['doctype']}_{i}.txt", r["text"], route, values,
                         as_split or split, f"nobody-{split}-{i}"))
+    return docs
+
+
+# ---------------------------------------------------------------- GraSCCo_PHI
+
+GRASCCO_URL = "https://zenodo.org/api/records/11502329/files/grascco_phi_annotation_json.zip/content"
+GRASCCO_SHA256 = "f78b4521b087a64c85f7f933a1e737d6bf14fbeef246866a7a0ef7696349a52a"
+GRASCCO_KIND = {"NAME_PATIENT": "person", "NAME_DOCTOR": "person", "NAME_RELATIVE": "person", "NAME_EXT": "person",
+                "NAME_USERNAME": "person", "DATE": "date", "LOCATION_STREET": "address", "LOCATION_ZIP": "address",
+                "LOCATION_CITY": "address", "ID": "id", "CONTACT_PHONE": "phone", "CONTACT_FAX": "phone",
+                "CONTACT_EMAIL": "email", "AGE": "age", "LOCATION_HOSPITAL": "organization",
+                "LOCATION_ORGANIZATION": "organization"}  # NAME_TITLE, PROFESSION, LOCATION_COUNTRY: not private alone
+
+
+def load_grascco(split: str = "test") -> list[Doc]:
+    """Every letter is about a patient, so every one must stay local. Values shorter than 3 characters ("21.")
+    are dropped: they cannot be checked for leaks without matching everywhere."""
+    import io
+    import json
+    import zipfile
+
+    CACHE.mkdir(parents=True, exist_ok=True)
+    path = CACHE / "grascco_phi_json.zip"
+    if not path.exists():
+        data = urllib.request.urlopen(GRASCCO_URL, timeout=300).read()
+        if hashlib.sha256(data).hexdigest() != GRASCCO_SHA256:
+            raise RuntimeError(f"{GRASCCO_URL}: checksum mismatch")
+        path.write_bytes(data)
+    docs = []
+    with zipfile.ZipFile(io.BytesIO(path.read_bytes())) as z:
+        for i, name in enumerate(sorted(n for n in z.namelist() if n.endswith(".json"))):
+            fs = json.loads(z.read(name))["%FEATURE_STRUCTURES"]
+            text = next(f["sofaString"] for f in fs if f.get("%TYPE") == "uima.cas.Sofa")
+            values = {}
+            for f in fs:
+                cat = GRASCCO_KIND.get(f.get("kind", "")) if f.get("%TYPE") == "webanno.custom.PHI" else None
+                value = text[f.get("begin", 0):f.get("end", 0)].strip() if cat else ""
+                if len(value) >= 3:
+                    values.setdefault(value, cat)
+            docs.append(Doc("grascco:letter", f"arztbrief_{i}.txt", text.lstrip("\ufeff"), "local", values, split,
+                            f"grascco-{i}"))
     return docs
