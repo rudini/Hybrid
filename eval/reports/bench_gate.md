@@ -1,24 +1,27 @@
 # Privacy Gate – Benchmark auf eigenen und vorhandenen Trainingsdaten
 
-1460 Dokumente, 292 s. Quellen: eigener Generator (eval/corpus.py) und [naeyn/nobody-pii-synth-de](https://huggingface.co/datasets/naeyn/nobody-pii-synth-de) (Apache-2.0), nur Deutsch.
+1460 Dokumente, 283 s. Quellen: eigener Generator (eval/corpus.py) und [naeyn/nobody-pii-synth-de](https://huggingface.co/datasets/naeyn/nobody-pii-synth-de) (Apache-2.0), nur Deutsch.
 
 ## Routing mit der aktuellen Regel
 
 | Quelle | Split | sensibel bleibt lokal | unbedenklich darf in die Cloud |
 |---|---|---|---|
-| eigen | train | 57/57 (100 %) | 41/57 (72 %) |
-| eigen | test | 81/81 (100 %) | 49/69 (71 %) |
-| nobody | train | 528/529 (100 %) | 66/71 (93 %) |
-| nobody | test | 527/530 (99 %) | 62/66 (94 %) |
+| eigen | train | 57/57 (100 %) | 50/57 (88 %) |
+| eigen | test | 81/81 (100 %) | 61/69 (88 %) |
+| nobody | train | 525/529 (99 %) | 66/71 (93 %) |
+| nobody | test | 527/530 (99 %) | 63/66 (95 %) |
 
 Verpasste sensible Dokumente (gingen geschwärzt in die Cloud), Beispiele:
 
-- `nobody-train-150` (nobody:plain): Gate-Labels ['private_address'], Lecks nach Schwärzung: keine
+- `nobody-train-91` (nobody:plain): Gate-Labels ['private_address', 'private_date'], Lecks nach Schwärzung: keine
+- `nobody-train-377` (nobody:plain): Gate-Labels ['private_address', 'private_date'], Lecks nach Schwärzung: keine
+- `nobody-train-443` (nobody:plain): Gate-Labels ['private_date', 'private_phone'], Lecks nach Schwärzung: keine
+- `nobody-train-514` (nobody:plain): Gate-Labels ['private_date', 'private_phone'], Lecks nach Schwärzung: keine
 - `nobody-validation-190` (nobody:plain): Gate-Labels ['private_phone'], Lecks nach Schwärzung: keine
 - `nobody-validation-241` (nobody:plain): Gate-Labels ['private_address'], Lecks nach Schwärzung: keine
 - `nobody-test-15` (nobody:plain): Gate-Labels ['private_phone'], Lecks nach Schwärzung: keine
 
-Fehlalarme nach Dokumentart: nobody:plain ×8, c_company_footer ×6, c_job_ad ×6, c_event ×6, c_travel ×6, c_support ×6, c_timetable ×5, c_news ×1, nobody:negative ×1
+Fehlalarme nach Dokumentart: nobody:plain ×7, c_timetable ×6, c_company_footer ×6, c_job_ad ×2, c_event ×1, nobody:negative ×1
 
 ## Schwärzung: wie viele private Werte nach dem Gate noch lesbar sind
 
@@ -45,8 +48,8 @@ Beispiele nicht geschwärzter Werte:
 
 | Regel | Split | verpasst sensibel | Fehlalarme |
 |---|---|---|---|
-| aktuell | train | 1 / 586 | 21 / 128 |
-| aktuell | test | 3 / 611 | 24 / 135 |
+| aktuell | train | 4 / 586 | 12 / 128 |
+| aktuell | test | 3 / 611 | 11 / 135 |
 | kalibriert | train | 0 / 586 | 19 / 128 |
 | kalibriert | test | 0 / 611 | 26 / 135 |
 
