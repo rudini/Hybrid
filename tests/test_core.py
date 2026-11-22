@@ -35,7 +35,8 @@ for not_phone in ("Betrag 45000.00", "am 14.03.1985", "PLZ 8001", "Rechnung 2026
 
 # firms: legal form plus 1-4 capitalised words, not sentence words before it
 orgs = {t for t, l in labels("Lohnliste – Schreinerei Gerber AG, Kriens. Die AG zahlt. Bei UBS AG. Müller & Partner AG.") if l == "organization"}
-assert orgs == {"Schreinerei Gerber AG", "UBS AG", "Müller & Partner AG"}, orgs
+assert orgs == {"Schreinerei Gerber AG", "Müller & Partner AG"}, orgs  # UBS AG: a known firm, left as it is
+assert not labels("Die Nestlé AG und die Roche Holding AG in Basel.")
 
 # pseudonyms: stable per value, overlap-safe, reversible, and catch later unmarked occurrences
 p = Pseudonyms()

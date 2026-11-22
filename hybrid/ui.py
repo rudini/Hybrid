@@ -181,7 +181,9 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
     sink: dict = {"q": None}  # event queue of the running request
     # Uploads go from the browser to this Mac only; the tools then treat them like any other file behind the gate.
     started_with = list(session.roots)  # chosen at launch (folder + --dir): may always be connected again
-    uploads = Path(tempfile.mkdtemp(prefix="hybrid-uploads-")).resolve()
+    # Not in the system temp dir: sandboxed shell commands of cloud CLIs (Antigravity auto mode) may read that.
+    app.gate_mod.HOME.mkdir(mode=0o700, exist_ok=True)
+    uploads = Path(tempfile.mkdtemp(prefix="uploads-", dir=app.gate_mod.HOME)).resolve()
     session.roots.append(uploads)
 
     def hook(msg: str) -> None:
