@@ -33,7 +33,7 @@ def allowed(host: str, port: int, given: str, token: str) -> bool:
     return host in (f"127.0.0.1:{port}", f"localhost:{port}") and hmac.compare_digest(given, token)
 
 
-CLOUDS = ("claude", "codex", "opencode")
+CLOUDS = tuple(app.CLOUD_BINARY)
 
 
 def public_settings(cfg: dict) -> dict:
@@ -112,9 +112,9 @@ def apply_settings(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> bool
         new["local_api_key"] = str(data["local_api_key"]).strip()
     merged = cfg | new
     if merged["cloud"] not in CLOUDS:
-        raise ValueError("Online-KI: claude, codex oder opencode")
-    if "cloud" in new and not shutil.which(merged["cloud"]):
-        raise ValueError(f"{merged['cloud']} ist auf diesem Mac nicht installiert")
+        raise ValueError("Online-KI: claude, codex, opencode oder antigravity")
+    if "cloud" in new and not shutil.which(app.CLOUD_BINARY[merged["cloud"]]):
+        raise ValueError(f"{app.CLOUD_BINARY[merged['cloud']]} ist auf diesem Mac nicht installiert")
     if not merged["local_url"] or not merged["local_model"]:
         raise ValueError("URL und Name des lokalen Modells sind nötig")
     if "local_url" in new and new["local_url"] != cfg["local_url"] and not on_this_side(new["local_url"]) \

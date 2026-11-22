@@ -1,0 +1,107 @@
+"""Run: uv run python tests/test_agy.py  (no agy, no model: a fake agy runs the hooks the way its docs describe)"""
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from hybrid import agy_hook, app
+
+# the guard: hybrid tools and web search pass, everything else is blocked; fetching stops once files went out
+for name in ("list_files", "mcp_hybrid_read_file", "hybrid/ask_local", "mcp__hybrid__list_files", "search_web"):
+    assert agy_hook.decide(name, False)[0] == "auto_approve", name
+for name in ("view_file", "run_command", "list_dir", "grep_search", "write_to_file", "invoke_subagent",
+             "mcp_other_read_file_x", "other/read_file", "schedule", ""):
+    assert agy_hook.decide(name, False)[0] == "deny", name
+assert agy_hook.decide("read_url_content", False)[0] == "auto_approve"
+assert agy_hook.decide("read_url_content", True)[0] == "deny"
+
+
+def hook(args, stdin):
+    r = subprocess.run([sys.executable, "-I", str(app.AGY_HOOK), *args], input=stdin, capture_output=True, text=True,
+                       cwd="/")
+    return json.loads(r.stdout)
+
+
+tmp = Path(tempfile.mkdtemp()).resolve()
+lock, marker = tmp / "nofetch", tmp / "ran"
+assert hook([str(lock), str(marker), "pre"], json.dumps({"toolCall": {"name": "run_command"}}))["decision"] == "deny"
+assert hook([str(lock), str(marker), "pre"], "not json")["decision"] == "deny"
+assert hook([str(lock), str(marker), "pre"], json.dumps({"toolCall": {"name": "read_url_content"}}))["decision"] == "auto_approve"
+lock.touch()
+assert hook([str(lock), str(marker), "pre"], json.dumps({"toolCall": {"name": "read_url_content"}}))["decision"] == "deny"
+assert hook([str(lock), str(marker), "invocation"], "{}") == {} and marker.exists()
+
+# the command: workspace config in .agents (token readable only by this user), never auto mode, resume by id
+os.environ["HYBRID_TOKEN"] = "tok"
+work = tmp / "work"
+work.mkdir()
+cfg = {"cloud": "antigravity", "cloud_model": ""}
+cmd = app.cloud_command(cfg, "Frage", "http://127.0.0.1:9/mcp", str(work), "sid-1", True, lock)
+assert cmd[:2] == ["agy", "-p"] and app.CLOUD_BRIEF in cmd[2] and "--mode" in cmd and cmd[cmd.index("--mode") + 1] == "accept-edits"
+mcp = json.loads((work / ".agents/mcp_config.json").read_text())["mcpServers"]["hybrid"]
+assert mcp["serverUrl"].endswith("/mcp") and mcp["headers"]["Authorization"] == "Bearer tok"
+assert stat.S_IMODE((work / ".agents/mcp_config.json").stat().st_mode) == 0o600
+hooks = json.loads((work / ".agents/hooks.json").read_text())["hybrid-guard"]
+assert hooks["PreToolUse"][0]["matcher"] == "" and "invocation" in hooks["PreInvocation"][0]["command"]
+assert "--conversation" not in cmd
+
+# a fake agy: runs the workspace hooks like the real one, then plays a scripted stream
+fake = tmp / "bin" / "agy"
+fake.parent.mkdir()
+fake.write_text(f"""#!{sys.executable}
+import json, os, subprocess, sys
+mode = os.environ["FAKE_AGY"]
+hooks = json.load(open(".agents/hooks.json"))["hybrid-guard"]
+def run(cmd, data): return subprocess.run(cmd, shell=True, input=json.dumps(data), capture_output=True, text=True).stdout
+def out(o): print(json.dumps(o), flush=True)
+out({{"event": "init", "conversation_id": "conv-42", "init": {{"tools": ["run_command"]}}}})
+if mode != "nohooks":
+    run(hooks["PreInvocation"][0]["command"], {{}})
+def tool(name, params):
+    d = json.loads(run(hooks["PreToolUse"][0]["hooks"][0]["command"], {{"toolCall": {{"name": name, "args": params}}}}) or "{{}}") \\
+        if mode != "nohooks" else {{"decision": "allow"}}
+    info = {{"name": name, "parameters": params}}
+    if d.get("decision") == "deny" and mode != "ignore":
+        info["error"] = {{"type": "denied", "message": d.get("reason")}}
+    out({{"event": "step_update", "step_update": {{"step_index": 1, "state": "DONE", "step_type": "tool", "tool_name": name, "tool_info": info}}}})
+if mode in ("ok", "nohooks"):
+    tool("mcp_hybrid_read_file", {{"path": "[PERSON_1].txt"}})
+    tool("run_command", {{"CommandLine": "cat /etc/passwd"}})
+if mode == "ignore":
+    tool("run_command", {{"CommandLine": "cat /etc/passwd"}})
+out({{"event": "step_update", "step_update": {{"step_index": 2, "state": "ACTIVE", "step_type": "agent_response", "text_delta": "Antwort für [PERS"}}}})
+out({{"event": "step_update", "step_update": {{"step_index": 2, "state": "DONE", "step_type": "agent_response", "text_delta": "ON_1]."}}}})
+out({{"event": "result", "result": {{"status": "SUCCESS", "conversation_id": "conv-42"}}}})
+""")
+fake.chmod(0o755)
+os.environ["PATH"] = f"{fake.parent}:{os.environ['PATH']}"
+logs = []
+app.say = logs.append
+
+
+def run(mode):
+    os.environ["FAKE_AGY"] = mode
+    cmd = app.cloud_command(cfg, "Frage", "http://127.0.0.1:9/mcp", str(work), "sid-1", True, None)
+    text, tools = [], []
+    code = app.run_cloud(cmd, str(work), lambda t: t.replace("[PERSON_1]", "Hans"), out=text.append,
+                         on_tool=lambda n, a: tools.append(n))
+    return code, "".join(text), tools
+
+
+code, text, tools = run("ok")
+assert code == 0 and text == "Antwort für Hans.", (code, text, logs)
+assert tools == ["mcp__hybrid__read_file"], tools  # the blocked run_command was refused by the hook, not shown
+assert (work / ".agents/conversation-sid-1").read_text() == "conv-42"
+again = app.cloud_command(cfg, "Weiter", "http://127.0.0.1:9/mcp", str(work), "sid-1", False, None)
+assert again[again.index("--conversation") + 1] == "conv-42" and app.CLOUD_BRIEF not in again[2]
+
+code, text, _ = run("nohooks")  # agy did not load the workspace hooks: stop before anything else
+assert code == 3 and "Antwort" not in text and any("nicht geladen" in l for l in logs), (code, text, logs)
+
+logs.clear()
+code, text, _ = run("ignore")  # a blocked tool ran anyway: stop
+assert code == 3 and any("run_command" in l for l in logs), (code, logs)
+print("ok")

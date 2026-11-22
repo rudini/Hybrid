@@ -528,9 +528,10 @@
         <label class="choice"><input type="radio" name="cloud" value="claude">Claude (empfohlen)</label>
         <label class="choice"><input type="radio" name="cloud" value="codex">Codex</label>
         <label class="choice"><input type="radio" name="cloud" value="opencode">OpenCode</label>
+        <label class="choice"><input type="radio" name="cloud" value="antigravity">Antigravity</label>
       </div>
       <label class="field"><span>Modell (optional)</span><input type="text" name="cloud_model" autocomplete="off" spellcheck="false">
-        <small>Claude stammt von Anthropic, Codex von OpenAI; OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text. Die Sperre für Webseiten nach Dateizugriff wirkt voll nur mit Claude; Codex und OpenCode sind experimentell. Modell leer lassen für das Standardmodell. Bei OpenCode: anbieter/modell. Ein Wechsel beginnt ein neues Gespräch.</small></label>
+        <small>Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text. Die Sperre für Webseiten nach Dateizugriff wirkt voll nur mit Claude; Codex, OpenCode und Antigravity sind experimentell. Modell leer lassen für das Standardmodell. Bei OpenCode: anbieter/modell. Ein Wechsel beginnt ein neues Gespräch.</small></label>
     </fieldset>
     <fieldset>
       <legend>Lokales Modell (liest Ihre Dateien)</legend>
@@ -551,7 +552,7 @@
 </dialog>
 <script nonce="__NONCE__">
 const TOKEN = "__TOKEN__";
-const CLOUDS = { claude: "Claude (Anthropic)", codex: "Codex (OpenAI)", opencode: "OpenCode" };
+const CLOUDS = { claude: "Claude (Anthropic)", codex: "Codex (OpenAI)", opencode: "OpenCode", antigravity: "Antigravity (Google)" };
 let CLOUD = CLOUDS["__CLOUD__"] || "__CLOUD__";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

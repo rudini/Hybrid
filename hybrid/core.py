@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 CONFIG_PATH = Path.home() / ".config/hybrid/config.toml"
 ENV_KEY = "HYBRID_LOCAL_API_KEY"  # in the environment or in .env next to config.toml
 DEFAULTS = {
-    "cloud": "claude",  # claude | codex | opencode
+    "cloud": "claude",  # claude | codex | opencode | antigravity
     "cloud_model": "",  # opencode wants provider/model, e.g. for MiniMax
     "local_url": "http://localhost:1234/v1",
     "local_model": "qwen3.6-35b-a3b-splash",
