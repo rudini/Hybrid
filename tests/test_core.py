@@ -4,7 +4,7 @@ from pathlib import Path
 
 import os
 
-from hybrid.core import ENV_KEY, Pseudonyms, check_local_url, load_config, matches, read_env, regex_spans, resolve, write_env
+from hybrid.core import ENV_KEY, Pseudonyms, encoded_spans, check_local_url, load_config, matches, read_env, regex_spans, resolve, write_env
 
 
 def labels(text):
@@ -73,6 +73,11 @@ f.redact("Ardit Moretti", [(0, 13, "private_person")])
 assert f.redact("Rechnung_Ardit_Moretti.txt", [])[0] == "Rechnung_[PERSON_1].txt"
 f.redact("Moretti", [(0, 7, "private_person")])
 assert f.redact("Rechnung_Moretti.txt", [])[0] == "Rechnung_[PERSON_2].txt"
+
+# encoded values in a local answer: Base64 and spelled-out digits are found, ordinary text is not
+assert encoded_spans("Angaben: QmVhdCBadXJidWNoZW4=") == ["QmVhdCBadXJidWNoZW4="]
+assert encoded_spans("Nummer: null sieben neun eins zwei drei")
+assert not encoded_spans("Lohnabrechnung_2026.txt: drei Punkte, eins davon offen. Bundesverfassungsgericht, [PERSON_1].")
 
 # local LLM URL: loopback, Tailscale and https pass; plain LAN http needs the explicit switch
 for ok in ("http://localhost:1234/v1", "http://127.0.0.1:11434/v1", "http://100.101.102.103:1234/v1",

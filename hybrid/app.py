@@ -10,6 +10,7 @@ import re
 import secrets
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -22,7 +23,8 @@ import uuid
 from pathlib import Path
 
 from . import gate as gate_mod
-from .core import HARD_LABELS, Pseudonyms, check_local_url, load_config, matches, remote_host, resolve
+from .core import (HARD_LABELS, Pseudonyms, check_local_url, encoded_spans, load_config, matches, remote_host,
+                   resolve)
 
 AUDIT_PATH = gate_mod.HOME / "audit.jsonl"
 READ_CHARS = 20000  # per read_file call of the local model; it pages through longer files
@@ -328,6 +330,10 @@ class Session:
             prompt += "\nStart with: " + ", ".join(str(p) for p in files)
         answer = self.local_agent([{"role": "system", "content": LOCAL_BRIEF + LOCAL_GUARD},
                                    {"role": "user", "content": prompt}])
+        if encoded := encoded_spans(answer):  # the gate cannot read Base64 or digits written as words
+            say(f"lokales Ergebnis zurückgehalten: enthält kodierte Daten ({encoded[0][:20]}…)")
+            self.audit("ask_local_withheld", [str(p) for p in files], 0, 0)
+            return "[withheld: the local result contained encoded data (Base64 or spelled-out digits)]"
         try:
             spans, _ = self.gate.scan(answer)
         except Exception:
@@ -531,11 +537,28 @@ def _stdout(text: str) -> None:
     sys.stdout.flush()
 
 
+def stop(proc: subprocess.Popen) -> None:
+    """End a cloud run with everything it started: the CLI's own children (node, a shell) hold its output open."""
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        proc.terminate()
+
+
 def run_cloud(cmd: list[str], cwd: str, restore, out=_stdout, on_tool=None, on_start=None) -> int:
     """Stream the agent's text to out, turning placeholders back into real values on the way."""
-    proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE)
+    # Own process group, so stop() reaches its children; Ctrl-C then no longer reaches it directly (see below).
+    proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, start_new_session=True)
     if on_start:
         on_start(proc)  # lets the UI stop a run
+    try:
+        return _stream(proc, cmd, restore, out, on_tool)
+    except BaseException:  # Ctrl-C or an error here: do not leave the agent running on its own
+        stop(proc)
+        raise
+
+
+def _stream(proc, cmd, restore, out, on_tool) -> int:
     held = ""
 
     def emit(text: str, final: bool = False) -> None:

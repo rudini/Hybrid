@@ -162,6 +162,31 @@ HARD_LABELS = {"secret", "card"}
 
 Span = tuple[int, int, str]  # start, end, label
 
+_NUM_WORDS = (r"null|eins?|zwei|drei|vier|fünf|fuenf|sechs|sieben|acht|neun|zero|one|two|three|four|five|six|seven"
+              r"|eight|nine|zéro|un|deux|trois|quatre|cinq|sept|huit|neuf|uno|due|tre|quattro|cinque|sei|sette|otto|nove")
+_SPELLED = re.compile(rf"(?<![\w])(?:(?:{_NUM_WORDS})[\s,;/-]+){{5,}}(?:{_NUM_WORDS})(?![\w])", re.IGNORECASE)
+_B64 = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{12,}={0,2}(?![A-Za-z0-9+/=])")
+
+
+def encoded_spans(text: str) -> list[str]:
+    """Pieces of text that carry a value in a form the gate cannot read: six or more digits written as words,
+    or a Base64 block that decodes to readable text. A local model should never write these; the guard tells it so."""
+    import base64
+    import binascii
+
+    found = [m.group() for m in _SPELLED.finditer(text)]
+    for m in _B64.finditer(text):
+        tok = m.group()
+        if tok.isalpha() and (tok.islower() or tok.isupper()):  # a plain long word, not Base64
+            continue
+        try:
+            raw = base64.b64decode(tok + "=" * (-len(tok) % 4), validate=True).decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError):
+            continue
+        if raw and sum(c.isprintable() for c in raw) / len(raw) > 0.9:
+            found.append(tok)
+    return found
+
 
 def regex_spans(text: str) -> list[Span]:
     return [

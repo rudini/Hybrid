@@ -16,7 +16,9 @@ from pathlib import Path
 
 from .core import SOFT_LABELS, Span, regex_spans
 
-STRONG_LABELS = {"private_person", "account_number", "secret", "other_pii"}
+# account_number is not here: PII-Tracer gives it to product and error codes (E-42, AL1352, K-90385), which kept
+# harmless files local (eval/bench_gate.py). IBANs are caught by their checksum in core.regex_spans instead.
+STRONG_LABELS = {"private_person", "secret", "other_pii"}
 
 REPO = "perplexity-ai/PII-Tracer"
 # Pinned: the repo ships Python that runs on load (trust_remote_code), so a later push must not reach this Mac.
@@ -78,8 +80,8 @@ class Gate:
             raise RuntimeError(resp["error"])
         found = [tuple(s) for s in resp["spans"]]
         # The model's sensitivity score is not used: on German texts it rated clean prose above patient
-        # records (tests/eval_german.py). Rule instead: a key, card, IBAN or AHV pattern, any person, account,
-        # secret or other-PII span, or two spans of any kind keep the text local. A lone address, date,
+        # records (tests/eval_german.py). Rule instead: a key, card, IBAN or AHV pattern, any person, secret or
+        # other-PII span, or two spans of any kind keep the text local. A lone address, date,
         # phone number or e-mail (a city in a news text, a support hotline) is only replaced.
         flagged = (
             any(label not in SOFT_LABELS for _, _, label in hard)

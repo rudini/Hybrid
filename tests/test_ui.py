@@ -195,6 +195,11 @@ class ExtGate:
         return ([(i, i + len("Moretti.txt"), "private_person")] if i >= 0 else []), False
 assert app.name_spans(ExtGate(), "Rechnung_Moretti.txt") == [(9, 16, "private_person")]
 
+# a local answer with encoded data is withheld before the cloud sees it
+enc = app.Session({"always_local": [], "upload_anyway": [], "local_url": "http://localhost:1/v1"}, [Path(tempfile.mkdtemp())], FakeGate())
+enc.local_agent = lambda msgs: "Name: SGFucyBNdXN0ZXI="
+assert enc.ask_local("Wer?").startswith("[withheld"), enc.ask_local("Wer?")
+
 # local model on another device: the block list holds for it too, and every read is in the audit log
 root = Path(tempfile.mkdtemp()).resolve()
 (root / "geheim.txt").write_text("Diagnose"); (root / "ok.txt").write_text("Hallo")

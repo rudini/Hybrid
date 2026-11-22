@@ -211,7 +211,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
     def started(proc) -> None:
         state["proc"] = proc
         if state["stopped"]:
-            proc.terminate()
+            app.stop(proc)
 
     def ask(prompt: str, q: queue.Queue, c: dict, local: bool = False, only_uploads: bool = False) -> None:
         known, sent_before = len(session.pseudo.value_of), set(getattr(session, "sent", ()))
@@ -419,7 +419,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                     state["stopped"] = True  # on_start terminates a process that starts after this
                     proc = state["proc"]
                     if proc and proc.poll() is None:
-                        proc.terminate()
+                        app.stop(proc)
                 self.send_response(204)
                 self.end_headers()
                 return
