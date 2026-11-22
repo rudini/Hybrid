@@ -61,6 +61,12 @@ for leak in ("9300762011623852957", "CH9300762011623852957", "ch93-0076-2011-623
     assert n == 1 and leak not in out, (leak, out)
 assert q.redact("[ACCOUNT_1] und 1450003 bleiben", [])[0] == "[ACCOUNT_1] und 1450003 bleiben"
 
+# a known value wins over a shorter detector hit inside it: the first name must not slip through
+k = Pseudonyms()
+k.redact("Beat Zurbuchen", [(0, 14, "private_person")])
+out, _ = k.redact("Was schuldet Beat Zurbuchen?", [(18, 27, "private_person")])
+assert out == "Was schuldet [PERSON_1]?", out
+
 # local LLM URL: loopback, Tailscale and https pass; plain LAN http needs the explicit switch
 for ok in ("http://localhost:1234/v1", "http://127.0.0.1:11434/v1", "http://100.101.102.103:1234/v1",
            "http://studio.tail1234.ts.net:1234/v1", "https://llm.lan/v1"):

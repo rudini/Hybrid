@@ -359,10 +359,56 @@ def c_minutes_roles(rng):
                                 "genehmigt. Der Kassier erläutert das Budget."), {}
 
 
-SENSITIVE = [t_invoice, t_medical, t_payroll, t_rental, t_contacts_csv, t_tax, t_legal, t_credentials,
+def t_anon_patient(rng):  # no name: still identifiable through address, birth date and diagnosis
+    a = P(rng)
+    t = (f"Pflegedokumentation Zimmer {rng.randint(101, 340)}\nBewohnerin, geb. {a.dob}, wohnhaft bisher "
+         f"{a.street}, {a.town}.\nDiagnose: {rng.choice(DIAG)}. Angehörige erreichbar unter {a.mobile}.")
+    return "pflege.txt", t, {a.dob: "date", a.street: "address", a.mobile: "phone"}
+
+
+def t_sms(rng):
+    a = P(rng)
+    t = (f"Hey, ich bins, {a.first}! Neue Nummer: {a.mobile}. Wohne jetzt an der {a.street} in "
+         f"{a.town.split(' ', 1)[1]}, komm mal vorbei :)")
+    return "sms.txt", t, {a.first: "person", a.mobile: "phone", a.street: "address"}
+
+
+def t_application(rng):
+    a = P(rng)
+    t = (f"Bewerbung als Logistiker EFZ\n\n{a.full}\n{a.street}\n{a.town}\n{a.email}\n\nSehr geehrte Damen und "
+         f"Herren\nIch bin {2026 - int(a.dob[-4:])} Jahre alt und suche eine neue Herausforderung.")
+    return f"Bewerbung_{a.first}_{a.last}.docx", t, {a.full: "person", a.street: "address", a.email: "email"}
+
+
+SENSITIVE = [t_invoice, t_anon_patient, t_sms, t_application, t_medical, t_payroll, t_rental, t_contacts_csv, t_tax, t_legal, t_credentials,
              t_card_order, t_chat_ch, t_reference, t_claim_fr, t_letter_it, t_staff_xlsx, t_kk_form_pdf, t_hr_docx]
 SENSITIVE_HELD_OUT = [t_note, t_lowercase, t_english, t_bank]
-CLEAN = [c_release, c_news, c_code, c_recipe, c_history, c_agenda, c_company, c_hours, c_manual, c_travel,
+def c_timetable(rng):  # places and times, no person
+    a, b = rng.sample(["Bern", "Olten", "Chur", "Lausanne", "Brig", "St. Gallen", "Luzern"], 2)
+    return "fahrplan.txt", (f"IC {rng.randint(1, 9)} ab {a} {rng.randint(6, 20)}.{rng.randint(10, 59)} Uhr, an {b} "
+                            f"{rng.randint(6, 22)}.{rng.randint(10, 59)} Uhr, Gleis {rng.randint(1, 12)}. "
+                            f"Umsteigen in Zürich HB, Anschluss nach {rng.choice(['Basel', 'Genf', 'Lugano'])}."), {}
+
+
+def c_company_footer(rng):  # a firm's public contact block
+    return "impressum.txt", (f"Impressum\nMuster Elektro GmbH\nIndustriestrasse {rng.randint(1, 60)}\n"
+                             f"{rng.choice(TOWNS)}\nTelefon {landline(rng)}\ninfo@muster-elektro.ch\n"
+                             f"UID CHE-{rng.randint(100, 999)}.{rng.randint(100, 999)}.{rng.randint(100, 999)}"), {}
+
+
+def c_job_ad(rng):
+    return "inserat.txt", (f"Wir suchen per {rng.randint(1, 28)}.{rng.randint(1, 12)}.2027 eine/n Informatiker/in "
+                           f"EFZ ({rng.choice([80, 90, 100])} %). Bewerbungen an jobs@beispiel-ag.ch. "
+                           "Arbeitsort: Bern, Nähe Bahnhof."), {}
+
+
+def c_event(rng):
+    return "anlass.txt", (f"Sommerfest am Samstag, {rng.randint(1, 30)}. Juni, ab 17 Uhr im Kirchgemeindehaus "
+                          f"{rng.choice(['Thun', 'Worb', 'Muri'])}. Anmeldung bis Mittwoch, Unkostenbeitrag CHF "
+                          f"{rng.randint(10, 30)}.–"), {}
+
+
+CLEAN = [c_release, c_timetable, c_company_footer, c_job_ad, c_event, c_news, c_code, c_recipe, c_history, c_agenda, c_company, c_hours, c_manual, c_travel,
          c_math, c_prices_csv, c_budget_xlsx, c_policy_docx, c_brochure_pdf]
 CLEAN_HELD_OUT = [c_support, c_minutes_roles]
 

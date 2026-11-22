@@ -89,6 +89,12 @@ def hard_secrets(gate, prompt: str) -> str:
     return ", ".join(prompt[s:e][:6] + "…" for s, e, label in spans if label in HARD_LABELS)
 
 
+def _spaced(text: str) -> str:
+    """Same length, '_' read as a space: the detector misses "Zurbuchen" in Lohn_Zurbuchen_Beat.txt otherwise.
+    Offsets stay valid, so its spans apply to the original text."""
+    return text.replace("_", " ")
+
+
 def read_text(p: Path) -> str:
     if p.suffix.lower() == ".pdf":
         from pypdf import PdfReader
@@ -262,7 +268,7 @@ class Session:
 
     def list_files(self, pattern: str = "**/*") -> str:
         listing = "\n".join(name for _, name in self._files(self.pseudo.restore(pattern))) or "(no files)"
-        spans, _ = self.gate.scan(listing)  # file names carry names too
+        spans, _ = self.gate.scan(_spaced(listing))  # file names carry names too
         out, n = self._redact(listing, spans, "Dateiliste")
         self.audit("list_files", [pattern], len(out), n)
         self._lock_fetch()  # file names carry personal data too
@@ -270,7 +276,7 @@ class Session:
 
     def redact_prompt(self, prompt: str) -> str:
         """The user's own question: values the gate finds go out as placeholders too (firms the user names stay)."""
-        spans = [s for s in self.gate.scan(prompt)[0] if s[2] != "organization"]
+        spans = [s for s in self.gate.scan(_spaced(prompt))[0] if s[2] != "organization"]
         out, n = self._redact(prompt, spans, "Ihre Frage")
         self.audit("prompt", [out[:80]], len(out), n)  # the start of what went out, to find the question again
         return self._release(out, "Ihre Frage", n)

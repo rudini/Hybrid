@@ -218,14 +218,17 @@ class Pseudonyms:
         return self.token_of[value]
 
     def redact(self, text: str, spans: list[Span]) -> tuple[str, int]:
+        # Values already in the table count as spans too, so a shorter detector hit inside one ("Zurbuchen"
+        # in "Beat Zurbuchen") cannot split it and let the rest ("Beat") through.
+        known = [(m.start(), m.end(), token) for rx, token in self._loose for m in rx.finditer(text)]
         out, pos, n = [], 0, 0
-        for start, end, label in sorted(spans, key=lambda s: (s[0], -s[1])):
+        for start, end, label in sorted([*spans, *known], key=lambda s: (s[0], -s[1])):
             if label == "private_person":  # "Herr Urs Tanner" and "Urs Tanner" must share one token
                 start += _TITLES.match(text[start:end]).end()
             value = text[start:end].strip()
             if start < pos or not value:  # overlaps an earlier, longer span
                 continue
-            out += [text[pos:start], self._token(label, value)]
+            out += [text[pos:start], label if label in self.value_of else self._token(label, value)]
             pos, n = end, n + 1
         result = "".join(out) + text[pos:]
         # A value the detector caught once is replaced everywhere, also where it missed it this time

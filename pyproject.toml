@@ -17,3 +17,8 @@ hybrid = "hybrid.app:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "pyarrow>=26.0.1",
+]

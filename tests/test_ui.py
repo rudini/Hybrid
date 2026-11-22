@@ -187,6 +187,9 @@ try:
 except ValueError:
     pass
 
+# names in file names: '_' is read as a space by the detector, offsets stay the same
+assert app._spaced("Lohn_Zurbuchen_Beat.txt") == "Lohn Zurbuchen Beat.txt"
+
 # local model on another device: the block list holds for it too, and every read is in the audit log
 root = Path(tempfile.mkdtemp()).resolve()
 (root / "geheim.txt").write_text("Diagnose"); (root / "ok.txt").write_text("Hallo")
