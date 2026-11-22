@@ -81,26 +81,26 @@ class Gate:
 
 
 def prepare(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], bool]:
-    """From raw pattern and model spans to (spans to replace, keep local). Public contacts are dropped, long
-    enumerations split; eval/bench_gate.py runs the same function on the same raw spans."""
+    """From raw pattern and model spans to (spans to replace, keep local). Long enumerations are split;
+    eval/bench_gate.py runs the same functions on the same raw spans."""
     hard, found = clean(text, hard, found)
     return hard + found, keep_local(text, hard, found)
 
 
 def clean(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], list[Span]]:
-    public = lambda s: public_contact(text[s[0]:s[1]], s[2])
-    return [s for s in hard if not public(s)], split_long(text, [s for s in found if not public(s)])
+    return hard, split_long(text, found)
 
 
 def keep_local(text: str, hard: list[Span], found: list[Span]) -> bool:
     # The model's sensitivity score is not used: on German texts it rated clean prose above patient
     # records (tests/eval_german.py). Rule instead: a key, card, IBAN or AHV pattern, any person, secret or
-    # other-PII span, or two spans that count (core.counts: not a bare place name or a time) keep the text local.
+    # other-PII span, or two spans that count (core.counts: not a bare place name or a time; not a hotline or a
+    # role mailbox, which are still replaced: support@mueller.ch can name the owner of a small firm) keep it local.
     # A lone address, date, phone number or e-mail (a city in a news text) is only replaced.
     return (
         any(label not in SOFT_LABELS for _, _, label in hard)
         or any(label in STRONG_LABELS for _, _, label in found)
-        or sum(counts(text[s:e], label) for s, e, label in found) >= 2
+        or sum(counts(text[s:e], label) and not public_contact(text[s:e], label) for s, e, label in found) >= 2
     )
 
 

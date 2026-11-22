@@ -199,7 +199,8 @@ _DAY_MONTH = re.compile(r"\d{1,2}\.\s?\d{1,2}\.")
 
 
 def public_contact(value: str, label: str) -> bool:
-    """A hotline (0800 …) or a role mailbox (info@ …): not personal data, neither replaced nor counted."""
+    """A hotline (0800 …) or a role mailbox (info@ …): replaced like any number or address, but it does not count
+    toward keeping a text local (a shop's contact block is not a private record)."""
     value = value.strip()
     if label == "private_phone":
         return bool(_PUBLIC_PHONE.match(value))

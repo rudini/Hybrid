@@ -141,7 +141,7 @@ CURRENT = {"strong": frozenset(gate_mod.STRONG_LABELS), "min_spans": 2, "sens": 
 def features(doc, text, hard, found, sensitivity) -> dict:
     """What the keep-local rule looks at, from gate.clean's pattern (hard) and model (found) spans."""
     return {"id": doc.id, "split": doc.split, "gold": doc.route, "sens": sensitivity,
-            "labels": [l for _, _, l in found], "counted": sum(core.counts(text[s:e], l) for s, e, l in found),
+            "labels": [l for _, _, l in found], "counted": sum(core.counts(text[s:e], l) and not core.public_contact(text[s:e], l) for s, e, l in found),
             "hard": any(l not in core.SOFT_LABELS for _, _, l in hard)}
 
 
