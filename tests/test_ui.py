@@ -189,6 +189,11 @@ except ValueError:
 
 # names in file names: '_' is read as a space by the detector, offsets stay the same
 assert app._spaced("Lohn_Zurbuchen_Beat.txt") == "Lohn Zurbuchen Beat.txt"
+class ExtGate:
+    def scan(self, text):
+        i = text.find("Moretti")
+        return ([(i, i + len("Moretti.txt"), "private_person")] if i >= 0 else []), False
+assert app.name_spans(ExtGate(), "Rechnung_Moretti.txt") == [(9, 16, "private_person")]
 
 # local model on another device: the block list holds for it too, and every read is in the audit log
 root = Path(tempfile.mkdtemp()).resolve()

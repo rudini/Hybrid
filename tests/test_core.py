@@ -67,6 +67,13 @@ k.redact("Beat Zurbuchen", [(0, 14, "private_person")])
 out, _ = k.redact("Was schuldet Beat Zurbuchen?", [(18, 27, "private_person")])
 assert out == "Was schuldet [PERSON_1]?", out
 
+# a value learnt once is also found inside a file name
+f = Pseudonyms()
+f.redact("Ardit Moretti", [(0, 13, "private_person")])
+assert f.redact("Rechnung_Ardit_Moretti.txt", [])[0] == "Rechnung_[PERSON_1].txt"
+f.redact("Moretti", [(0, 7, "private_person")])
+assert f.redact("Rechnung_Moretti.txt", [])[0] == "Rechnung_[PERSON_2].txt"
+
 # local LLM URL: loopback, Tailscale and https pass; plain LAN http needs the explicit switch
 for ok in ("http://localhost:1234/v1", "http://127.0.0.1:11434/v1", "http://100.101.102.103:1234/v1",
            "http://studio.tail1234.ts.net:1234/v1", "https://llm.lan/v1"):

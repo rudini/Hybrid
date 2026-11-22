@@ -95,6 +95,20 @@ def _spaced(text: str) -> str:
     return text.replace("_", " ")
 
 
+_EXT = re.compile(r"\.[A-Za-z0-9]{1,5}$")
+
+
+def name_spans(gate, text: str) -> list:
+    """Spans for text with file names in it (a listing, a question): '_' read as a space, and a file extension
+    the detector took into a name ("Moretti.txt") left outside, so the bare name is what is learnt and replaced."""
+    out = []
+    for s, e, label in gate.scan(_spaced(text))[0]:
+        if m := _EXT.search(text[s:e]):
+            e -= len(m.group())
+        out.append((s, e, label))
+    return out
+
+
 def read_text(p: Path) -> str:
     if p.suffix.lower() == ".pdf":
         from pypdf import PdfReader
@@ -268,7 +282,7 @@ class Session:
 
     def list_files(self, pattern: str = "**/*") -> str:
         listing = "\n".join(name for _, name in self._files(self.pseudo.restore(pattern))) or "(no files)"
-        spans, _ = self.gate.scan(_spaced(listing))  # file names carry names too
+        spans = name_spans(self.gate, listing)  # file names carry names too
         out, n = self._redact(listing, spans, "Dateiliste")
         self.audit("list_files", [pattern], len(out), n)
         self._lock_fetch()  # file names carry personal data too
@@ -276,7 +290,7 @@ class Session:
 
     def redact_prompt(self, prompt: str) -> str:
         """The user's own question: values the gate finds go out as placeholders too (firms the user names stay)."""
-        spans = [s for s in self.gate.scan(_spaced(prompt))[0] if s[2] != "organization"]
+        spans = [s for s in name_spans(self.gate, prompt) if s[2] != "organization"]
         out, n = self._redact(prompt, spans, "Ihre Frage")
         self.audit("prompt", [out[:80]], len(out), n)  # the start of what went out, to find the question again
         return self._release(out, "Ihre Frage", n)

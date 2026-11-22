@@ -7,7 +7,7 @@ Zwei Läufe, beide ohne echtes Cloud-Modell und ohne echtes lokales LLM:
 | `uv run python -m eval.run_eval` | Session, MCP-Server über HTTP, Privacy Gate (PII-Tracer + Muster), Dateileser (txt/md/csv/docx/pdf/xlsx), Audit-Log | Cloud-Agent (Skript, ruft `list_files` → `read_file` → `ask_local` über MCP auf), lokales LLM (`mock_llm.py`) | ~5 min |
 | `uv run python -m eval.bench_gate` | `Gate.scan` + Lokal-Regel + `Pseudonyms.redact` auf ~1500 Dokumenten | – | ~5 min |
 
-Ergebnisse landen in `eval/results/` (nicht im Repo): `report.md`, `bench_gate.md`, plus JSON mit allen Details.
+Ergebnisse landen in `eval/results/` (nicht im Repo); ein Stand vom 22.11.2026 liegt in `eval/reports/`: `report.md`, `bench_gate.md`, plus JSON mit allen Details.
 
 ## Daten
 

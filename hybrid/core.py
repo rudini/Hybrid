@@ -188,7 +188,8 @@ def _loose_patterns(value: str) -> list[re.Pattern]:
     digits = re.sub(r"\D", "", value)
     forms = {norm, norm[::-1]} | ({digits, digits[::-1]} if len(digits) >= 6 else set())
     return [
-        re.compile(r"(?<!\w)" + _SEP.join(map(re.escape, form)) + r"(?!\w)", re.IGNORECASE)
+        # '_' counts as a boundary: "Rechnung_Moretti.txt" must give up "Moretti" too
+        re.compile(r"(?<![^\W_])" + _SEP.join(map(re.escape, form)) + r"(?![^\W_])", re.IGNORECASE)
         for form in forms
         if len(form) >= 4
     ]
