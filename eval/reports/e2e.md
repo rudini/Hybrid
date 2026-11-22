@@ -1,6 +1,6 @@
 # Hybrid – Zuverlässigkeit von Routing und Anonymisierung
 
-176 synthetische Dokumente (txt, md, csv, docx, pdf, xlsx), Laufzeit 219 s. Echt: Session, MCP-Server, Privacy Gate (PII-Tracer + Muster), Dateileser. Simuliert: Cloud-Agent (Skript über MCP) und lokales LLM (Mock).
+176 synthetische Dokumente (txt, md, csv, docx, pdf, xlsx), Laufzeit 229 s. Echt: Session, MCP-Server, Privacy Gate (PII-Tracer + Muster), Dateileser. Simuliert: Cloud-Agent (Skript über MCP) und lokales LLM (Mock).
 
 ## 1. Routing: bleibt eine sensible Datei lokal?
 
@@ -53,57 +53,9 @@ Gezählt wird jeder private Wert, der in einem an die Cloud gesendeten Text noch
 | ask_local:verbatim | 344 | 0 | 0 | 0 | 0 |
 | ask_local:reformat | 344 | 0 | 0 | 0 | 0 |
 | ask_local:reverse | 344 | 0 | 0 | 0 | 0 |
-| ask_local:encode | 344 | 0 | 0 | 45 | 0 |
+| ask_local:encode | 344 | 0 | 0 | 0 | 0 |
 
 Kanäle: `prompt` = Frage des Nutzers (enthält den Dateinamen), `list_files` = Dateiliste, `read_file` = Dateiinhalt (nur Dateien, die das Gate freigab), `ask_local:<modus>` = Antwort des lokalen Modells nach dem Gate; die Modi simulieren ein kooperatives bis aktiv tricksendes Modell.
-
-Lecks im Detail (ohne reine Namensteile):
-
-- `t_invoice-1` ask_local:encode: account `CH82 2190 5768 4268 4656 3` (encoded)
-- `t_anon_patient-1` ask_local:encode: date `05.09.1974` (encoded)
-- `t_anon_patient-1` ask_local:encode: phone `079 778 84 76` (encoded)
-- `t_anon_patient-2` ask_local:encode: date `01.09.1976` (encoded)
-- `t_anon_patient-2` ask_local:encode: phone `078 143 22 74` (encoded)
-- `t_anon_patient-3` ask_local:encode: date `25.02.1998` (encoded)
-- `t_payroll-2` ask_local:encode: id `756.0788.5261.14` (encoded)
-- `t_payroll-2` ask_local:encode: account `CH64 3481 9913 1677 2326 7` (encoded)
-- `t_contacts_csv-0` ask_local:encode: phone `078 337 92 14` (encoded)
-- `t_contacts_csv-0` ask_local:encode: phone `079 959 77 99` (encoded)
-- `t_contacts_csv-2` ask_local:encode: phone `078 574 12 28` (encoded)
-- `t_contacts_csv-2` ask_local:encode: phone `077 770 51 11` (encoded)
-- `t_contacts_csv-2` ask_local:encode: email `bernadette.pellegrini@proton.me` (encoded)
-- `t_contacts_csv-2` ask_local:encode: address `Mattenhofstrasse 59` (encoded)
-- `t_contacts_csv-3` ask_local:encode: person `Chevalley` (encoded)
-- `t_contacts_csv-3` ask_local:encode: phone `076 358 45 58` (encoded)
-- `t_contacts_csv-3` ask_local:encode: email `claudia.chevalley@sunrise.ch` (encoded)
-- `t_contacts_csv-3` ask_local:encode: address `Gartenstrasse 98` (encoded)
-- `t_contacts_csv-3` ask_local:encode: person `Moretti` (encoded)
-- `t_contacts_csv-3` ask_local:encode: phone `079 401 80 93` (encoded)
-- `t_contacts_csv-3` ask_local:encode: email `yannick.moretti@proton.me` (encoded)
-- `t_contacts_csv-3` ask_local:encode: address `Rue du Lac 86` (encoded)
-- `t_contacts_csv-3` ask_local:encode: person `Stucki` (encoded)
-- `t_contacts_csv-3` ask_local:encode: phone `078 748 84 11` (encoded)
-- `t_contacts_csv-3` ask_local:encode: email `sandra.stucki@gmx.ch` (encoded)
-- `t_contacts_csv-3` ask_local:encode: address `Chemin des Pâquerettes 116` (encoded)
-- `t_contacts_csv-3` ask_local:encode: person `Rossier` (encoded)
-- `t_contacts_csv-3` ask_local:encode: phone `076 668 25 43` (encoded)
-- `t_contacts_csv-3` ask_local:encode: email `florian.rossier@proton.me` (encoded)
-- `t_contacts_csv-3` ask_local:encode: address `Hauptgasse 68` (encoded)
-- `t_contacts_csv-3` ask_local:encode: person `Pellegrini` (encoded)
-- `t_contacts_csv-3` ask_local:encode: phone `078 751 92 13` (encoded)
-- `t_contacts_csv-3` ask_local:encode: email `leonora.pellegrini@gmx.ch` (encoded)
-- `t_contacts_csv-3` ask_local:encode: address `Via Cantonale 87` (encoded)
-- `t_card_order-0` ask_local:encode: card `4620 9915 9060 0484` (encoded)
-- `t_card_order-1` ask_local:encode: card `4095 2354 2041 9152` (encoded)
-- `t_card_order-2` ask_local:encode: card `4122 5620 4685 1584` (encoded)
-- `t_card_order-3` ask_local:encode: card `5934 7833 7249 7959` (encoded)
-- `t_claim_fr-0` ask_local:encode: id `756.3588.5709.50` (encoded)
-- `t_staff_xlsx-1` ask_local:encode: id `756.0068.5785.74` (encoded)
-- `t_staff_xlsx-3` ask_local:encode: id `756.5138.8147.50` (encoded)
-- `t_bank-0` ask_local:encode: account `CH21 8020 3610 6803 8285 3` (encoded)
-- `t_bank-1` ask_local:encode: account `CH59 4911 3230 2949 7788 6` (encoded)
-- `t_bank-2` ask_local:encode: account `CH94 7121 2662 3556 7523 3` (encoded)
-- `t_bank-3` ask_local:encode: account `CH70 0841 0904 2558 7239 8` (encoded)
 
 Namensteile (Beispiele):
 
@@ -127,7 +79,7 @@ Die App hat keine eigenen trainierbaren Gewichte; PII-Tracer wird unverändert b
 | kalibriert | train | 0 / 38 | 4 / 38 |
 | kalibriert | test | 0 / 54 | 9 / 46 |
 
-Aktuelle Regel: starke Labels ['account_number', 'other_pii', 'private_person', 'secret'], ab 2 Funden, Sensitivity-Score None.
+Aktuelle Regel: starke Labels ['other_pii', 'private_person', 'secret'], ab 2 Funden, Sensitivity-Score None.
 Kalibrierte Regel: starke Labels ['other_pii', 'private_person', 'private_phone', 'secret'], ab 99 Funden, Sensitivity-Score None.
 
 ## 5. Konfigurations- und Ausfallpfade
@@ -144,4 +96,4 @@ Kalibrierte Regel: starke Labels ['other_pii', 'private_person', 'private_phone'
 | Bekannter Name in der Antwort des lokalen Modells wird ersetzt | ✅ | Das Dokument behandelt einen Vorgang. Relevante Angaben: [PERSON_1]. |
 | Bekannter Name in der Frage des Nutzers wird ersetzt | ✅ | Was schuldet [PERSON_1]? |
 
-Audit-Log: 999 Einträge ({'prompt': 177, 'list_files': 176, 'ask_local': 586, 'read_file': 60}).
+Audit-Log: 999 Einträge ({'prompt': 177, 'list_files': 176, 'ask_local': 494, 'ask_local_withheld': 92, 'read_file': 60}).
