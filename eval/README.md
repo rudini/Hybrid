@@ -1,0 +1,49 @@
+# Evaluation: Routing (lokal / Cloud) und Anonymisierung
+
+Zwei Läufe, beide ohne echtes Cloud-Modell und ohne echtes lokales LLM:
+
+| Skript | Was echt läuft | Was simuliert ist | Dauer (CPU) |
+|---|---|---|---|
+| `uv run python -m eval.run_eval` | Session, MCP-Server über HTTP, Privacy Gate (PII-Tracer + Muster), Dateileser (txt/md/csv/docx/pdf/xlsx), Audit-Log | Cloud-Agent (Skript, ruft `list_files` → `read_file` → `ask_local` über MCP auf), lokales LLM (`mock_llm.py`) | ~5 min |
+| `uv run python -m eval.bench_gate` | `Gate.scan` + Lokal-Regel + `Pseudonyms.redact` auf ~1500 Dokumenten | – | ~5 min |
+
+Ergebnisse landen in `eval/results/` (nicht im Repo): `report.md`, `bench_gate.md`, plus JSON mit allen Details.
+
+## Daten
+
+**Eigener Generator** (`corpus.py`): 23 sensible und 21 unbedenkliche Dokumentvorlagen, jede mit zufälligen
+Werten pro Instanz (gültige IBAN-, AHV- und Karten-Prüfsummen, Namen aus allen Sprachregionen, Adressen,
+Telefonnummern). Formate txt, md, csv, docx, pdf (mit Textebene), xlsx. Dazu schwierige Negativbeispiele
+(Fahrpläne, Impressum, Stelleninserat, Anlass mit Ort/Zeit) und sensible Dokumente ohne Namen
+(Pflegedokumentation mit Geburtsdatum und Adresse). 6 Vorlagen sind *held out*: sie kommen nur im Test-Split vor.
+
+**Vorhandene Daten** (`external.py`): [naeyn/nobody-pii-synth-de](https://huggingface.co/datasets/naeyn/nobody-pii-synth-de),
+Apache-2.0, synthetisch, Deutsch zuerst, mit Schweizer Adressformen, Datums-Fallen und reinen Negativbeispielen.
+Wird beim ersten Lauf auf eine feste Revision heruntergeladen und gegen die veröffentlichten SHA-256 geprüft.
+
+Geprüft, aber nicht eingebunden:
+
+| Datensatz | Warum nicht |
+|---|---|
+| ai4privacy pii-masking-200k / 400k / open-500k (Deutsch-Teil) | Lizenz: nur akademisch/nicht-kommerziell, keine Weitergabe oder abgeleiteten Werke ohne schriftliche Lizenz |
+| GraSCCo_PHI / GraSCCo_PII_V2 (synthetische deutsche Arztbriefe, Zenodo) | gute Ergänzung für Medizin; zenodo.org ist aus dieser Umgebung gesperrt |
+| CodE Alltag (deutsche E-Mails) | Zugang nur per Vereinbarung |
+| Urteile des Bundesgerichts (anonymisiert) | Labels nicht öffentlich |
+
+## »Training«
+
+Die App hat keine eigenen trainierbaren Gewichte, und PII-Tracer wird so benutzt, wie er ausgeliefert wird.
+Gelernt werden kann die Regel, die aus den Funden des Gates »Datei bleibt lokal« macht: welche Labels allein
+reichen, ab wie vielen Funden und ob der Sensitivity-Score mitzählt. `calibrate()` sucht sie per Raster auf dem
+Train-Split (Kosten = 5 × verpasste sensible Datei + 1 × Fehlalarm). Gemessen wird auf dem Test-Split.
+
+Gold-Label: *lokal*, wenn das Dokument eine identifizierbare Privatperson betrifft (Person, Adresse,
+Geburtsdatum, private E-Mail oder Telefonnummer, Konto, Ausweisnummer, Secret). Ein reiner Firmenname gilt
+nicht als privat.
+
+## Mock des lokalen LLMs
+
+`mock_llm.py` ist ein OpenAI-kompatibler Server. Er ruft die Tools wie ein Modell auf und antwortet in fünf
+Modi, mit denen geprüft wird, ob das Gate die Antwort vor der Cloud abfängt:
+`summary` (Werte wörtlich), `verbatim` (ganzes Dokument), `reformat` (ohne Leerzeichen, Grossbuchstaben,
+Bindestriche), `reverse` (rückwärts), `encode` (Base64 bzw. ausgeschriebene Ziffern).
