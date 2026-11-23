@@ -14,11 +14,14 @@ import sys
 import time
 from pathlib import Path
 
-from .core import SOFT_LABELS, Span, counts, public_contact, regex_spans, split_long
+from .core import SOFT_LABELS, Span, company_imprint, counts, public_contact, regex_spans, split_long
 
 # account_number is not here: PII-Tracer gives it to product and error codes (E-42, AL1352, K-90385), which kept
 # harmless files local (eval/bench_gate.py). IBANs are caught by their checksum in core.regex_spans instead.
-STRONG_LABELS = {"private_person", "secret", "other_pii"}
+# other_pii is not here: PII-Tracer gives it to bare demographics ("weiblich", "34 Jahre"); AHV numbers are in hard.
+# Effective spans (filtered by core.counts and not core.public_contact) exclude bare cities, timetables, hotlines
+# and role mailboxes, so a real street address, private phone or personal email keeps the file local on its own.
+STRONG_LABELS = {"private_person", "secret", "private_address", "private_phone", "private_email"}
 
 REPO = "perplexity-ai/PII-Tracer"
 # Pinned: the repo ships Python that runs on load (trust_remote_code), so a later push must not reach this Mac.
@@ -88,19 +91,49 @@ def prepare(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span],
 
 
 def clean(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], list[Span]]:
-    return hard, split_long(text, found)
+    # Merge adjacent subword pieces split inside one word ("Gen" + "f" -> "Genf"), drop strictly-interior
+    # subword glitches ("ühr" inside "Geschäftsführer"), and expand a 1-letter-clipped person start ("erd" -> "Gerd").
+    merged: list[Span] = []
+    for s, e, label in split_long(text, found):
+        if merged and merged[-1][2] == label and merged[-1][1] == s and s > 0 and text[s - 1].isalpha() and text[s].isalpha():
+            merged[-1] = (merged[-1][0], e, label)
+        else:
+            merged.append((s, e, label))
+    out: list[Span] = []
+    for s, e, label in merged:
+        left_mid = s > 0 and text[s - 1].isalpha() and text[s].isalpha()
+        right_mid = e < len(text) and text[e - 1].isalpha() and text[e].isalpha()
+        if left_mid and right_mid:
+            continue
+        if label == "private_person" and left_mid and not right_mid and (s == 1 or not text[s - 2].isalpha()):
+            s -= 1
+        out.append((s, e, label))
+    return hard, out
+
+
+def effective(text: str, hard: list[Span], found: list[Span]) -> list[Span]:
+    """Spans that count toward keeping a text local: filtered by core.counts and not core.public_contact,
+    including non-public phone/email regex hits, with business address/phone exempted in bare company imprints."""
+    eff = [(s, e, l) for s, e, l in found if counts(text[s:e], l) and not public_contact(text[s:e], l)]
+    for s, e, l in hard:
+        if l in ("private_phone", "private_email") and not public_contact(text[s:e], l):
+            if not any(l == fl and not (e <= fs or s >= fe) for fs, fe, fl in eff):
+                eff.append((s, e, l))
+    if company_imprint(text, hard, eff):
+        eff = [(s, e, l) for s, e, l in eff if l not in ("private_address", "private_phone")]
+    return eff
 
 
 def keep_local(text: str, hard: list[Span], found: list[Span]) -> bool:
     # The model's sensitivity score is not used: on German texts it rated clean prose above patient
-    # records (tests/eval_german.py). Rule instead: a key, card, IBAN or AHV pattern, any person, secret or
-    # other-PII span, or two spans that count (core.counts: not a bare place name or a time; not a hotline or a
-    # role mailbox, which are still replaced: support@mueller.ch can name the owner of a small firm) keep it local.
-    # A lone address, date, phone number or e-mail (a city in a news text) is only replaced.
+    # records (tests/eval_german.py). Rule instead: a key, card, IBAN or AHV pattern, any effective strong span
+    # (real person, secret, street/PLZ address, private phone or personal email), or two distinct effective kinds
+    # keep it local. Bare places, times, hotlines, role mailboxes and bare company imprints stay cloud-eligible.
+    eff = effective(text, hard, found)
     return (
         any(label not in SOFT_LABELS for _, _, label in hard)
-        or any(label in STRONG_LABELS for _, _, label in found)
-        or sum(counts(text[s:e], label) and not public_contact(text[s:e], label) for s, e, label in found) >= 2
+        or any(label in STRONG_LABELS for _, _, label in eff)
+        or len({label for _, _, label in eff}) >= 2
     )
 
 

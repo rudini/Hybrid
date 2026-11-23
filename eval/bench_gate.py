@@ -49,14 +49,15 @@ def main() -> None:
     args = ap.parse_args()
 
     own = corpus.build(7, 6)
-    tmp = Path(tempfile.mkdtemp(prefix="hybrid-bench-"))
-    docs = [(d, app.read_text(corpus.write(d, tmp / d.id))) for d in own]
-    ext = external.load("train", limit=args.train, as_split="train") + \
+    with tempfile.TemporaryDirectory(prefix="hybrid-bench-") as tmp_dir:
+        tmp = Path(tmp_dir)
+        docs = [(d, app.read_text(corpus.write(d, tmp / d.id))) for d in own]
+    nobody = external.load("train", limit=args.train, as_split="train") + \
         external.load("validation", as_split="test", limit=args.test or None) + \
-        external.load("test", as_split="test", limit=args.test or None) + \
-        external.load_grascco("test")
-    docs += [(d, d.text) for d in ext]
-    print(f"{len(docs)} Dokumente ({len(own)} eigene, {len(ext)} nobody-pii-synth-de)")
+        external.load("test", as_split="test", limit=args.test or None)
+    grascco = external.load_grascco("test")
+    docs += [(d, d.text) for d in nobody + grascco]
+    print(f"{len(docs)} Dokumente ({len(own)} eigene, {len(nobody)} nobody-pii-synth-de, {len(grascco)} GraSCCo)")
 
     gate_mod.Gate()
     t0, res = time.time(), []
@@ -74,8 +75,8 @@ def main() -> None:
                      for split, feats in (("train", train), ("test", test))},
            "by_source": {}}
     for src in ("eigen", "nobody", "grascco"):
-        for split, feats in (("train", train), ("test", test)):
-            sub = [f for f in feats if any(r["feat"] is f and r["source"] == src for r in res)]
+        for split in ("train", "test"):
+            sub = [r["feat"] for r in res if r["split"] == split and r["source"] == src]
             rep["by_source"][f"{src}_{split}"] = {"current": score(CURRENT, sub), "fitted": score(fitted, sub)}
     OUT.mkdir(exist_ok=True)
     (OUT / "bench_gate.json").write_text(json.dumps({"report": rep, "results": res}, ensure_ascii=False, default=list))

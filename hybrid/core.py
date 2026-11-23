@@ -154,6 +154,11 @@ def _iban_ok(iban: str) -> bool:
     return int("".join(str(int(c, 36)) for c in s)) % 97 == 1
 
 
+def _phone_ok(phone: str) -> bool:
+    digits = sum(c.isdigit() for c in phone)
+    return (9 if phone.startswith("00") else 7) <= digits <= 15
+
+
 _PATTERNS = [
     ("secret", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"), None),
     ("secret", re.compile(
@@ -164,14 +169,14 @@ _PATTERNS = [
     ("card", re.compile(r"\b\d(?:[ -]?\d){12,18}\b"), lambda m: _luhn(re.sub(r"\D", "", m))),
     ("other_pii", re.compile(r"\b756\.\d{4}\.\d{4}\.\d{2}\b"), None),  # Swiss AHV number
     ("private_email", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b"), None),
-    # international (+41 / 0041 ...) and Swiss national (079 555 12 34) numbers
+    # international (+41 / 0041 / +43 (453) 14 ...) and Swiss national (079 555 12 34) numbers
     ("private_phone", re.compile(
-        r"(?<![\w+])(?:(?:\+|00)[1-9]\d{0,2}[ ./-]?(?:\(0\))?(?:[ ./-]?\d{2,4}){2,5}"
-        r"|0[1-9]\d[ ./-]?\d{3}[ ./-]?\d{2}[ ./-]?\d{2})(?!\w)"), None),
-    # Firms the detector does not know: "Schreinerei Gerber AG" names the owner. 1-3 capitalised words + legal form.
+        r"(?<![\w+])(?:(?:\+|00)[1-9]\d{0,2}(?:[ ./-]?\(0?\d{0,5}\))?(?:[ ./-]?\d{2,8}){1,5}"
+        r"|0[1-9]\d[ ./-]?\d{3}[ ./-]?\d{2}[ ./-]?\d{2})(?!\w)"), _phone_ok),
+    # Firms the detector does not know: "Schreinerei Gerber AG" names the owner. 1-4 capitalised words + legal form.
     ("organization", re.compile(
         r"\b(?:(?!(?:Die|Der|Das|Den|Dem|Des|Ein|Eine|Bei|Von|Vom|Mit|Und|Für|Ist|An|Im|In|Zur|Zum)\b)"
-        r"(?:[A-ZÄÖÜ][\w&'-]*|&)\s+){1,4}(?:AG|GmbH|SA|Sàrl|SARL|KlG|KmG|KG|Genossenschaft|Stiftung|e\.V\.|Ltd\.?|LLC|Inc\.)(?![\w])"),
+        r"(?:[A-ZÄÖÜ][\w&'-]*|&)[ \t]+){1,4}(?:AG|GmbH|SA|Sàrl|SARL|KlG|KmG|KG|Genossenschaft|Stiftung|e\.V\.|Ltd\.?|LLC|Inc\.)(?![\w])"),
      lambda m: not known_firm(m)),
 ]
 # Pattern hits with these labels are replaced but do not keep a whole file local on their own.
@@ -208,13 +213,56 @@ def encoded_spans(text: str) -> list[str]:
 
 
 # Numbers and addresses a business publishes for everyone: free, shared-cost and premium numbers, role mailboxes.
-_PUBLIC_PHONE = re.compile(r"(?:\+41|0041)?[\s(]*0?(?:800|84[0248]|90[016])(?!\d)")
+_PUBLIC_PHONE = re.compile(r"(?:\+(?:41|49|43)|00(?:41|49|43))?[\s(]*0?(?:800|84[0248]|90[016]|180\d)(?!\d)")
 _ROLE_MAILBOXES = {"info", "support", "kontakt", "contact", "jobs", "job", "hr", "service", "kundendienst", "office",
                    "hello", "hallo", "mail", "noreply", "no-reply", "sales", "verkauf", "bestellung", "bestellungen",
                    "team", "help", "hilfe", "empfang", "sekretariat", "admin", "presse", "media", "medien",
                    "redaktion", "buchhaltung", "rechnung", "rechnungen", "billing", "booking", "reservation"}
 _TIME = re.compile(r"\d{1,2}[.:]\d{2}(?:\s*(?:Uhr|h))?", re.IGNORECASE)
 _DAY_MONTH = re.compile(r"\d{1,2}\.\s?\d{1,2}\.")
+_STREET_WORD = re.compile(
+    r"(?:str\.|strasse|straße|stross|weg|gasse|platz|allee|ring|damm|ufer|rain|hof|steig|zeile|chaussee|"
+    r"promenade|postfach|rue|avenue|chemin|boulevard|via|piazza|corso|street|road|lane|drive)\b",
+    re.IGNORECASE,
+)
+_PLZ_CITY = re.compile(r"\b\d{4,5}\s+[A-Za-zÄÖÜäöüß]{2,}")
+_NOT_ADDRESS = re.compile(
+    r"\b(?:IC|IR|RE|EC|ICE|TGV|Gleis|Track|Platform|Zimmer|Raum|Büro|Stock|Etage|Seite|Kapitel|"
+    r"Absatz|Version|Artikel|Nr\.?|Uhr)\b",
+    re.IGNORECASE,
+)
+_HOUSE_NO = re.compile(r"[A-Za-zÄÖÜäöüß]{3,}\s+\d{1,4}[a-zA-Z]?(?:[/-]\d{1,4})?$")
+_GENERIC_ROLES = {
+    "bürgermeister", "bürgermeisterin", "geschäftsführer", "geschäftsführerin", "ober",
+    "senator", "senatorin", "kundenservice", "projektleiter", "projektleiterin",
+    "präsident", "präsidentin", "kassier", "kassierin", "patient", "patientin",
+    "arzt", "ärztin", "hausarzt", "hausärztin", "doktor", "professor", "professorin",
+    "mitarbeiter", "mitarbeiterin", "kunde", "kundin", "klient", "klientin",
+    "mieter", "mieterin", "vermieter", "vermieterin", "zeuge", "zeugin",
+    "kläger", "klägerin", "beklagter", "beklagte", "bewerber", "bewerberin",
+    "teilnehmer", "teilnehmerin", "interessent", "interessentin",
+    "antragsteller", "antragstellerin", "sachbearbeiter", "sachbearbeiterin",
+    "ansprechpartner", "ansprechpartnerin", "direktor", "direktorin",
+    "inhaber", "inhaberin", "chef", "chefin", "vorstand", "bewohner", "bewohnerin",
+    "grüezi", "hallo", "admin", "root", "deploy",
+    "jahr", "jahre", "jahren", "monat", "monate", "monaten", "tag", "tage", "tagen",
+    "woche", "wochen", "uhr", "chf", "eur", "usd",
+}
+_NAME_PART_STOP = _GENERIC_ROLES | {
+    "herr", "herrn", "frau", "sehr", "geehrte", "geehrter", "guten", "liebe", "lieber",
+    "auch", "oder", "aber", "nicht", "eine", "einen", "einem", "einer", "nach", "über", "unter",
+    "haus", "land", "stadt", "strasse", "straße", "platz", "zeit", "fall", "wert", "name", "datum",
+    "brief", "text", "konto", "rechnung", "firma", "gruppe", "team", "service", "support", "büro",
+    "bank", "post", "bahn", "praxis", "klinik", "spital", "schule", "verein", "kirche", "staat",
+    "bund", "kanton", "gemeinde", "schweiz", "deutschland", "österreich",
+    "januar", "februar", "märz", "april", "juni", "juli", "august", "september", "oktober", "november", "dezember",
+    "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag",
+}
+_IMPRINT_MARK = re.compile(
+    r"\b(?:Impressum|CHE-\d{3}\.\d{3}\.\d{3}|HRB\s*\d+|HRA\s*\d+|USt-?Id(?:Nr)?\.?|Handelsregister|MWST-?Nr)\b",
+    re.IGNORECASE,
+)
+_ORG_LEGAL = re.compile(r"\b(?:AG|GmbH|SA|Sàrl|SARL|KlG|KmG|KG|Genossenschaft|Stiftung|e\.V\.|Ltd\.?|LLC|Inc\.)(?![\w])")
 
 
 def public_contact(value: str, label: str) -> bool:
@@ -228,15 +276,56 @@ def public_contact(value: str, label: str) -> bool:
     return False
 
 
+def _real_address(value: str) -> bool:
+    """Street + house number or PLZ + city; excludes bare place names and timetable/room strings."""
+    if not any(c.isdigit() for c in value):
+        return False
+    if _PLZ_CITY.search(value):
+        return True
+    if _STREET_WORD.search(value) and re.search(r"\d", value):
+        return True
+    if _NOT_ADDRESS.search(value) or _TIME.search(value):
+        return False
+    return bool(_HOUSE_NO.search(value))
+
+
+def _real_person(value: str) -> bool:
+    """A person name, not a product code (al1352), age (91 Jahre) or generic role (Bürgermeisterin)."""
+    value = _TITLES.sub("", value).strip(" .,;:")
+    words = re.findall(r"[^\s,;:/()]+", value)
+    for w in words:
+        clean = w.strip(".'’")
+        if len(clean) >= 2 and re.fullmatch(r"[A-Za-zÀ-ÖØ-öø-ÿĀ-ž]+(?:-[A-Za-zÀ-ÖØ-öø-ÿĀ-ž]+)*", clean):
+            if clean.casefold() not in _GENERIC_ROLES:
+                return True
+    return False
+
+
 def counts(value: str, label: str) -> bool:
-    """Whether a soft span counts toward "two findings keep the text local". A place without a house number or
-    postcode ("Bern") and a time or weekday ("8.02 Uhr", "Sonntag") are still replaced, but alone they do not
-    make a timetable private; a date with a year or day and month does."""
+    """Whether a span counts as real personal data for routing. Bare places, times, timetables, generic roles
+    and noisy model account_number codes (E-42, EFZ, AL1352) are still replaced when found, but do not keep
+    harmless files local."""
     value = value.strip()
     if label == "private_address":
-        return any(c.isdigit() for c in value)
+        return _real_address(value)
     if label == "private_date":
         return not _TIME.fullmatch(value) and bool(re.search(r"\d{4}", value) or _DAY_MONTH.search(value))
+    if label == "private_person":
+        return _real_person(value)
+    if label == "account_number":
+        return False  # real IBANs are caught by checksum in regex_spans
+    return True
+
+
+def company_imprint(text: str, hard: list[Span], eff: list[Span]) -> bool:
+    """A bare public company imprint/footer (legal entity + Impressum/UID/HRB, no person, personal email, date or
+    medical/other PII): its business street address and phone do not make it a private individual's record."""
+    if not ((any(l == "organization" for _, _, l in hard) or _ORG_LEGAL.search(text)) and _IMPRINT_MARK.search(text)):
+        return False
+    if any(l in {"private_person", "secret", "private_email", "private_date", "other_pii"} for _, _, l in eff):
+        return False
+    if any(l == "private_email" and not public_contact(text[s:e], l) for s, e, l in hard):
+        return False
     return True
 
 
@@ -294,7 +383,17 @@ def _loose_patterns(value: str) -> list[re.Pattern]:
     ]
 
 
-_TITLES = re.compile(r"(?:(?:Herrn?|Frau|Hr\.|Fr\.|Dr\.|Prof\.|med\.|iur\.|Mr\.?|Mrs\.?|Ms\.?)\s+)*")
+_TITLES = re.compile(r"(?:(?:Herrn?|Frau|Hr\.|Fr\.|Dr\.|Prof\.|med\.|iur\.|Mr\.?|Mrs\.?|Ms\.?)\s+)*", re.IGNORECASE)
+_SHORT_VALUES = set(_SHORT.values())
+
+
+def _swapped_name(value: str) -> str | None:
+    """'Antoine Lambert' <-> 'Lambert, Antoine' so swapped forms of a known person share one token."""
+    if "," in value:
+        last, first = (p.strip() for p in value.split(",", 1))
+        return f"{first} {last}" if first and last else None
+    words = value.split()
+    return f"{words[1]} {words[0]}" if len(words) == 2 else None
 
 
 class Pseudonyms:
@@ -305,17 +404,37 @@ class Pseudonyms:
         self.value_of: dict[str, str] = {}
         self._counts: dict[str, int] = {}
         self._loose: list[tuple[re.Pattern, str]] = []
+        self._person_parts: dict[str, re.Pattern] = {}
+
+    def _new_token(self, label: str, value: str) -> str:
+        short = _SHORT.get(label, "PII")
+        self._counts[short] = self._counts.get(short, 0) + 1
+        token = f"[{short}_{self._counts[short]}]"
+        self.token_of[value] = token
+        self.value_of[token] = value
+        return token
 
     def _token(self, label: str, value: str) -> str:
         if value not in self.token_of:
-            short = _SHORT.get(label, "PII")
-            self._counts[short] = self._counts.get(short, 0) + 1
-            token = f"[{short}_{self._counts[short]}]"
-            self.token_of[value] = token
-            self.value_of[token] = value
-            self._loose += [(rx, token) for rx in _loose_patterns(value)]
+            token = self._new_token(label, value)
+            rxs = _loose_patterns(value)
+            if label == "private_person":
+                if swapped := _swapped_name(value):
+                    rxs += _loose_patterns(swapped)
+                words = re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿĀ-ž]+(?:-[A-Za-zÀ-ÖØ-öø-ÿĀ-ž]+)*", value)
+                if len(words) >= 2:
+                    for w in words:
+                        if len(w) >= 4 and w[0].isupper() and w not in _SHORT_VALUES and w.casefold() not in _NAME_PART_STOP:
+                            self._person_parts.setdefault(
+                                w, re.compile(r"(?<![^\W_])" + re.escape(w) + r"(?![^\W_])")
+                            )
+            self._loose += [(rx, token) for rx in rxs]
             self._loose.sort(key=lambda p: len(p[0].pattern), reverse=True)
         return self.token_of[value]
+
+    def _part_token(self, value: str) -> str:
+        """Mint a token for a capitalised surname/name part without adding case-insensitive loose patterns."""
+        return self.token_of[value] if value in self.token_of else self._new_token("private_person", value)
 
     def redact(self, text: str, spans: list[Span]) -> tuple[str, int]:
         # Values already in the table count as spans too, so a shorter detector hit inside one ("Zurbuchen"
@@ -336,6 +455,12 @@ class Pseudonyms:
         for rx, token in self._loose:
             result, k = rx.subn(token, result)
             n += k
+        # Capitalised parts of a known multi-word person name ("Frau Lambert" after "Antoine Lambert")
+        # are replaced case-sensitively with their own token so restore() stays exact.
+        for part, rx in list(self._person_parts.items()):
+            if part in result:
+                result, k = rx.subn(lambda _: self._part_token(part), result)
+                n += k
         return result, n
 
     def register(self, label: str, value: str) -> str:

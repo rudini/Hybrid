@@ -4,7 +4,8 @@ from pathlib import Path
 
 import os
 
-from hybrid.core import ENV_KEY, Pseudonyms, counts, encoded_spans, public_contact, split_long, check_local_url, load_config, matches, read_env, regex_spans, resolve, write_env
+from hybrid.core import ENV_KEY, Pseudonyms, company_imprint, counts, encoded_spans, public_contact, split_long, check_local_url, load_config, matches, read_env, regex_spans, resolve, write_env
+from hybrid.gate import clean, keep_local
 
 
 def labels(text):
@@ -28,9 +29,9 @@ assert ("756.1234.5678.97", "other_pii") in labels("AHV 756.1234.5678.97")
 assert ("sk-" + "a" * 24, "secret") in labels("key sk-" + "a" * 24)
 assert ("a.b@example.ch", "private_email") in labels("Mail a.b@example.ch.")
 for phone in ("079 555 12 34", "0795551234", "044/555.12.34", "+41 79 555 12 34", "+41795551234",
-              "0041 44 555 12 34", "+49 30 1234567", "+41 (0)79 555 12 34"):
+              "0041 44 555 12 34", "+49 30 1234567", "+41 (0)79 555 12 34", "+43 (453) 14", "+49 (030) 1234567"):
     assert (phone, "private_phone") in labels(f"Tel. {phone} bitte"), phone
-for not_phone in ("Betrag 45000.00", "am 14.03.1985", "PLZ 8001", "Rechnung 2026-0412", "Version 10.15.7"):
+for not_phone in ("Betrag 45000.00", "am 14.03.1985", "PLZ 8001", "Rechnung 2026-0412", "Version 10.15.7", "00870 brand", "00123456"):
     assert not [l for _, l in labels(not_phone) if l == "private_phone"], not_phone
 
 # firms: legal form plus 1-4 capitalised words, not sentence words before it
@@ -88,12 +89,40 @@ for v, l in (("079 555 12 34", "private_phone"), ("031 302 44 10", "private_phon
              ("vreni.luethi@gmx.ch", "private_email"), ("Bern", "private_address")):
     assert not public_contact(v, l), v
 
-# what counts toward "two findings keep it local": not a bare place or a time
-for v, l in (("Bern", "private_address"), ("8.02 Uhr", "private_date"), ("10:58", "private_date"), ("Sonntag", "private_date")):
-    assert not counts(v, l), v
-for v, l in (("Seestrasse 4", "private_address"), ("3011 Bern", "private_address"), ("22.11.1961", "private_date"),
-             ("17. August 1990", "private_date"), ("14 MAR 1985", "private_date"), ("079 555 12 34", "private_phone")):
-    assert counts(v, l), v
+# swapped names and capitalised surname parts of a known person are redacted too (lowercase common words stay)
+pv = Pseudonyms()
+pv.redact("Antoine Lambert", [(0, 15, "private_person")])
+out, _ = pv.redact("Lambert, Antoine und Frau Lambert warten.", [])
+assert "Lambert" not in out and "Antoine" not in out and pv.restore(out) == "Antoine Lambert und Frau Lambert warten.", out
+pv2 = Pseudonyms()
+pv2.redact("Max Klein", [(0, 9, "private_person")])
+out2, _ = pv2.redact("Ein klein wenig später kam Herr Klein.", [])
+assert "klein" in out2 and "Klein" not in out2 and pv2.restore(out2) == "Ein klein wenig später kam Herr Klein.", out2
+
+# what counts as real personal data for routing
+for v, l in (("Bern", "private_address"), ("IC 5", "private_address"), ("Lausanne 14.21 Uhr", "private_address"),
+             ("Gleis 6. Umsteigen in Zürich HB", "private_address"), ("Zimmer 306", "private_address"),
+             ("8.02 Uhr", "private_date"), ("10:58", "private_date"), ("Sonntag", "private_date"),
+             ("EFZ", "account_number"), ("4711-9653", "account_number"),
+             ("al1352", "private_person"), ("91 Jahre", "private_person"), ("bürgermeisterin", "private_person"),
+             ("herr ober", "private_person")):
+    assert not counts(v, l), (v, l)
+for v, l in (("Seestrasse 4", "private_address"), ("3011 Bern", "private_address"),
+             ("Beyerstr. 1-6, 43231 Bremervörde", "private_address"), ("Chilerain 7", "private_address"),
+             ("22.11.1961", "private_date"), ("17. August 1990", "private_date"), ("14 MAR 1985", "private_date"),
+             ("079 555 12 34", "private_phone"), ("5ie Schleich, Zdenka", "private_person")):
+    assert counts(v, l), (v, l)
+
+# gate.clean: merge split subwords, drop strictly interior mid-word glitches, fix 1-char clipped person start
+assert clean("in Genf", [], [(3, 6, "private_address"), (6, 7, "private_address")])[1] == [(3, 7, "private_address")]
+assert clean("Geschäftsführer", [], [(10, 13, "private_person")])[1] == []
+assert clean("[13:18] Gerd: hi", [], [(9, 12, "private_person")])[1] == [(8, 12, "private_person")]
+
+# bare company imprints stay cloud-eligible; adding a person or personal email keeps them local
+imp = "Impressum\nMuster Elektro GmbH\nIndustriestrasse 56\n3600 Thun\nTelefon 044 510 37 84\ninfo@muster-elektro.ch\nUID CHE-883.442.581"
+assert not keep_local(imp, regex_spans(imp), [(30, 49, "private_address"), (50, 59, "private_address")])
+imp_p = imp + "\nKontakt: Hans Muster"
+assert keep_local(imp_p, regex_spans(imp_p), [(30, 49, "private_address"), (len(imp_p) - 11, len(imp_p), "private_person")])
 
 # a long enumeration marked as one person is split at its separators; short spans stay whole
 t = "Angaben: Ardit Moretti, Marco Pellegrini, Via Cantonale 84, CH39 5614 5579 7543 2319 4."
