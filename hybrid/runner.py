@@ -1,0 +1,350 @@
+"""Shared turn runner for hybrid UIs (browser UI and terminal TUI).
+
+Runs one conversation turn (cloud+local hybrid or local-only), emitting structured events onto a queue:
+  text, tool, log, local_output, privacy, audit, outbox, fetchlock, localonly, stopped, error.
+"""
+from __future__ import annotations
+
+import json
+import queue
+import re
+import threading
+import uuid
+from pathlib import Path
+
+from . import app
+from .core import Pseudonyms
+
+MARK_START = "\ue000"
+MARK_SEP = "\ue002"
+MARK_END = "\ue001"
+_MARK_RE = re.compile(r"\ue000([^\ue002\ue001]+)\ue002([^\ue001]*)\ue001")
+_SPOOF_RE = re.compile(r"[\ue000\ue001\ue002]")
+_TOKEN_RE = re.compile(r"\[[A-Z]+_\d+\]")
+
+
+def restore_marked(pseudo, text: str) -> str:
+    """Single-pass replacement of placeholders with marked real values (\ue000token\ue002value\ue001).
+    Strips any pre-existing PUA marker chars first so untrusted model output cannot spoof markers."""
+    clean_text = _SPOOF_RE.sub("", text)
+    lock = getattr(pseudo, "_lock", None)
+    if lock:
+        with lock:
+            mapping = dict(pseudo.value_of)
+    else:
+        mapping = dict(pseudo.value_of)
+    if not mapping:
+        return clean_text
+
+    def _sub(m: re.Match) -> str:
+        tok = m.group(0)
+        val = mapping.get(tok)
+        if val is None:
+            return tok
+        safe_val = _SPOOF_RE.sub("", val)
+        return f"{MARK_START}{tok}{MARK_SEP}{safe_val}{MARK_END}"
+
+    return _TOKEN_RE.sub(_sub, clean_text)
+
+
+def parse_marked(text: str) -> list[tuple[bool, str, str]]:
+    """Split text containing marked restored values into (is_marked, token, value_or_plain) segments."""
+    out: list[tuple[bool, str, str]] = []
+    pos = 0
+    for m in _MARK_RE.finditer(text):
+        if m.start() > pos:
+            out.append((False, "", text[pos:m.start()]))
+        out.append((True, m.group(1), m.group(2)))
+        pos = m.end()
+    if pos < len(text):
+        out.append((False, "", text[pos:]))
+    return out
+
+
+def strip_marked(text: str) -> str:
+    """Return plain user-facing text with markers removed and restored values kept."""
+    return _MARK_RE.sub(r"\2", text)
+
+
+class SessionRunner:
+    """Orchestrates conversation turns and privacy/audit event streaming for any hybrid frontend."""
+
+    def __init__(self, cfg: dict, session, gate, mcp_url: str, workdir: str) -> None:
+        self.cfg = cfg
+        self.session = session
+        self.gate = gate
+        self.mcp_url = mcp_url
+        self.workdir = workdir
+        self.busy = threading.Lock()
+        self.state: dict = {"proc": None, "stopped": False}
+        self.convs: dict[str, dict] = {}
+        self._sink: dict = {"q": None}
+        self._prev_say_hook = None
+        self._prev_local_hook = None
+
+    def conversation(self, conv: str) -> dict:
+        if conv not in self.convs:
+            if len(self.convs) >= 200:  # shortcut: forget the oldest; their cloud sessions just can't be resumed here
+                self.convs.pop(next(iter(self.convs)))
+            self.convs[conv] = {"id": str(uuid.uuid4()), "first": True}
+        return self.convs[conv]
+
+    def reset_conversations(self) -> None:
+        self.convs.clear()
+
+    def reset_session(self) -> None:
+        """Reset pseudonyms, scan caches, and conversation state for a clean isolated new conversation."""
+        self.convs.clear()
+        lock = getattr(self.session, "_lock", None)
+        if lock:
+            with lock:
+                self._clear_session_state()
+        else:
+            self._clear_session_state()
+
+    def _clear_session_state(self) -> None:
+        self.session.pseudo = Pseudonyms()
+        if hasattr(self.session, "_scans"):
+            self.session._scans.clear()
+        if hasattr(self.session, "found_in"):
+            self.session.found_in.clear()
+        if hasattr(self.session, "sent"):
+            self.session.sent.clear()
+        if hasattr(self.session, "sent_this_turn"):
+            self.session.sent_this_turn.clear()
+        if hasattr(self.session, "outbox"):
+            self.session.outbox.clear()
+
+    def _emit_log(self, msg: str) -> None:
+        q = self._sink["q"]
+        if q is not None:
+            q.put({"type": "log", "msg": msg})
+
+    def _emit_local(self, info: dict) -> None:
+        q = self._sink["q"]
+        if q is not None:
+            q.put({"type": "local_output", **info})
+
+    def install_hooks(self) -> None:
+        self._prev_say_hook = app.say_hook
+        app.say_hook = self._emit_log
+        if hasattr(self.session, "local_hook"):
+            self._prev_local_hook = self.session.local_hook
+            self.session.local_hook = self._emit_local
+
+    def uninstall_hooks(self) -> None:
+        app.say_hook = self._prev_say_hook
+        if hasattr(self.session, "local_hook"):
+            self.session.local_hook = self._prev_local_hook
+
+    def __enter__(self) -> SessionRunner:
+        self.install_hooks()
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self.stop()
+        self.uninstall_hooks()
+
+    def stop(self) -> bool:
+        """Stop the currently running cloud agent process or local_agent loop. Returns True when a turn was active."""
+        if not self.busy.locked():
+            return False
+        self.state["stopped"] = True  # _on_start terminates a process that starts after this
+        if hasattr(self.session, "cancel"):
+            self.session.cancel()
+        elif hasattr(self.session, "cancel_event"):
+            self.session.cancel_event.set()
+        proc = self.state["proc"]
+        if proc and proc.poll() is None:
+            app.stop(proc)
+        return True
+
+    def _on_tool(self, name: str, args: dict) -> None:
+        # "input" is what the cloud actually sent (placeholders stay, also in URLs and search terms);
+        # "shown" restores only local file arguments, for display on this Mac.
+        safe_args = args if isinstance(args, dict) else {}
+        shown = {}
+        for k, v in safe_args.items():
+            if k not in ("path", "paths", "pattern", "task"):
+                continue
+            if isinstance(v, str):
+                shown[k] = self.session.pseudo.restore(v)
+            elif isinstance(v, list):
+                shown[k] = [self.session.pseudo.restore(x) if isinstance(x, str) else str(x) for x in v]
+        if name in ("WebSearch", "WebFetch"):  # left the Mac for a search engine or web site
+            target = str(safe_args.get("query") or safe_args.get("url") or "")
+            self.session.audit(name, [target], len(target), 0)
+            self.session.outbox.append({
+                "label": "Suchbegriff an die Suchmaschine" if name == "WebSearch" else "Webseite abgerufen",
+                "text": target,
+                "replaced": 0,
+            })
+        q = self._sink["q"]
+        if q is not None:
+            q.put({"type": "tool", "name": name, "input": safe_args, "shown": shown})
+
+    def _on_start(self, proc) -> None:
+        self.state["proc"] = proc
+        if self.state["stopped"]:
+            app.stop(proc)
+
+    def start_turn(
+        self,
+        prompt: str,
+        conv: str,
+        *,
+        local: bool = False,
+        override_roots: list[Path] | None = None,
+        override_msg: str | None = None,
+    ) -> queue.Queue | None:
+        """Start one turn in a background thread and return its event queue, or None if another turn is running."""
+        if not self.busy.acquire(blocking=False):
+            return None
+        try:
+            self.state["stopped"] = False  # reset here, not in the worker: a stop() right after this must count
+            if hasattr(self.session, "cancel_event"):
+                self.session.cancel_event.clear()
+            q: queue.Queue = queue.Queue()
+            self._sink["q"] = q
+            c = self.conversation(conv)
+            threading.Thread(
+                target=self._run_turn,
+                args=(prompt, q, c, local, override_roots, override_msg),
+                daemon=True,
+            ).start()
+            return q
+        except BaseException:
+            self._sink["q"] = None
+            self.busy.release()
+            raise
+
+    def _run_turn(
+        self,
+        prompt: str,
+        q: queue.Queue,
+        c: dict,
+        local: bool,
+        override_roots: list[Path] | None,
+        override_msg: str | None,
+    ) -> None:
+        session = self.session
+        known = len(session.pseudo.value_of)
+        if hasattr(session, "sent_this_turn"):
+            session.sent_this_turn.clear()
+        sent_before = set(getattr(session, "sent", ()))
+        roots = session.roots
+        if override_roots is not None:
+            self.state["roots"] = roots  # what the UI shows as connected meanwhile
+            session.roots = list(override_roots)
+            if override_msg:
+                app.say(override_msg)
+        session.outbox.clear()  # one run at a time (busy): what this run sends, nothing older
+        audit_at = app.AUDIT_PATH.stat().st_size if app.AUDIT_PATH.exists() else 0
+        try:
+            if local:  # private mode: the local model answers; nothing goes to a cloud, so nothing needs redacting
+                app.say("Privat-Modus: nur das lokale Modell arbeitet, nichts geht in die Cloud")
+                q.put({"type": "localonly"})
+                base_msgs = c.setdefault("local_msgs", [{"role": "system", "content": app.LOCAL_BRIEF}])
+                working_msgs = [*base_msgs, {"role": "user", "content": prompt}]
+                answer = session.local_agent(working_msgs)
+                if self.state["stopped"]:
+                    q.put({"type": "stopped"})
+                else:
+                    c["local_msgs"] = working_msgs
+                    q.put({"type": "text", "text": _SPOOF_RE.sub("", answer)})
+                return
+            shown = app.hard_secrets(self.gate, prompt)
+            if shown:
+                q.put({
+                    "type": "error",
+                    "msg": f"Nicht gesendet: der Prompt enthält ein Secret oder eine Kartennummer ({shown}).",
+                })
+                return
+            app.say(f"{self.cfg['cloud']} arbeitet …")
+            lock_path = Path(self.workdir) / f"nofetch-{c['id']}"
+            session.fetch_lock = c.setdefault("lock", lock_path)
+            if c.get("locked"):  # the temp file may have been cleaned up; the memory decides
+                session.fetch_lock.parent.mkdir(parents=True, exist_ok=True)
+                session.fetch_lock.touch()
+            cmd = app.cloud_command(
+                self.cfg, session.redact_prompt(prompt), self.mcp_url, self.workdir,
+                c["id"], c["first"], session.fetch_lock,
+            )
+            stderr_chunks: list[str] = []
+            text_chunks: list[str] = []
+
+            def _emit_text(t: str) -> None:
+                text_chunks.append(t)
+                q.put({"type": "text", "text": t})
+
+            try:
+                code = app.run_cloud(
+                    cmd, self.workdir, lambda t: restore_marked(session.pseudo, t),
+                    out=_emit_text,
+                    on_tool=self._on_tool, on_start=self._on_start,
+                    on_stderr=stderr_chunks.append,
+                )
+            except TypeError:  # test stubs overriding app.run_cloud without on_stderr
+                code = app.run_cloud(
+                    cmd, self.workdir, lambda t: restore_marked(session.pseudo, t),
+                    out=_emit_text,
+                    on_tool=self._on_tool, on_start=self._on_start,
+                )
+            c["locked"] = c.get("locked") or session.fetch_lock.exists()
+            q.put({"type": "fetchlock", "on": c["locked"]})
+            if self.state["stopped"]:
+                q.put({"type": "stopped"})
+                if c["first"]:  # a killed first run may leave a half-made session behind
+                    c["id"] = str(uuid.uuid4())
+            elif code:
+                err_text = ("".join(stderr_chunks) + "\n" + "".join(text_chunks)).strip()
+                cloud = self.cfg["cloud"]
+                login_cmd = " ".join(app.CLOUD_LOGIN_CMD.get(cloud, [cloud]))
+                if app.is_auth_error(err_text):
+                    q.put({
+                        "type": "error",
+                        "auth_required": True,
+                        "cloud": cloud,
+                        "login_cmd": login_cmd,
+                        "msg": (
+                            f"Nicht bei {cloud} angemeldet (oder Sitzung abgelaufen). "
+                            f"Bitte anmelden mit `{login_cmd}` (in der TUI: `/login`)."
+                        ),
+                    })
+                else:
+                    detail = next((l.strip() for l in reversed(err_text.splitlines()) if l.strip()), "")
+                    suffix = f": {detail[:200]}" if detail else ""
+                    q.put({"type": "error", "msg": f"{cloud} beendet mit Code {code}{suffix}"})
+            else:
+                c["first"] = False
+        except Exception as exc:  # shown in the UI; the session keeps running
+            q.put({"type": "error", "msg": f"{type(exc).__name__}: {exc}"})
+        finally:
+            if override_roots is not None:
+                session.roots = roots
+                self.state.pop("roots", None)
+            self.state["proc"] = None
+            # Values learned this turn + any previously known tokens actually sent again this turn.
+            val_map = dict(session.pseudo.value_of)
+            sent_all = set(getattr(session, "sent", ()))
+            sent_turn = set(getattr(session, "sent_this_turn", ())) | (sent_all - sent_before)
+            new_tokens = list(val_map)[known:]
+            tokens = [t for t in new_tokens + sorted(sent_turn - set(new_tokens)) if t in val_map]
+            if tokens:
+                found = getattr(session, "found_in", {})
+                q.put({
+                    "type": "privacy",
+                    "items": [[t, val_map[t], found.get(t, ""), t in sent_turn or t in sent_all] for t in tokens],
+                })
+            try:  # what this turn wrote to the audit log: the record of everything that left the Mac
+                with app.AUDIT_PATH.open() as f:
+                    f.seek(audit_at)
+                    entries = [json.loads(line) for line in f if line.strip()]
+                q.put({"type": "audit", "path": str(app.AUDIT_PATH), "entries": entries})
+            except (OSError, ValueError):
+                pass
+            q.put({"type": "outbox", "items": list(session.outbox)})
+            self._sink["q"] = None
+            # Release busy BEFORE putting None so the next turn immediately after EOF never gets spurious 409/busy.
+            self.busy.release()
+            q.put(None)

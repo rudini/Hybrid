@@ -1,0 +1,515 @@
+import Cocoa
+import WebKit
+
+/// Native macOS wrapper for Hybrid: runs `hybrid --ui --no-open` in the background and renders
+/// its local UI (`hybrid/ui.html`) inside a native WKWebView window.
+final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate, NSWindowDelegate {
+    private var window: NSWindow!
+    private var webView: WKWebView!
+    private var backendProcess: Process?
+    private var backendURL: URL?
+    private var backendPort: Int?
+    private var stderrPipe: Pipe?
+    private var startupLogs: [String] = []
+    private var isShuttingDown = false
+    private var extraDirs: [String] = []
+
+    // MARK: - App Lifecycle
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        setupMenus()
+        setupWindow()
+        showLoadingScreen(status: "Hybrid startet …")
+        startBackend()
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let folders = urls.filter { $0.hasDirectoryPath }.map { $0.path }
+        if !folders.isEmpty && backendProcess == nil {
+            extraDirs.append(contentsOf: folders)
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            window.makeKeyAndOrderFront(nil)
+        }
+        return true
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        return false
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        isShuttingDown = true
+        stopBackend()
+    }
+
+    // MARK: - Window & Menu Bar
+
+    private func setupWindow() {
+        let config = WKWebViewConfiguration()
+        config.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        let contentController = WKUserContentController()
+        contentController.add(RetryHandler { [weak self] in self?.restartBackend() }, name: "hybridRetry")
+        config.userContentController = contentController
+
+        webView = WKWebView(frame: .zero, configuration: config)
+        webView.uiDelegate = self
+        webView.navigationDelegate = self
+        webView.allowsBackForwardNavigationGestures = false
+
+        let frame = NSRect(x: 0, y: 0, width: 1280, height: 860)
+        window = NSWindow(
+            contentRect: frame,
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Hybrid"
+        window.minSize = NSSize(width: 860, height: 600)
+        window.center()
+        window.setFrameAutosaveName("HybridMainWindow")
+        window.contentView = webView
+        window.delegate = self
+        window.isReleasedWhenClosed = false
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func setupMenus() {
+        let mainMenu = NSMenu()
+
+        // App menu
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Über Hybrid", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Neu laden", action: #selector(reloadPage), keyEquivalent: "r")
+        appMenu.addItem(withTitle: "Backend neu starten", action: #selector(restartBackend), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hybrid ausblenden", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = appMenu.addItem(withTitle: "Andere ausblenden", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(withTitle: "Alle einblenden", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hybrid beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        // Edit menu (enables Cmd+C/V/X/A/Z inside WKWebView)
+        let editMenuItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Bearbeiten")
+        editMenu.addItem(withTitle: "Widerrufen", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Wiederholen", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Ausschneiden", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Kopieren", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Einsetzen", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Alles auswählen", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+        mainMenu.addItem(editMenuItem)
+
+        // View menu (zoom)
+        let viewMenuItem = NSMenuItem()
+        let viewMenu = NSMenu(title: "Darstellung")
+        viewMenu.addItem(withTitle: "Vergrössern", action: #selector(zoomIn), keyEquivalent: "+")
+        viewMenu.addItem(withTitle: "Verkleinern", action: #selector(zoomOut), keyEquivalent: "-")
+        viewMenu.addItem(withTitle: "Originalgrösse", action: #selector(zoomReset), keyEquivalent: "0")
+        viewMenuItem.submenu = viewMenu
+        mainMenu.addItem(viewMenuItem)
+
+        // Window menu
+        let windowMenuItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "Fenster")
+        windowMenu.addItem(withTitle: "Schliessen", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenu.addItem(withTitle: "Im Dock ablegen", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "Zoomen", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windowMenuItem.submenu = windowMenu
+        mainMenu.addItem(windowMenuItem)
+
+        NSApp.mainMenu = mainMenu
+        NSApp.windowsMenu = windowMenu
+    }
+
+    @objc private func reloadPage() {
+        if let url = backendURL {
+            webView.load(URLRequest(url: url))
+        }
+    }
+
+    @objc private func restartBackend() {
+        stopBackend()
+        backendURL = nil
+        backendPort = nil
+        startupLogs.removeAll()
+        showLoadingScreen(status: "Hybrid startet neu …")
+        startBackend()
+    }
+
+    @objc private func zoomIn() { webView.pageZoom = min(webView.pageZoom + 0.1, 2.0) }
+    @objc private func zoomOut() { webView.pageZoom = max(webView.pageZoom - 0.1, 0.7) }
+    @objc private func zoomReset() { webView.pageZoom = 1.0 }
+
+    // MARK: - Backend Launcher
+
+    private func resolveShellPath() -> String {
+        let fallbackExtras = [
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "\(NSHomeDirectory())/.local/bin",
+            "\(NSHomeDirectory())/.cargo/bin",
+            "/usr/bin",
+            "/bin",
+            "/usr/sbin",
+            "/sbin",
+        ]
+        let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: shell)
+        p.arguments = ["-l", "-c", "printf %s \"$PATH\""]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        var discovered = ""
+        do {
+            try p.run()
+            let group = DispatchGroup()
+            group.enter()
+            DispatchQueue.global().async {
+                p.waitUntilExit()
+                group.leave()
+            }
+            if group.wait(timeout: .now() + 2.0) == .success {
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                discovered = String(data: data, encoding: .utf8) ?? ""
+            } else {
+                p.terminate()
+            }
+        } catch {}
+
+        var parts = discovered.split(separator: ":").map(String.init)
+        for item in fallbackExtras where !parts.contains(item) {
+            parts.append(item)
+        }
+        return parts.joined(separator: ":")
+    }
+
+    private func findHybridExecutable(in pathEnv: String) -> URL? {
+        let fm = FileManager.default
+        if let bundled = Bundle.main.resourceURL?.appendingPathComponent("venv/bin/hybrid"),
+           fm.isExecutableFile(atPath: bundled.path) {
+            return bundled
+        }
+        if let projectDir = Bundle.main.object(forInfoDictionaryKey: "HybridProjectDir") as? String,
+           !projectDir.isEmpty {
+            let candidate = URL(fileURLWithPath: projectDir).appendingPathComponent(".venv/bin/hybrid")
+            if fm.isExecutableFile(atPath: candidate.path) {
+                return candidate
+            }
+        }
+        for dir in pathEnv.split(separator: ":") {
+            let candidate = URL(fileURLWithPath: String(dir)).appendingPathComponent("hybrid")
+            if fm.isExecutableFile(atPath: candidate.path) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    private func startBackend() {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            let shellPath = self.resolveShellPath()
+            guard let exe = self.findHybridExecutable(in: shellPath) else {
+                DispatchQueue.main.async {
+                    self.showErrorScreen(
+                        title: "Hybrid-Backend nicht gefunden",
+                        detail: "Konnte `.venv/bin/hybrid` weder im App-Bundle noch im konfigurierten Projektordner finden. Bitte `macos/build_app.sh` im Projektordner ausführen."
+                    )
+                }
+                return
+            }
+
+            let proc = Process()
+            proc.executableURL = exe
+            var args = ["--ui", "--no-open"]
+            for dir in self.extraDirs {
+                args.append(contentsOf: ["--dir", dir])
+            }
+            proc.arguments = args
+
+            let docs = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents")
+            if FileManager.default.fileExists(atPath: docs.path) {
+                proc.currentDirectoryURL = docs
+            }
+
+            var env = ProcessInfo.processInfo.environment
+            env["PATH"] = shellPath
+            env["PYTHONUNBUFFERED"] = "1"
+            proc.environment = env
+
+            let errPipe = Pipe()
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = errPipe
+            self.stderrPipe = errPipe
+
+            var buffer = Data()
+            errPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                guard let self = self else { return }
+                let chunk = handle.availableData
+                if chunk.isEmpty {
+                    handle.readabilityHandler = nil
+                    return
+                }
+                buffer.append(chunk)
+                while let nl = buffer.firstIndex(of: UInt8(ascii: "\n")) {
+                    let lineData = buffer.subdata(in: 0..<nl)
+                    buffer.removeSubrange(0...nl)
+                    if let line = String(data: lineData, encoding: .utf8) {
+                        self.handleBackendLine(line)
+                    }
+                }
+            }
+
+            proc.terminationHandler = { [weak self] terminated in
+                guard let self = self, !self.isShuttingDown else { return }
+                DispatchQueue.main.async {
+                    if self.backendURL == nil {
+                        let tail = self.startupLogs.suffix(12).joined(separator: "\n")
+                        self.showErrorScreen(
+                            title: "Hybrid konnte nicht gestartet werden (Code \(terminated.terminationStatus))",
+                            detail: tail.isEmpty ? "Keine Fehlerausgabe erhalten." : tail
+                        )
+                    }
+                }
+            }
+
+            do {
+                try proc.run()
+                self.backendProcess = proc
+            } catch {
+                DispatchQueue.main.async {
+                    self.showErrorScreen(title: "Start fehlgeschlagen", detail: error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func handleBackendLine(_ raw: String) {
+        let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !line.isEmpty else { return }
+        startupLogs.append(line)
+        if startupLogs.count > 100 { startupLogs.removeFirst() }
+
+        if let range = line.range(of: "hybrid UI: ") {
+            let urlStr = String(line[range.upperBound...]).trimmingCharacters(in: .whitespaces)
+            if let url = URL(string: urlStr) {
+                DispatchQueue.main.async {
+                    self.backendURL = url
+                    self.backendPort = url.port
+                    self.webView.load(URLRequest(url: url))
+                }
+                return
+            }
+        }
+
+        if backendURL == nil {
+            DispatchQueue.main.async {
+                self.updateLoadingStatus(line)
+            }
+        }
+    }
+
+    private func stopBackend() {
+        stderrPipe?.fileHandleForReading.readabilityHandler = nil
+        if let proc = backendProcess, proc.isRunning {
+            proc.terminate()
+            let deadline = Date().addingTimeInterval(2.0)
+            while proc.isRunning && Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            if proc.isRunning {
+                kill(proc.processIdentifier, SIGKILL)
+            }
+        }
+        backendProcess = nil
+    }
+
+    // MARK: - Loading & Error Views
+
+    private func showLoadingScreen(status: String) {
+        let safe = escapeHTML(status)
+        let html = """
+        <!doctype html>
+        <html lang="de"><head><meta charset="utf-8"><style>
+          :root { color-scheme: light dark; --bg: #fff; --text: #000; --muted: #5C5C5C; --safe: #0A6B3C; }
+          @media (prefers-color-scheme: dark) { :root { --bg: #121212; --text: #fff; --muted: #A8A8A8; --safe: #5FD497; } }
+          body { margin: 0; height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text);
+                 font: 17px/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+          .box { text-align: center; max-width: 460px; padding: 32px; }
+          .brand { font-size: 30px; font-weight: 700; letter-spacing: -.03em; margin-bottom: 14px; }
+          .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--safe);
+                 margin-right: 8px; animation: pulse 1.2s ease-in-out infinite; vertical-align: middle; }
+          .status { color: var(--muted); font-size: 15px; }
+          @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+        </style></head><body>
+          <div class="box">
+            <svg width="64" height="56" viewBox="0 0 30 26" style="margin-bottom:10px" aria-hidden="true">
+              <rect x="3" y="3" width="24" height="16" rx="4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="11.5" cy="11" r="1.9" fill="currentColor"/>
+              <circle cx="18.5" cy="11" r="1.9" fill="currentColor"/>
+              <path d="M7 23.5h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <div class="brand">hybrid</div>
+            <div class="status"><span class="dot"></span><span id="st">\(safe)</span></div>
+          </div>
+        </body></html>
+        """
+        webView.loadHTMLString(html, baseURL: nil)
+    }
+
+    private func updateLoadingStatus(_ status: String) {
+        let js = "if (document.getElementById('st')) document.getElementById('st').textContent = \(jsonString(status));"
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    private func showErrorScreen(title: String, detail: String) {
+        let html = """
+        <!doctype html>
+        <html lang="de"><head><meta charset="utf-8"><style>
+          :root { color-scheme: light dark; --bg: #fff; --text: #000; --muted: #5C5C5C; --line: rgba(0,0,0,.14); --warn: #C22A12; }
+          @media (prefers-color-scheme: dark) { :root { --bg: #121212; --text: #fff; --muted: #A8A8A8; --line: rgba(255,255,255,.14); --warn: #FF9478; } }
+          body { margin: 0; height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text);
+                 font: 16px/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif; }
+          .box { max-width: 640px; padding: 32px; }
+          h1 { margin: 0 0 12px; font-size: 22px; color: var(--warn); }
+          pre { margin: 0 0 20px; padding: 14px; border: 1px solid var(--line); border-radius: 8px;
+                font: 13px/1.45 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+          button { padding: 10px 20px; border: 0; border-radius: 6px; background: var(--text); color: var(--bg);
+                   font: 600 15px "Helvetica Neue", sans-serif; cursor: pointer; }
+        </style></head><body>
+          <div class="box">
+            <h1>\(escapeHTML(title))</h1>
+            <pre>\(escapeHTML(detail))</pre>
+            <button onclick="window.webkit.messageHandlers.hybridRetry.postMessage(null)">Neu versuchen</button>
+          </div>
+        </body></html>
+        """
+        webView.loadHTMLString(html, baseURL: nil)
+    }
+
+    private func escapeHTML(_ s: String) -> String {
+        s.replacingOccurrences(of: "&", with: "&amp;")
+         .replacingOccurrences(of: "<", with: "&lt;")
+         .replacingOccurrences(of: ">", with: "&gt;")
+         .replacingOccurrences(of: "\"", with: "&quot;")
+    }
+
+    private func jsonString(_ s: String) -> String {
+        if let data = try? JSONSerialization.data(withJSONObject: [s]),
+           let arr = String(data: data, encoding: .utf8), arr.count >= 2 {
+            return String(arr.dropFirst().dropLast())
+        }
+        return "\"\""
+    }
+
+    // MARK: - WKUIDelegate (file upload picker, target="_blank", alerts)
+
+    func webView(
+        _ webView: WKWebView,
+        runOpenPanelWith parameters: WKOpenPanelParameters,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping ([URL]?) -> Void
+    ) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.canChooseFiles = true
+        panel.beginSheetModal(for: window) { response in
+            completionHandler(response == .OK ? panel.urls : nil)
+        }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        if let url = navigationAction.request.url, ["http", "https"].contains(url.scheme?.lowercased()) {
+            NSWorkspace.shared.open(url)
+        }
+        return nil
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptAlertPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping () -> Void
+    ) {
+        let alert = NSAlert()
+        alert.messageText = "Hybrid"
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        alert.beginSheetModal(for: window) { _ in completionHandler() }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptConfirmPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping (Bool) -> Void
+    ) {
+        let alert = NSAlert()
+        alert.messageText = "Hybrid"
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Abbrechen")
+        alert.beginSheetModal(for: window) { resp in completionHandler(resp == .alertFirstButtonReturn) }
+    }
+
+    // MARK: - WKNavigationDelegate (open external links in default browser)
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.allow)
+            return
+        }
+        let scheme = url.scheme?.lowercased() ?? ""
+        if scheme == "about" || scheme == "data" {
+            decisionHandler(.allow)
+            return
+        }
+        if (url.host == "127.0.0.1" || url.host == "localhost") && url.port == backendPort {
+            decisionHandler(.allow)
+            return
+        }
+        if scheme == "http" || scheme == "https" {
+            NSWorkspace.shared.open(url)
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.cancel)
+    }
+}
+
+final class RetryHandler: NSObject, WKScriptMessageHandler {
+    private let action: () -> Void
+    init(_ action: @escaping () -> Void) { self.action = action }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        action()
+    }
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.regular)
+let delegate = AppDelegate()
+app.delegate = delegate
+app.run()

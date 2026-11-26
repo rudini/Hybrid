@@ -9,13 +9,24 @@ from pathlib import Path
 
 from hybrid import agy_hook, app
 
-# the guard: hybrid tools and web search pass, everything else is blocked; fetching stops once files went out
+# the guard: hybrid tools (direct or via call_mcp_tool) and web search pass, everything else is blocked
 for name in ("list_files", "mcp_hybrid_read_file", "hybrid/ask_local", "mcp__hybrid__list_files", "search_web"):
-    assert agy_hook.decide(name, False)[0] == "auto_approve", name
+    assert agy_hook.decide(name, False)[0] == "allow", name
+# lazy MCP calls via call_mcp_tool: allowed only for hybrid's 3 tools, with permissionOverrides
+dec, _, ov = agy_hook.decide("call_mcp_tool", False, {"ServerName": "hybrid", "ToolName": "list_files", "Arguments": {}})
+assert dec == "allow" and ov == ["mcp(hybrid/list_files)"], (dec, ov)
+assert agy_hook.decide("call_mcp_tool", False, {"ServerName": "other", "ToolName": "list_files"})[0] == "deny"
+assert agy_hook.decide("call_mcp_tool", False, {"ServerName": "hybrid", "ToolName": "evil"})[0] == "deny"
+# built-in read_file is blocked for arbitrary files, allowed ONLY for agy's hybrid MCP schema files
+assert agy_hook.decide("read_file", False, {"Path": "/etc/passwd"})[0] == "deny"
+assert agy_hook.decide("read_file", False, {"Path": str(Path.home() / "Documents/lohn.pdf")})[0] == "deny"
+schema_path = str(Path.home() / ".gemini/antigravity-cli/mcp/hybrid/list_files.json")
+assert agy_hook.decide("read_file", False, {"Path": schema_path})[0] == "allow"
+assert agy_hook.decide("read_file", False, {"Path": str(Path.home() / ".gemini/antigravity-cli/mcp/other/x.json")})[0] == "deny"
 for name in ("view_file", "run_command", "list_dir", "grep_search", "write_to_file", "invoke_subagent",
-             "mcp_other_read_file_x", "other/read_file", "schedule", ""):
+             "mcp_other_read_file_x", "other/read_file", "schedule", "read_file", ""):
     assert agy_hook.decide(name, False)[0] == "deny", name
-assert agy_hook.decide("read_url_content", False)[0] == "auto_approve"
+assert agy_hook.decide("read_url_content", False)[0] == "allow"
 assert agy_hook.decide("read_url_content", True)[0] == "deny"
 
 
@@ -29,7 +40,11 @@ tmp = Path(tempfile.mkdtemp()).resolve()
 lock, marker = tmp / "nofetch", tmp / "ran"
 assert hook([str(lock), str(marker), "pre"], json.dumps({"toolCall": {"name": "run_command"}}))["decision"] == "deny"
 assert hook([str(lock), str(marker), "pre"], "not json")["decision"] == "deny"
-assert hook([str(lock), str(marker), "pre"], json.dumps({"toolCall": {"name": "read_url_content"}}))["decision"] == "auto_approve"
+assert hook([str(lock), str(marker), "pre"], json.dumps({"toolCall": {"name": "read_url_content"}}))["decision"] == "allow"
+res_mcp = hook([str(lock), str(marker), "pre"], json.dumps({
+    "toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "hybrid", "ToolName": "ask_local", "Arguments": {"task": "x"}}}
+}))
+assert res_mcp["decision"] == "allow" and res_mcp["permissionOverrides"] == ["mcp(hybrid/ask_local)"], res_mcp
 lock.touch()
 assert hook([str(lock), str(marker), "pre"], json.dumps({"toolCall": {"name": "read_url_content"}}))["decision"] == "deny"
 assert hook([str(lock), str(marker), "invocation"], "{}") == {} and marker.exists()
@@ -41,6 +56,7 @@ work.mkdir()
 cfg = {"cloud": "antigravity", "cloud_model": ""}
 cmd = app.cloud_command(cfg, "Frage", "http://127.0.0.1:9/mcp", str(work), "sid-1", True, lock)
 assert cmd[:2] == ["agy", "-p"] and app.CLOUD_BRIEF in cmd[2] and "--mode" in cmd and cmd[cmd.index("--mode") + 1] == "accept-edits"
+assert "--settings" in cmd and "mcp(hybrid/list_files)" in cmd[cmd.index("--settings") + 1]
 mcp = json.loads((work / ".agents/mcp_config.json").read_text())["mcpServers"]["hybrid"]
 assert mcp["serverUrl"].endswith("/mcp") and mcp["headers"]["Authorization"] == "Bearer tok"
 assert stat.S_IMODE((work / ".agents/mcp_config.json").stat().st_mode) == 0o600

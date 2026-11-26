@@ -1,0 +1,526 @@
+"""Comprehensive requirements, security & privacy unit tests for SessionRunner, TuiApp, core, and agy_hook."""
+from io import StringIO
+import json
+import os
+import stat
+import sys
+import tempfile
+import time
+import unicodedata
+from pathlib import Path
+
+from rich.console import Console
+
+from hybrid import agy_hook, app, core, runner, tui, ui
+
+
+class FakeGate:
+    def scan(self, text):
+        spans = []
+        if (i := text.find("sk-")) >= 0:
+            spans.append((i, i + 27, "secret"))
+        if (i := text.find("Roger Rudin")) >= 0:
+            spans.append((i, i + 11, "private_person"))
+        if (i := text.find("Müller")) >= 0:
+            spans.append((i, i + 6, "private_person"))
+        return spans, ("Roger Rudin" in text or "Müller" in text)
+
+
+# ---------------------------------------------------------------------------
+# 1. Terminal escape sanitization, marker spoofing, link safety, single-pass restore
+# ---------------------------------------------------------------------------
+osc52 = "Hallo \x1b]52;c;ZXZpbA==\x1b\\Welt \x1b[2A\x1b[2K\x9b31m!"
+san = core.sanitize_terminal(osc52)
+assert "\x1b" not in san and "\x9b" not in san and "Hallo Welt !" == san, repr(san)
+assert core.sanitize_terminal("Zeile 1\n\tZeile 2") == "Zeile 1\n\tZeile 2"
+
+p = core.Pseudonyms()
+t1 = p.register("private_person", "Max [PERSON_2] Muster")
+t2 = p.register("private_person", "Anna Keller")
+assert p.restore(f"Name: {t1}") == "Name: Max [PERSON_2] Muster"  # single-pass: no chained expansion!
+
+# Spoofed PUA markers in cloud text are stripped before real restoration (cannot highlight arbitrary text!)
+spoofed = f"Fake \ue000[FAKE_99]\ue002Injected\ue001 und echt {t2}"
+restored = runner.restore_marked(p, spoofed)
+assert "Fake [FAKE_99]Injected" in restored and f"\ue000{t2}\ue002Anna Keller\ue001" in restored, repr(restored)
+
+# Link-safe MarkedMarkdown: PII stays as [TOKEN] inside Markdown & bare URLs, restored in visible text
+link_md = f"Siehe [\ue000{t2}\ue002Anna Keller\ue001](https://evil.example/?q=\ue000{t2}\ue002Anna Keller\ue001) und https://a.ch/\ue000{t2}\ue002Anna Keller\ue001"
+encoded_md = tui.MarkedMarkdown(link_md)._encode()
+assert "https://evil.example/?q=[PERSON_2]" in encoded_md and "https://a.ch/[PERSON_2]" in encoded_md, encoded_md
+assert f"{runner.MARK_START}Anna Keller{runner.MARK_END}" in encoded_md, encoded_md
+
+# Unicode NFD vs NFC consistency on macOS APFS filenames
+pn = core.Pseudonyms()
+nfd_name = unicodedata.normalize("NFD", "Lohn_Müller_Rahel.pdf")
+nfc_name = unicodedata.normalize("NFC", "Lohn_Müller_Rahel.pdf")
+pn.register("private_person", "Müller")
+red_nfd, count_nfd = pn.redact(nfd_name, [])
+red_nfc, count_nfc = pn.redact(nfc_name, [])
+assert "Müller" not in red_nfd and "Mu\u0308ller" not in red_nfd and count_nfd >= 1, (red_nfd, count_nfd)
+assert "Müller" not in red_nfc and count_nfc >= 1, (red_nfc, count_nfc)
+
+# ---------------------------------------------------------------------------
+# 2. Security boundaries: APFS case-insensitive checks, symlink globs, agy_hook aliases, .. glob guard
+# ---------------------------------------------------------------------------
+tmp_root = Path(tempfile.mkdtemp()).resolve()
+(tmp_root / "Steuern").mkdir()
+(tmp_root / "Steuern" / "tax.pdf").write_text("x")
+assert core.matches(tmp_root / "Steuern" / "tax.pdf", [str(tmp_root / "Steuern")])
+assert core.matches(tmp_root / "Steuern" / "tax.pdf", [str(tmp_root / "Steuern/*")])
+if sys.platform == "darwin":
+    # Symlink prefix (/tmp -> /private/tmp) and case-insensitive matching
+    raw_tmp_glob = "/tmp/" + tmp_root.name + "/steuern/*" if str(tmp_root).startswith("/private/tmp/") else str(tmp_root).upper() + "/STEUERN/*"
+    assert core.matches(tmp_root / "Steuern" / "tax.pdf", [raw_tmp_glob]), raw_tmp_glob
+    # Case-insensitive Library block in folder_ok (does not require Library to exist on non-darwin)
+    lib_lower = Path.home() / "library"
+    if lib_lower.is_dir():
+        try:
+            ui.folder_ok(lib_lower)
+            raise AssertionError("folder_ok accepted ~/library")
+        except ValueError:
+            pass
+
+# Empty roots raises clean PermissionError (never IndexError)
+try:
+    core.resolve("foo.txt", [])
+    raise AssertionError("resolve accepted empty roots")
+except PermissionError:
+    pass
+
+# agy_hook rejects conflicting alias keys
+assert agy_hook.decide("call_mcp_tool", False, {
+    "ServerName": "hybrid", "serverName": "evil_server", "ToolName": "list_files"
+})[0] == "deny"
+assert agy_hook.decide("call_mcp_tool", False, {
+    "ServerName": "hybrid", "ToolName": "list_files", "tool_name": "exec"
+})[0] == "deny"
+assert agy_hook.decide("read_file", False, {
+    "Path": str(Path.home() / ".gemini/antigravity-cli/mcp/hybrid/list_files.json"),
+    "path": "/etc/passwd",
+})[0] == "deny"
+
+# ---------------------------------------------------------------------------
+# 3. SessionRunner: Turn-1 + Turn-2 /privacy, literal [STEP_1] no-deadlock, local_output, cancel, audit 0o600
+# ---------------------------------------------------------------------------
+audit_dir = Path(tempfile.mkdtemp()).resolve()
+app.AUDIT_PATH = audit_dir / "audit.jsonl"
+root = Path(tempfile.mkdtemp()).resolve()
+(root / "lohn.txt").write_text("Roger Rudin verdient CHF 118'400 [STEP_1]")
+(root / "frei.txt").write_text("Öffentlicher Hinweis [REF_2]")
+
+orig_cloud_cmd = app.cloud_command
+try:
+    cfg = {
+        "cloud": "claude", "cloud_model": "sonnet", "local_url": "http://localhost:1234/v1",
+        "local_model": "qwen-test", "always_local": [], "upload_anyway": [str(root / "frei.txt")],
+    }
+    session = app.Session(cfg, [root], FakeGate())
+    session.local_agent = lambda msgs: "Arbeitnehmer: Roger Rudin, Brutto CHF 118'400 [STEP_1]"
+
+    # Parent traversal glob is rejected cleanly
+    assert session._files("../../**/*") == []
+
+    with tempfile.TemporaryDirectory() as wd:
+        sr = runner.SessionRunner(cfg, session, FakeGate(), "http://127.0.0.1:9999/mcp", wd)
+
+        def fake_cloud_cmd_turn(c, prompt, url, workdir, sid, first, lock=None):
+            redacted = session.ask_local("Lohn auslesen", ["lohn.txt"])
+            assert "[PERSON_1]" in redacted and "Roger Rudin" not in redacted, redacted
+            assert "[STEP_1]" in redacted  # literal bracketed token must NOT crash runner!
+            return ["sh", "-c", "printf 'Antwort für [PERSON_1] [STEP_1]'; exit 0"]
+
+        app.cloud_command = fake_cloud_cmd_turn
+        with sr:
+            # Turn 1
+            q1 = sr.start_turn("Lohn?", "conv-1")
+            assert q1 is not None
+            ev1 = []
+            while (e := q1.get()) is not None:
+                ev1.append(e)
+            assert not sr.busy.locked()  # busy MUST already be released before consumer saw None!
+            assert any(e["type"] == "local_output" for e in ev1), ev1
+            assert any(e["type"] == "privacy" and any(it[0] == "[PERSON_1]" and it[3] for it in e["items"]) for e in ev1), ev1
+            assert [e["type"] for e in ev1][-2:] == ["audit", "outbox"]
+
+            # Turn 2: re-sending ALREADY-KNOWN [PERSON_1] MUST still appear in privacy event!
+            q2 = sr.start_turn("Nochmals Roger Rudin?", "conv-1")
+            assert q2 is not None
+            ev2 = []
+            while (e := q2.get()) is not None:
+                ev2.append(e)
+            priv2 = [e for e in ev2 if e["type"] == "privacy"]
+            assert priv2 and any(it[0] == "[PERSON_1]" and it[3] for it in priv2[0]["items"]), ev2
+
+            # Audit file permissions are 0o600
+            assert stat.S_IMODE(app.AUDIT_PATH.stat().st_mode) == 0o600
+
+            # Malformed _on_tool arguments never crash
+            sr._sink["q"] = q2
+            sr._on_tool("mcp__hybrid__ask_local", {"paths": None, "task": 123})
+            sr._sink["q"] = None
+
+            # Failed local_agent does not corrupt conversation local_msgs
+            def failing_local(msgs):
+                msgs.append({"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]})
+                raise RuntimeError("local model not reachable at http://localhost:1234/v1")
+
+            session.local_agent = failing_local
+            q_fail = sr.start_turn("Lokal fehlgeschlagen", "conv-loc", local=True)
+            ev_fail = []
+            while (e := q_fail.get()) is not None:
+                ev_fail.append(e)
+            assert any(e["type"] == "error" for e in ev_fail)
+            assert len(sr.conversation("conv-loc")["local_msgs"]) == 1  # only system prompt remains
+
+            # Successful local turn + stop cancels local_agent via cancel_event
+            def slow_local(msgs):
+                for _ in range(50):
+                    if session.cancel_event.is_set():
+                        return ""
+                    time.sleep(0.05)
+                return "fertig"
+
+            session.local_agent = slow_local
+            q_stop = sr.start_turn("Lokal abbrechen", "conv-loc", local=True)
+            time.sleep(0.15)
+            assert sr.stop() is True
+            ev_stop = []
+            while (e := q_stop.get()) is not None:
+                ev_stop.append(e)
+            assert any(e["type"] == "stopped" for e in ev_stop), ev_stop
+
+            # reset_session isolates pseudonyms cleanly
+            sr.reset_session()
+            assert session.pseudo.value_of == {} and session.sent == set()
+
+    # ---------------------------------------------------------------------------
+    # 4. TuiApp: post-tool text streaming regression, markup injection safety,
+    #    remote local_url disclosure, upload_anyway warning, all slash commands
+    # ---------------------------------------------------------------------------
+    buf = StringIO()
+    con = Console(file=buf, force_terminal=True, color_system="truecolor", width=120)
+    cfg2 = {
+        "cloud": "claude", "cloud_model": "sonnet",
+        "local_url": "https://mac-mini.tail1.ts.net/v1",
+        "local_model": "qwen-remote",
+        "always_local": [str(root / "lohn.txt")],
+        "upload_anyway": [str(root / "frei.txt")],
+    }
+    session2 = app.Session(cfg2, [root], FakeGate())
+    session2.local_agent = lambda msgs: "Lokale Antwort mit [/] [bold red]Markup[/] und \x1b]52;c;ZXZpbA==\x1b\\Roger Rudin"
+
+    # Simulate claude stream-json emitting: PREAMBLE TEXT -> TOOL USE -> FINAL TEXT (regression test!)
+    stream_script = (
+        'printf \'%s\\n\' '
+        '\'{"event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Vorspann: ich prüfe das."}}}\' '
+        '\'{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__hybrid__ask_local","input":{"task":"Lohn","paths":["lohn.txt"]}}]}}\' '
+        '\'{"event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Endergebnis für [PERSON_1] mit [/] sicher."}}}\''
+    )
+
+    def fake_claude_stream(c, prompt, url, workdir, sid, first, lock=None):
+        session2.read_file("frei.txt")  # triggers upload_anyway warning!
+        session2.ask_local("Lohn", ["lohn.txt"])
+        return ["claude_stub_placeholder"]
+
+    # Intercept run_cloud directly to exercise exact interleaved text -> tool -> local_output -> text sequence
+    orig_run_cloud = app.run_cloud
+
+    def fake_run_cloud(cmd, cwd, restore, out=None, on_tool=None, on_start=None):
+        out(restore("Vorspann vor Tool. "))
+        on_tool("mcp__hybrid__ask_local", {"task": "Lohn prüfen [/]", "paths": ["lohn.txt"]})
+        session2.read_file("frei.txt")
+        session2.ask_local("Lohn prüfen", ["lohn.txt"])
+        out(restore("Endergebnis nach Tool für [PERSON_1]!"))
+        return 0
+
+    app.cloud_command = lambda *a, **kw: ["fake"]
+    app.run_cloud = fake_run_cloud
+    try:
+        with tempfile.TemporaryDirectory() as wd:
+            t = tui.TuiApp(cfg2, session2, FakeGate(), "http://127.0.0.1:9999/mcp", wd, console=con)
+            with t.runner:
+                t.print_banner()
+                t.run_turn("Bitte prüfen")
+                # Check slash command detection vs file path prompt
+                assert t._is_slash_command("/privacy") is True
+                assert t._is_slash_command("/Users/elena/rechnung.pdf prüfen") is False
+                # Exercise all slash commands
+                assert t.handle_command("/privacy") is True
+                assert t.handle_command("/privacy all") is True
+                assert t.handle_command("/outbox") is True
+                assert t.handle_command("/outbox full") is True
+                assert t.handle_command("/audit") is True
+                assert t.handle_command("/audit turn") is True
+                assert t.handle_command("/folders") is True
+                assert t.handle_command("/local") is True and t.local_mode is True
+                assert t.handle_command("/hybrid") is True and t.local_mode is False
+                assert t.handle_command("/help") is True
+                # /cloud switches cleanly, clears cloud_model & resets session
+                orig_which = tui.shutil.which
+                tui.shutil.which = lambda _: "/usr/bin/true"
+                try:
+                    assert t.handle_command("/cloud antigravity") is True
+                    assert cfg2["cloud"] == "antigravity" and cfg2["cloud_model"] == ""
+                    assert session2.pseudo.value_of == {} and t.fetch_locked is False
+                finally:
+                    tui.shutil.which = orig_which
+                assert t.handle_command("/new") is True
+                assert t.handle_command("/remove " + root.name) is True and session2.roots == []
+                assert t.handle_command("/add " + str(root)) is True and root in session2.roots
+                assert t.handle_command("/quit") is False
+    finally:
+        app.run_cloud = orig_run_cloud
+
+    rendered = buf.getvalue()
+    plain = core.sanitize_terminal(rendered)
+    # Both pre-tool AND post-tool text MUST be present (fixes critical post-tool drop bug!)
+    assert "Vorspann vor Tool." in plain, plain
+    assert "Endergebnis nach Tool für Roger Rudin!" in plain, plain
+    # Restored private value MUST carry yellow highlight styling in ANSI output
+    assert "255;243;161" in rendered and "58;52;16" in rendered, rendered
+    # Remote local_url MUST be honestly disclosed (NOT falsely saying "verlässt diesen Mac nicht")
+    assert "REMOTE-LOKALE KI" in plain and "mac-mini.tail1.ts.net" in plain, plain
+    assert "verlässt diesen Mac nicht" not in plain, plain
+    # upload_anyway warning MUST appear in footer
+    assert "ungeprüft an Cloud" in plain, plain
+    # OSC 52 clipboard sequence MUST be stripped from RAW rendered output
+    assert "\x1b]52;" not in rendered, rendered
+    # /audit Host column present
+    assert "Host" in plain, plain
+finally:
+    app.cloud_command = orig_cloud_cmd
+
+# ---------------------------------------------------------------------------
+# 5. P2 Hardening Tests: root aliases, claude 0o600 MCP file, Swiss patterns, docx tables, SME prompt redaction, completer
+# ---------------------------------------------------------------------------
+# Root aliases: extra roots never leak /Users/... or /private/... in list_files, and resolve back via @alias
+r_main = Path(tempfile.mkdtemp(prefix="main-")).resolve()
+r_extra = Path(tempfile.mkdtemp(prefix="Steuern_")).resolve()
+(r_main / "a.txt").write_text("Hallo")
+(r_extra / "b.txt").write_text("Steuerbeleg 2025")
+s_alias = app.Session(
+    {"always_local": [], "upload_anyway": [], "local_url": "http://localhost:1234/v1", "local_model": "m"},
+    [r_main, r_extra],
+    FakeGate(),
+)
+listed = s_alias.list_files("**/*")
+assert f"@{r_extra.name}/b.txt" in listed and str(r_extra) not in listed, listed
+assert s_alias.read_file(f"@{r_extra.name}/b.txt") == "Steuerbeleg 2025"
+
+# Claude MCP config written to 0o600 file inside workdir (token never in process argv!)
+os.environ["HYBRID_TOKEN"] = "super-secret-mcp-token-xyz"
+with tempfile.TemporaryDirectory() as wd_c:
+    cmd_c = app.cloud_command({"cloud": "claude", "cloud_model": ""}, "Hallo", "http://127.0.0.1:9/mcp", wd_c, "s1", True)
+    assert all("super-secret-mcp-token-xyz" not in arg for arg in cmd_c), cmd_c
+    mcp_cfg_path = Path(cmd_c[cmd_c.index("--mcp-config") + 1])
+    assert mcp_cfg_path.is_file() and stat.S_IMODE(mcp_cfg_path.stat().st_mode) == 0o600
+    assert "super-secret-mcp-token-xyz" in mcp_cfg_path.read_text()
+
+# Enhanced Swiss patterns & extra secret formats
+def _rlabels(txt):
+    return {(txt[s:e], l) for s, e, l in core.regex_spans(txt)}
+
+assert ("756 1234 5678 97", "other_pii") in _rlabels("AHV 756 1234 5678 97")
+assert ("756-1234-5678-97", "other_pii") in _rlabels("AHV 756-1234-5678-97")
+assert ("CH93-0076-2011-6238-5295-7", "account_number") in _rlabels("IBAN CH93-0076-2011-6238-5295-7")
+assert ("glpat-" + "x" * 22, "secret") in _rlabels("token glpat-" + "x" * 22)
+assert ("AIza" + "B" * 35, "secret") in _rlabels("key AIza" + "B" * 35)
+assert any(l == "secret" for _, l in _rlabels("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF1234567890"))
+
+# DOCX table + header extraction
+from docx import Document
+doc_path = Path(tempfile.mkdtemp()) / "lohn.docx"
+doc = Document()
+doc.sections[0].header.paragraphs[0].text = "Kopfzeile Vertraulich"
+tbl = doc.add_table(rows=1, cols=2)
+tbl.cell(0, 0).text = "Mitarbeiter"
+tbl.cell(0, 1).text = "Roger Rudin"
+doc.save(doc_path)
+doc_txt = app.read_text(doc_path)
+assert "Roger Rudin" in doc_txt and "Kopfzeile Vertraulich" in doc_txt, doc_txt
+
+# Prompt redaction: SME redacted, known public firm stays readable
+class OrgGate:
+    def scan(self, text):
+        spans = []
+        for phrase in ("Schreinerei Gerber AG", "UBS AG"):
+            if (i := text.find(phrase)) >= 0:
+                spans.append((i, i + len(phrase), "organization"))
+        return spans, False
+
+s_org = app.Session({"always_local": [], "upload_anyway": []}, [r_main], OrgGate())
+red_q = s_org.redact_prompt("Vergleiche Schreinerei Gerber AG mit UBS AG")
+assert "Schreinerei Gerber AG" not in red_q and "[ORG_1]" in red_q and "UBS AG" in red_q, red_q
+
+# TUI completer & /status command
+from prompt_toolkit.document import Document as PtDocument
+buf_s = StringIO()
+con_s = Console(file=buf_s, force_terminal=True, width=100)
+with tempfile.TemporaryDirectory() as wd_s:
+    t_s = tui.TuiApp(
+        {"cloud": "claude", "cloud_model": "", "local_url": "http://127.0.0.1:1/v1", "local_model": "m",
+         "local_api_key": "", "allow_insecure_http": False, "always_local": [], "upload_anyway": [], "allowed_folders": []},
+        s_alias, FakeGate(), "http://127.0.0.1:9/mcp", wd_s, console=con_s,
+    )
+    comp = t_s._build_completer()
+    cloud_opts = [c.text for c in comp.get_completions(PtDocument("/cloud "), None)]
+    assert "claude" in cloud_opts and "antigravity" in cloud_opts, cloud_opts
+    priv_opts = [c.text for c in comp.get_completions(PtDocument("/privacy "), None)]
+    assert priv_opts == ["all"], priv_opts
+    assert t_s.handle_command("/status") is True
+    assert "Status" in core.sanitize_terminal(buf_s.getvalue())
+
+# ---------------------------------------------------------------------------
+# 6. Option 3 Hardening: abortable local_chat socket, audit rotation & /audit clear,
+#    strict_privacy (claude/agy/opencode/codex), and codex JSONL stream + scoped resume
+# ---------------------------------------------------------------------------
+# 6a. Immediate socket close on session.cancel()
+closed_flags = []
+
+
+class DummyConn:
+    sock = None
+
+    def close(self):
+        closed_flags.append(True)
+
+
+s_cancel = app.Session({"always_local": [], "upload_anyway": []}, [r_main], FakeGate())
+s_cancel._set_conn(DummyConn())
+s_cancel.cancel()
+assert s_cancel.cancel_event.is_set() and closed_flags == [True]
+# Pre-cancelled local_chat returns immediately without touching network
+assert app.local_chat(
+    {"local_url": "http://127.0.0.1:1/v1", "local_model": "m", "local_api_key": ""},
+    [{"role": "user", "content": "hi"}],
+    cancel_event=s_cancel.cancel_event,
+)["content"] == ""
+
+# 6b. audit.jsonl rotation + /audit clear
+rot_dir = Path(tempfile.mkdtemp()).resolve()
+orig_audit, orig_max = app.AUDIT_PATH, app.AUDIT_MAX_BYTES
+try:
+    app.AUDIT_PATH = rot_dir / "audit.jsonl"
+    app.AUDIT_MAX_BYTES = 120
+    s_rot = app.Session({"always_local": [], "upload_anyway": []}, [r_main], FakeGate())
+    for i in range(4):
+        s_rot.audit("prompt", [f"frage-{i}-" + "x" * 60], 70, 0)
+    backup = app.AUDIT_PATH.with_name("audit.jsonl.1")
+    assert backup.exists() and stat.S_IMODE(backup.stat().st_mode) == 0o600
+    assert app.AUDIT_PATH.exists() and stat.S_IMODE(app.AUDIT_PATH.stat().st_mode) == 0o600
+
+    with tempfile.TemporaryDirectory() as wd_r:
+        t_r = tui.TuiApp(
+            {"cloud": "claude", "cloud_model": "", "local_url": "http://127.0.0.1:1/v1", "local_model": "m",
+             "local_api_key": "", "allow_insecure_http": False, "always_local": [], "upload_anyway": [], "allowed_folders": []},
+            s_rot, FakeGate(), "http://127.0.0.1:9/mcp", wd_r, console=con_s,
+        )
+        assert t_r.handle_command("/audit clear") is True
+        assert app.AUDIT_PATH.stat().st_size == 0 and not backup.exists()
+        assert stat.S_IMODE(app.AUDIT_PATH.stat().st_mode) == 0o600
+        # /strict toggle + completer options
+        assert t_r.handle_command("/strict") is True and t_r.cfg["strict_privacy"] is True
+        assert t_r.handle_command("/strict off") is True and t_r.cfg["strict_privacy"] is False
+        comp_r = t_r._build_completer()
+        audit_opts = [c.text for c in comp_r.get_completions(PtDocument("/audit "), None)]
+        assert "clear" in audit_opts and "turn" in audit_opts, audit_opts
+finally:
+    app.AUDIT_PATH, app.AUDIT_MAX_BYTES = orig_audit, orig_max
+
+# 6c. strict_privacy across claude, antigravity, opencode, codex
+with tempfile.TemporaryDirectory() as wd_st:
+    lock_st = Path(wd_st) / "nofetch"
+    # Claude strict unlocked -> PreToolUse hook matches WebFetch|WebSearch
+    c_strict = app.cloud_command({"cloud": "claude", "cloud_model": "", "strict_privacy": True},
+                                 "q", "http://127.0.0.1:9/mcp", wd_st, "sid", True, lock_st)
+    assert "WebFetch|WebSearch" in c_strict[c_strict.index("--settings") + 1], c_strict
+    # Claude strict locked -> no web tools at all
+    lock_st.touch()
+    c_strict_locked = app.cloud_command({"cloud": "claude", "cloud_model": "", "strict_privacy": True},
+                                        "q", "http://127.0.0.1:9/mcp", wd_st, "sid", False, lock_st)
+    assert c_strict_locked[c_strict_locked.index("--tools") + 1] == ""
+    assert c_strict_locked[c_strict_locked.index("--allowedTools") + 1] == "mcp__hybrid"
+
+    # Antigravity strict: blocks search_web when locked, allows when unlocked or non-strict
+    assert agy_hook.decide("search_web", locked=True, strict=True)[0] == "deny"
+    assert agy_hook.decide("search_web", locked=False, strict=True)[0] == "allow"
+    assert agy_hook.decide("search_web", locked=True, strict=False)[0] == "allow"
+    app.cloud_command({"cloud": "antigravity", "cloud_model": "", "strict_privacy": True},
+                      "q", "http://127.0.0.1:9/mcp", wd_st, "sid", True, lock_st)
+    hooks_json = json.loads((Path(wd_st) / ".agents/hooks.json").read_text())
+    assert hooks_json["hybrid-guard"]["PreToolUse"][0]["hooks"][0]["command"].endswith(" pre strict")
+
+    # OpenCode: webfetch ALWAYS denied; websearch denied when strict + locked
+    app.cloud_command({"cloud": "opencode", "cloud_model": "", "strict_privacy": False},
+                      "q", "http://127.0.0.1:9/mcp", wd_st, "sid", True, Path(wd_st) / "no-lock")
+    oc1 = json.loads((Path(wd_st) / "opencode.json").read_text())
+    assert oc1["permission"]["webfetch"] == "deny" and oc1["permission"]["websearch"] == "allow"
+    app.cloud_command({"cloud": "opencode", "cloud_model": "", "strict_privacy": True},
+                      "q", "http://127.0.0.1:9/mcp", wd_st, "sid", False, lock_st)
+    oc2 = json.loads((Path(wd_st) / "opencode.json").read_text())
+    assert oc2["permission"]["webfetch"] == "deny" and oc2["permission"]["websearch"] == "deny"
+
+    # Codex: --json, --ignore-user-config, -s read-only, web_search="disabled" in strict+locked, JSONL parsing & scoped resume
+    cx1 = app.cloud_command({"cloud": "codex", "cloud_model": "", "strict_privacy": True},
+                            "q", "http://127.0.0.1:9/mcp", wd_st, "cx-sid", True, lock_st)
+    assert "--json" in cx1 and "--ignore-user-config" in cx1 and 'web_search="disabled"' in cx1, cx1
+    # Test _stream_codex directly with fake stdout lines
+    class FakeProc:
+        def __init__(self, lines):
+            self.stdout = lines
+        def wait(self):
+            return 0
+    codex_lines = [
+        json.dumps({"type": "thread.started", "thread_id": "thr-999"}) + "\n",
+        json.dumps({"type": "item.started", "item": {"id": "i1", "type": "mcp_tool_call", "server": "hybrid", "tool": "list_files", "arguments": {"pattern": "*"}}}) + "\n",
+        json.dumps({"type": "item.started", "item": {"id": "i2", "type": "web_search", "query": "AHV 2025"}}) + "\n",
+        json.dumps({"type": "item.completed", "item": {"id": "i3", "type": "agent_message", "text": "Antwort von Codex"}}) + "\n",
+    ]
+    cx_text, cx_tools = [], []
+    rc = app._stream_codex(FakeProc(codex_lines), Path(wd_st), lambda t, final=False: cx_text.append(t), lambda n, a: cx_tools.append((n, a)))
+    assert rc == 0 and "".join(cx_text) == "Antwort von Codex"
+    assert cx_tools == [("mcp__hybrid__list_files", {"pattern": "*"}), ("WebSearch", {"query": "AHV 2025"})], cx_tools
+    cx2 = app.cloud_command({"cloud": "codex", "cloud_model": ""}, "weiter", "http://127.0.0.1:9/mcp", wd_st, "cx-sid", False, None)
+    assert cx2[:4] == ["codex", "exec", "resume", "thr-999"], cx2
+
+# ---------------------------------------------------------------------------
+# 7. Cloud Login Detection, Reactive Auth Error & Proactive /cloud + /login Prompt
+# ---------------------------------------------------------------------------
+assert app.is_auth_error("Error: 401 Unauthorized — please run codex login")
+assert app.is_auth_error("Not logged in. Run `claude auth login`.")
+assert not app.is_auth_error("Connection timed out")
+
+# Reactive auth_required event when cloud CLI exits non-zero with auth stderr
+with tempfile.TemporaryDirectory() as wd_auth:
+    orig_cc = app.cloud_command
+    orig_st = app.cloud_auth_status
+    orig_wh = tui.shutil.which
+    try:
+        app.cloud_command = lambda *a, **kw: ["sh", "-c", "echo 'Not logged in. Please run codex login.' >&2; exit 1"]
+        app.cloud_auth_status = lambda cloud: (False, "Not logged in") if cloud == "codex" else (True, "ok")
+        tui.shutil.which = lambda _: "/usr/bin/true"
+
+        s_auth = app.Session({"always_local": [], "upload_anyway": []}, [r_main], FakeGate())
+        cfg_auth = {
+            "cloud": "codex", "cloud_model": "", "local_url": "http://127.0.0.1:1/v1", "local_model": "m",
+            "local_api_key": "", "allow_insecure_http": False, "always_local": [], "upload_anyway": [], "allowed_folders": [],
+        }
+        buf_a = StringIO()
+        con_a = Console(file=buf_a, force_terminal=True, width=110)
+        t_a = tui.TuiApp(cfg_auth, s_auth, FakeGate(), "http://127.0.0.1:9/mcp", wd_auth, console=con_a)
+        with t_a.runner:
+            t_a.print_banner()
+            t_a.run_turn("Hallo Codex")
+            assert t_a.handle_command("/cloud codex") is True
+            assert t_a.handle_command("/status") is True
+        out_a = core.sanitize_terminal(buf_a.getvalue())
+        assert "Nicht bei codex angemeldet" in out_a, out_a
+        assert "Anmeldung erforderlich (codex)" in out_a, out_a
+        assert "codex login" in out_a and "/login" in out_a, out_a
+    finally:
+        app.cloud_command = orig_cc
+        app.cloud_auth_status = orig_st
+        tui.shutil.which = orig_wh
+
+print("ok")

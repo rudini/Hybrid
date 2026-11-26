@@ -5,9 +5,43 @@ import fnmatch
 import ipaddress
 import os
 import re
+import sys
+import threading
 import tomllib
+import unicodedata
 from pathlib import Path
 from urllib.parse import urlparse
+
+_ANSI_ESC_RE = re.compile(
+    r"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[P^_X][^\x1b]*\x1b\\|[@-Z\\-_])"
+    r"|\x9b[0-?]*[ -/]*[@-~]"
+    r"|\x9d[^\x07\x9c\x1b]*(?:\x07|\x9c|\x1b\\)"
+    r"|[\x00-\x08\x0b-\x1f\x7f-\x9f]"
+)
+
+
+def sanitize_terminal(text: str) -> str:
+    """Strip ANSI/CSI/OSC/DCS escape sequences and C0/C1 control chars (keeping newline & tab)
+    so untrusted document text or filenames cannot spoof terminal status or trigger OSC 52 clipboard writes."""
+    return _ANSI_ESC_RE.sub("", text)
+
+
+def _write_private_file(path: Path, content: str) -> None:
+    """Atomically write content via a 0o600 temp file (no 0o644 TOCTOU window)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.chmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    tmp.replace(path)
 
 CONFIG_PATH = Path.home() / ".config/hybrid/config.toml"
 ENV_KEY = "HYBRID_LOCAL_API_KEY"  # in the environment or in .env next to config.toml
@@ -21,6 +55,7 @@ DEFAULTS = {
     "always_local": [],  # globs: never leave the Mac, not even scanned for release
     "upload_anyway": [],  # globs: leave the Mac unchecked
     "allowed_folders": [],  # extra folders the UI suggests as tiles (Desktop, Documents, Downloads always)
+    "strict_privacy": False,  # when True, also block WebSearch once file contents entered the conversation
 }
 
 
@@ -58,11 +93,7 @@ def write_env(path: Path, key: str, value: str) -> None:
              if l.strip().removeprefix("export ").strip().split("=", 1)[0].strip() != key]
     if value:
         lines.append(f"{key}={value}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text("".join(f"{l}\n" for l in lines))
-    os.chmod(tmp, 0o600)
-    tmp.replace(path)
+    _write_private_file(path, "".join(f"{l}\n" for l in lines))
 
 
 def check_local_url(url: str, allow_insecure: bool = False) -> None:
@@ -100,24 +131,73 @@ def remote_host(url: str) -> str | None:
 DENIED_HOME_DIRS = (".ssh", ".aws", ".gnupg", "Library/Keychains", ".config/hybrid")
 
 
+def _path_is_under(p: Path, base: Path) -> bool:
+    """True when p is equal to or inside base; case-insensitive on macOS APFS."""
+    if p.is_relative_to(base):
+        return True
+    if sys.platform == "darwin":
+        pp = tuple(unicodedata.normalize("NFC", part).casefold() for part in p.parts)
+        bp = tuple(unicodedata.normalize("NFC", part).casefold() for part in base.parts)
+        return len(pp) >= len(bp) and pp[: len(bp)] == bp
+    return False
+
+
 def resolve(path: str, roots: list[Path]) -> Path:
     """Resolve symlinks first, then require the result to sit inside an allowed root."""
+    if not roots:
+        raise PermissionError(f"{path}: no directories are connected")
     p = Path(path).expanduser()
     if not p.is_absolute():
         p = roots[0] / p
     p = p.resolve()
-    root = next((r for r in roots if p.is_relative_to(r)), None)
+    root = next((r for r in roots if _path_is_under(p, r)), None)
     if root is None:
         raise PermissionError(f"{path}: outside the allowed directories")
-    if any(part.startswith(".") for part in p.relative_to(root).parts):  # .env, .git, .ssh copies on a drive …
+    rel_parts = p.parts[len(root.parts):]
+    if any(part.startswith(".") for part in rel_parts):  # .env, .git, .ssh copies on a drive …
         raise PermissionError(f"{path}: hidden files and folders are always blocked")
-    if any(p.is_relative_to(Path.home() / d) for d in DENIED_HOME_DIRS):
+    home = Path.home().resolve()
+    if any(_path_is_under(p, home / d) for d in DENIED_HOME_DIRS):
         raise PermissionError(f"{path}: credential directories are always blocked")
     return p
 
 
+def _resolve_glob_prefix(pattern: str) -> str:
+    """Resolve symlinked non-glob prefix of a path pattern (e.g. /tmp/* -> /private/tmp/* on macOS)."""
+    expanded = os.path.expanduser(pattern)
+    if not any(ch in expanded for ch in "*?["):
+        try:
+            return str(Path(expanded).resolve())
+        except OSError:
+            return expanded
+    parts = Path(expanded).parts
+    prefix_parts: list[str] = []
+    for part in parts:
+        if any(ch in part for ch in "*?["):
+            break
+        prefix_parts.append(part)
+    if not prefix_parts:
+        return expanded
+    try:
+        resolved_prefix = Path(*prefix_parts).resolve()
+        rest = parts[len(prefix_parts):]
+        return str(resolved_prefix.joinpath(*rest))
+    except OSError:
+        return expanded
+
+
 def matches(path: Path, globs: list[str]) -> bool:
-    return any(fnmatch.fnmatch(str(path), str(Path(g).expanduser())) for g in globs)
+    s_raw = unicodedata.normalize("NFC", str(path))
+    s_cmp = s_raw.casefold() if sys.platform == "darwin" else s_raw
+    for g in globs:
+        pat_raw = unicodedata.normalize("NFC", _resolve_glob_prefix(g))
+        pat_cmp = pat_raw.casefold() if sys.platform == "darwin" else pat_raw
+        if fnmatch.fnmatchcase(s_cmp, pat_cmp):
+            return True
+        # Bare directory entry (e.g. "~/Documents/Steuern") also matches files inside it
+        if not any(ch in pat_cmp for ch in "*?[") and (s_cmp == pat_cmp or s_cmp.startswith(pat_cmp.rstrip("/") + "/")):
+            return True
+    return False
 
 
 # Large firms everybody knows: naming them says nothing about a private person, and replacing them makes a
@@ -163,11 +243,13 @@ _PATTERNS = [
     ("secret", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"), None),
     ("secret", re.compile(
         r"\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}"
+        r"|glpat-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}"
+        r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
         r"|AKIA[0-9A-Z]{16}|hf_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,})"), None),
-    ("account_number", re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b"),
-     lambda m: _iban_ok(m.replace(" ", ""))),
+    ("account_number", re.compile(r"\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,3})?\b"),
+     lambda m: _iban_ok(re.sub(r"[ -]", "", m))),
     ("card", re.compile(r"\b\d(?:[ -]?\d){12,18}\b"), lambda m: _luhn(re.sub(r"\D", "", m))),
-    ("other_pii", re.compile(r"\b756\.\d{4}\.\d{4}\.\d{2}\b"), None),  # Swiss AHV number
+    ("other_pii", re.compile(r"\b756[.\s-]\d{4}[.\s-]\d{4}[.\s-]\d{2}\b"), None),  # Swiss AHV number
     ("private_email", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b"), None),
     # international (+41 / 0041 / +43 (453) 14 ...) and Swiss national (079 555 12 34) numbers
     ("private_phone", re.compile(
@@ -372,8 +454,9 @@ _SEP = r"[ \t.,'’`_/:-]*"  # never brackets or newlines, so a match cannot swa
 
 def _loose_patterns(value: str) -> list[re.Pattern]:
     """Patterns that find a value despite reformatting: 45'000 -> 45000, an IBAN -> its bare digits."""
-    norm = re.sub(r"[\W_]", "", value)
-    digits = re.sub(r"\D", "", value)
+    nfc = unicodedata.normalize("NFC", value)
+    norm = re.sub(r"[\W_]", "", nfc)
+    digits = re.sub(r"\D", "", nfc)
     forms = {norm, norm[::-1]} | ({digits, digits[::-1]} if len(digits) >= 6 else set())
     return [
         # '_' counts as a boundary: "Rechnung_Moretti.txt" must give up "Moretti" too
@@ -396,10 +479,14 @@ def _swapped_name(value: str) -> str | None:
     return f"{words[1]} {words[0]}" if len(words) == 2 else None
 
 
+_TOKEN_RE = re.compile(r"\[[A-Z]+_\d+\]")
+
+
 class Pseudonyms:
     """Session table value <-> [LABEL_n]. Lives in memory only; the cloud sees tokens, the user sees values."""
 
     def __init__(self) -> None:
+        self._lock = threading.RLock()
         self.token_of: dict[str, str] = {}
         self.value_of: dict[str, str] = {}
         self._counts: dict[str, int] = {}
@@ -415,6 +502,7 @@ class Pseudonyms:
         return token
 
     def _token(self, label: str, value: str) -> str:
+        value = unicodedata.normalize("NFC", value)
         if value not in self.token_of:
             token = self._new_token(label, value)
             rxs = _loose_patterns(value)
@@ -437,37 +525,43 @@ class Pseudonyms:
         return self.token_of[value] if value in self.token_of else self._new_token("private_person", value)
 
     def redact(self, text: str, spans: list[Span]) -> tuple[str, int]:
-        # Values already in the table count as spans too, so a shorter detector hit inside one ("Zurbuchen"
-        # in "Beat Zurbuchen") cannot split it and let the rest ("Beat") through.
-        known = [(m.start(), m.end(), token) for rx, token in self._loose for m in rx.finditer(text)]
-        out, pos, n = [], 0, 0
-        for start, end, label in sorted([*spans, *known], key=lambda s: (s[0], -s[1])):
-            if label == "private_person":  # "Herr Urs Tanner" and "Urs Tanner" must share one token
-                start += _TITLES.match(text[start:end]).end()
-            value = text[start:end].strip()
-            if start < pos or not value:  # overlaps an earlier, longer span
-                continue
-            out += [text[pos:start], label if label in self.value_of else self._token(label, value)]
-            pos, n = end, n + 1
-        result = "".join(out) + text[pos:]
-        # A value the detector caught once is replaced everywhere, also where it missed it this time
-        # and where a model rewrote it (other case, other separators, digits only, reversed).
-        for rx, token in self._loose:
-            result, k = rx.subn(token, result)
-            n += k
-        # Capitalised parts of a known multi-word person name ("Frau Lambert" after "Antoine Lambert")
-        # are replaced case-sensitively with their own token so restore() stays exact.
-        for part, rx in list(self._person_parts.items()):
-            if part in result:
-                result, k = rx.subn(lambda _: self._part_token(part), result)
+        with self._lock:
+            # Values already in the table count as spans too, so a shorter detector hit inside one ("Zurbuchen"
+            # in "Beat Zurbuchen") cannot split it and let the rest ("Beat") through.
+            known = [(m.start(), m.end(), token) for rx, token in self._loose for m in rx.finditer(text)]
+            out, pos, n = [], 0, 0
+            for start, end, label in sorted([*spans, *known], key=lambda s: (s[0], -s[1])):
+                if label == "private_person":  # "Herr Urs Tanner" and "Urs Tanner" must share one token
+                    start += _TITLES.match(text[start:end]).end()
+                value = text[start:end].strip()
+                if start < pos or not value:  # overlaps an earlier, longer span
+                    continue
+                out += [text[pos:start], label if label in self.value_of else self._token(label, value)]
+                pos, n = end, n + 1
+            # Normalize to NFC after span slicing so macOS NFD filenames match NFC loose patterns too.
+            result = unicodedata.normalize("NFC", "".join(out) + text[pos:])
+            # A value the detector caught once is replaced everywhere, also where it missed it this time
+            # and where a model rewrote it (other case, other separators, digits only, reversed).
+            for rx, token in self._loose:
+                result, k = rx.subn(token, result)
                 n += k
-        return result, n
+            # Capitalised parts of a known multi-word person name ("Frau Lambert" after "Antoine Lambert")
+            # are replaced case-sensitively with their own token so restore() stays exact.
+            for part, rx in list(self._person_parts.items()):
+                if part in result:
+                    result, k = rx.subn(lambda _: self._part_token(part), result)
+                    n += k
+            return result, n
 
     def register(self, label: str, value: str) -> str:
         """Make value a known private value (replaced wherever it shows up from now on); returns its token."""
-        return self._token(label, value)
+        with self._lock:
+            return self._token(label, value)
 
     def restore(self, text: str) -> str:
-        for token, value in self.value_of.items():
-            text = text.replace(token, value)
-        return text
+        """Single-pass token restoration (prevents chained expansion if a value itself contains a token string)."""
+        with self._lock:
+            if not self.value_of:
+                return text
+            mapping = dict(self.value_of)
+        return _TOKEN_RE.sub(lambda m: mapping.get(m.group(0), m.group(0)), text)

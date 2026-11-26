@@ -3,4 +3,5 @@ __pycache__/
 .venv/
 *.dmg
 .DS_Store
+dist/
 eval/results/

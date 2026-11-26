@@ -6,7 +6,6 @@ import ipaddress
 import html
 import json
 import os
-import queue
 import re
 import secrets
 import shutil
@@ -14,16 +13,15 @@ import socketserver
 import subprocess
 import sys
 import tempfile
-import threading
 import tomllib
 import urllib.request
-import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import app, core
+from .runner import SessionRunner
 
 PAGE = Path(__file__).with_name("ui.html").read_text("utf-8")
 MAX_UPLOAD = 50 * 1024 * 1024
@@ -59,9 +57,12 @@ def suggested_folders(cfg: dict) -> list[Path]:
     """Tiles offered in the folder panel: Desktop, Documents, Downloads and allowed_folders from config.toml."""
     out = []
     for f in ["~/Desktop", "~/Documents", "~/Downloads", *(cfg.get("allowed_folders") or [])]:
-        p = Path(f).expanduser().resolve()
-        if p.is_dir() and p not in out:
-            out.append(p)
+        try:
+            p = Path(f).expanduser().resolve()
+            if p.is_dir() and p not in out:
+                out.append(p)
+        except OSError:
+            continue
     return out
 
 
@@ -72,13 +73,18 @@ def folder_ok(path: Path) -> Path:
     home = Path.home().resolve()
     if not p.is_dir():
         raise ValueError("Diesen Ordner gibt es nicht.")
-    on_drive = p.is_relative_to("/Volumes") and len(p.relative_to("/Volumes").parts) >= 2
-    if p == home or not (p.is_relative_to(home) or on_drive):
+    volumes = Path("/Volumes")
+    on_drive = core._path_is_under(p, volumes) and len(p.parts) >= len(volumes.parts) + 2
+    in_home = core._path_is_under(p, home)
+    same_as_home = (p.parts == home.parts) or (
+        sys.platform == "darwin" and tuple(x.casefold() for x in p.parts) == tuple(x.casefold() for x in home.parts)
+    )
+    if same_as_home or not (in_home or on_drive):
         raise ValueError("Wählen Sie einen einzelnen Ordner, nicht den ganzen Benutzerordner oder ein ganzes Laufwerk.")
-    rel = p.relative_to(home if p.is_relative_to(home) else "/Volumes").parts
+    rel = p.parts[len(home.parts):] if in_home else p.parts[len(volumes.parts):]
     # hidden folders (.ssh, .kube, .config …) and ~/Library (mail, messages, browser profiles) hold app data
-    if any(part.startswith(".") for part in rel) or (p.is_relative_to(home) and rel[0] == "Library") \
-            or any(p.is_relative_to(home / d) for d in core.DENIED_HOME_DIRS):
+    if any(part.startswith(".") for part in rel) or (in_home and rel and rel[0].casefold() == "library") \
+            or any(core._path_is_under(p, home / d) for d in core.DENIED_HOME_DIRS):
         raise ValueError("Versteckte Ordner, die Library und Ordner mit Zugangsdaten bleiben immer gesperrt.")
     return p
 
@@ -132,11 +138,7 @@ def apply_settings(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> bool
     stored = dict(core.DEFAULTS) | (tomllib.loads(path.read_text()) if path.exists() else {}) | new
     key = new["local_api_key"] if "local_api_key" in new else cfg["local_api_key"]
     core.write_env(path.parent / ".env", core.ENV_KEY, key)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text("".join(f"{k} = {_toml(stored[k])}\n" for k in core.DEFAULTS if k != "local_api_key"))
-    os.chmod(tmp, 0o600)  # holds the local API key
-    tmp.replace(path)
+    core._write_private_file(path, "".join(f"{k} = {_toml(stored[k])}\n" for k in core.DEFAULTS if k != "local_api_key"))
     changed = merged["cloud"] != cfg["cloud"] or merged["cloud_model"] != cfg["cloud_model"]
     cfg.update(new)
     return changed
@@ -176,119 +178,13 @@ class _LoopbackServer(ThreadingHTTPServer):
 
 def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: bool = True, ready=None) -> None:
     token = secrets.token_urlsafe(24)
-    state = {"proc": None, "stopped": False}
-    # One cloud session per browser conversation (each tab, reload and "Neues Gespräch" makes a new id).
-    convs: dict[str, dict] = {}
-
-    def conversation(conv: str) -> dict:
-        if conv not in convs:
-            if len(convs) >= 200:  # shortcut: forget the oldest; their cloud sessions just can't be resumed here
-                convs.pop(next(iter(convs)))
-            convs[conv] = {"id": str(uuid.uuid4()), "first": True}
-        return convs[conv]
-    busy = threading.Lock()  # one cloud run at a time: the agent session is a single thread
-    sink: dict = {"q": None}  # event queue of the running request
+    runner = SessionRunner(cfg, session, gate, mcp_url, workdir)
     # Uploads go from the browser to this Mac only; the tools then treat them like any other file behind the gate.
     started_with = list(session.roots)  # chosen at launch (folder + --dir): may always be connected again
     # Not in the system temp dir: sandboxed shell commands of cloud CLIs (Antigravity auto mode) may read that.
     app.gate_mod.HOME.mkdir(mode=0o700, exist_ok=True)
     uploads = Path(tempfile.mkdtemp(prefix="uploads-", dir=app.gate_mod.HOME)).resolve()
     session.roots.append(uploads)
-
-    def hook(msg: str) -> None:
-        q = sink["q"]
-        if q:
-            q.put({"type": "log", "msg": msg})
-
-    def tool(name: str, args: dict) -> None:
-        # "input" is what the cloud actually sent (placeholders stay, also in URLs and search terms);
-        # "shown" restores only local file arguments, for display on this Mac.
-        shown = {k: (session.pseudo.restore(v) if isinstance(v, str) else [session.pseudo.restore(x) for x in v])
-                 for k, v in args.items() if k in ("path", "paths", "pattern", "task")}
-        if name in ("WebSearch", "WebFetch"):  # left the Mac for a search engine or web site
-            target = str(args.get("query") or args.get("url") or "")
-            session.audit(name, [target], len(target), 0)
-            session.outbox.append({"label": "Suchbegriff an die Suchmaschine" if name == "WebSearch" else "Webseite abgerufen",
-                                   "text": target, "replaced": 0})
-        sink["q"].put({"type": "tool", "name": name, "input": args, "shown": shown})
-
-    def restore_marked(text: str) -> str:
-        # \ue000token\ue002value\ue001: the page shows the value, marks it as put in by this Mac, and keeps the
-        # token inside links so a click never carries a real value to a web site.
-        for token, value in session.pseudo.value_of.items():
-            text = text.replace(token, f"\ue000{token}\ue002{value}\ue001")
-        return text
-
-    def started(proc) -> None:
-        state["proc"] = proc
-        if state["stopped"]:
-            app.stop(proc)
-
-    def ask(prompt: str, q: queue.Queue, c: dict, local: bool = False, only_uploads: bool = False) -> None:
-        known, sent_before = len(session.pseudo.value_of), set(getattr(session, "sent", ()))
-        # A question about attached files: for this run the tools see the uploads and nothing else.
-        # (The list is replaced, not changed in place: a folder (dis)connected meanwhile is kept below.)
-        roots = session.roots
-        if only_uploads:
-            state["roots"] = roots  # what the page shows as connected meanwhile
-            session.roots = [uploads]
-            app.say("Nur die angehängten Dateien sind für diese Frage sichtbar")
-        session.outbox.clear()  # one run at a time (busy): what this run sends, nothing older
-        audit_at = app.AUDIT_PATH.stat().st_size if app.AUDIT_PATH.exists() else 0
-        try:
-            if local:  # private mode: the local model answers; nothing goes to a cloud, so nothing needs redacting
-                app.say("Privat-Modus: nur das lokale Modell arbeitet, nichts geht in die Cloud")
-                q.put({"type": "localonly"})
-                msgs = c.setdefault("local_msgs", [{"role": "system", "content": app.LOCAL_BRIEF}])
-                msgs.append({"role": "user", "content": prompt})
-                q.put({"type": "text", "text": session.local_agent(msgs)})
-                return
-            shown = app.hard_secrets(gate, prompt)
-            if shown:
-                q.put({"type": "error", "msg": f"Nicht gesendet: der Prompt enthält ein Secret oder eine Kartennummer ({shown})."})
-                return
-            app.say(f"{cfg['cloud']} arbeitet …")
-            session.fetch_lock = c.setdefault("lock", Path(tempfile.mkdtemp(prefix="hybrid-")) / "nofetch")
-            if c.get("locked"):  # the temp file may have been cleaned up; the memory decides
-                session.fetch_lock.parent.mkdir(parents=True, exist_ok=True)
-                session.fetch_lock.touch()
-            cmd = app.cloud_command(cfg, session.redact_prompt(prompt), mcp_url, workdir, c["id"], c["first"],
-                                    session.fetch_lock)
-            code = app.run_cloud(cmd, workdir, restore_marked, out=lambda t: q.put({"type": "text", "text": t}),
-                                 on_tool=tool, on_start=started)
-            c["locked"] = c.get("locked") or session.fetch_lock.exists()
-            q.put({"type": "fetchlock", "on": c["locked"]})
-            if state["stopped"]:
-                q.put({"type": "stopped"})
-                if c["first"]:  # a killed first run may leave a half-made session behind
-                    c["id"] = str(uuid.uuid4())
-            elif code:
-                q.put({"type": "error", "msg": f"{cfg['cloud']} beendet mit Code {code}"})
-            else:
-                c["first"] = False
-        except Exception as exc:  # shown in the page; the server keeps running
-            q.put({"type": "error", "msg": f"{type(exc).__name__}: {exc}"})
-        finally:
-            if only_uploads:
-                session.roots = roots
-                state.pop("roots", None)
-            # Values the gate learned this turn: the cloud only ever saw their placeholders. Shown to the local user only.
-            state["proc"] = None
-            # values found this turn, plus older ones whose placeholder went out this turn
-            sent = getattr(session, "sent", set())
-            tokens = list(session.pseudo.value_of)[known:] + sorted(sent - sent_before - set(list(session.pseudo.value_of)[known:]))
-            if tokens:
-                found = getattr(session, "found_in", {})
-                q.put({"type": "privacy", "items": [[t, session.pseudo.value_of[t], found.get(t, ""), t in sent] for t in tokens]})
-            try:  # what this turn wrote to the audit log: the record of everything that left the Mac
-                with app.AUDIT_PATH.open() as f:
-                    f.seek(audit_at)
-                    entries = [json.loads(line) for line in f if line.strip()]
-                q.put({"type": "audit", "path": str(app.AUDIT_PATH), "entries": entries})
-            except (OSError, ValueError):
-                pass
-            q.put({"type": "outbox", "items": list(session.outbox)})
-            q.put(None)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -325,7 +221,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
             if path == "/settings":
                 return self._json(public_settings(cfg))
             if path == "/folders":  # connected folders first, then the usual places not yet connected
-                roots = [r for r in state.get("roots", session.roots) if r != uploads]
+                roots = [r for r in runner.state.get("roots", session.roots) if r != uploads]
                 offered = started_with + [a for a in suggested_folders(cfg) if a not in started_with]
                 extra = [a for a in offered if a not in roots]
                 return self._json({"folders": [folder_card(r, True) for r in roots] + [folder_card(p, False) for p in extra],
@@ -341,7 +237,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 return self._json({"path": str(app.AUDIT_PATH), "entries": entries[::-1]})
             if path == "/info":  # which folders the tools can see; shown on this Mac only
                 found = session._files("**/*") if hasattr(session, "_files") else []
-                return self._json({"folders": [{"name": r.name, "path": str(r)} for r in state.get("roots", session.roots) if r != uploads],
+                return self._json({"folders": [{"name": r.name, "path": str(r)} for r in runner.state.get("roots", session.roots) if r != uploads],
                                    "files": len(found), "capped": len(found) >= 500,
                                    "local_host": core.remote_host(cfg["local_url"])})
             nonce = secrets.token_urlsafe(16)
@@ -380,7 +276,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
             if path == "/upload":
                 return self._upload()
             if path in ("/folders", "/folders/choose"):
-                if busy.locked():
+                if runner.busy.locked():
                     return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
                 try:
                     if path == "/folders/choose":  # the native macOS picker, shown on this Mac by the user's own click
@@ -416,21 +312,17 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                     return self.send_error(400)
                 if path == "/settings/test":
                     return self._json(test_local(cfg, data))
-                if busy.locked():
+                if runner.busy.locked():
                     return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
                 try:
                     if apply_settings(cfg, data):
-                        convs.clear()  # another agent cannot resume these sessions
+                        runner.reset_conversations()  # another agent cannot resume these sessions
                 except ValueError as exc:
                     return self._json({"error": str(exc)}, 400)
                 app.say(f"Einstellungen gespeichert ({cfg['cloud']}, lokales Modell {cfg['local_model']})")
                 return self._json(public_settings(cfg))
             if path == "/stop":
-                if busy.locked():
-                    state["stopped"] = True  # on_start terminates a process that starts after this
-                    proc = state["proc"]
-                    if proc and proc.poll() is None:
-                        app.stop(proc)
+                runner.stop()
                 self.send_response(204)
                 self.end_headers()
                 return
@@ -442,32 +334,29 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 return self.send_error(400)
             if not prompt or not re.fullmatch(r"[A-Za-z0-9-]{8,64}", conv):
                 return self.send_error(400)
-            if not busy.acquire(blocking=False):
+            q = runner.start_turn(
+                prompt, conv, local=local,
+                override_roots=[uploads] if only_uploads else None,
+                override_msg="Nur die angehängten Dateien sind für diese Frage sichtbar" if only_uploads else None,
+            )
+            if q is None:
                 return self.send_error(409, "a question is still running")
-            state["stopped"] = False  # reset here, not in the worker: a /stop right after this must count
-            q: queue.Queue = queue.Queue()
-            sink["q"] = q
-            try:
-                threading.Thread(target=ask, args=(prompt, q, conversation(conv), local, only_uploads), daemon=True).start()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                alive = True
-                while (ev := q.get()) is not None:
-                    if alive:
-                        try:
-                            self.wfile.write((json.dumps(ev, ensure_ascii=False) + "\n").encode())
-                        except OSError:  # tab closed: let the cloud run finish so the session stays consistent
-                            alive = False
-            finally:
-                sink["q"] = None
-                busy.release()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            alive = True
+            while (ev := q.get()) is not None:
+                if alive:
+                    try:
+                        self.wfile.write((json.dumps(ev, ensure_ascii=False) + "\n").encode())
+                    except OSError:  # tab closed: let the cloud run finish so the session stays consistent
+                        alive = False
 
     server = _LoopbackServer(("127.0.0.1", 0), Handler)
     port = server.server_address[1]
     url = f"http://127.0.0.1:{port}/?t={token}"
-    app.say_hook = hook
+    runner.install_hooks()
     print(f"hybrid UI: {url}\n  Ctrl-C beendet.", file=sys.stderr, flush=True)
     if open_browser:
         open_window(url)
@@ -476,6 +365,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
     try:
         server.serve_forever()
     finally:
-        app.say_hook = None
+        runner.stop()
+        runner.uninstall_hooks()
         server.server_close()
         shutil.rmtree(uploads, ignore_errors=True)

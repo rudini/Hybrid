@@ -16,31 +16,98 @@ import sys
 from pathlib import Path
 
 HYBRID_TOOLS = ("list_files", "read_file", "ask_local")
-# agy's own names for MCP tools are not documented; accept the bare name and server-prefixed forms.
-_HYBRID = re.compile(r"(?:mcp[_:./-]+)?(?:hybrid[_:./-]+)?(" + "|".join(HYBRID_TOOLS) + r")")
+# Direct / prefixed MCP tool names. Bare "read_file" is intentionally excluded because agy's own built-in
+# local file reader is also named "read_file" and must never read arbitrary user files.
+_HYBRID_PREFIXED = re.compile(r"(?:mcp[_:./-]+)?hybrid[_:./-]+(" + "|".join(HYBRID_TOOLS) + r")")
+_HYBRID_BARE = {"list_files", "ask_local"}
+_MCP_SCHEMA_DIRS = (
+    Path.home() / ".gemini" / "antigravity-cli" / "mcp" / "hybrid",
+    Path.home() / ".gemini" / "antigravity" / "mcp" / "hybrid",
+    Path.home() / ".gemini" / "antigravity-ide" / "mcp" / "hybrid",
+)
 
 
-def hybrid_tool(name: str) -> str | None:
-    """The hybrid tool a tool name stands for, or None."""
-    m = _HYBRID.fullmatch(name or "")
-    return m.group(1) if m else None
+def _single_str_arg(args: dict, aliases: tuple[str, ...]) -> str | None:
+    """Return the single unambiguous string value across case-insensitive key aliases, or None if missing/conflicting."""
+    wanted = {a.casefold() for a in aliases}
+    found = [v for k, v in args.items() if isinstance(k, str) and k.casefold() in wanted]
+    if len(found) != 1 or not isinstance(found[0], str) or not found[0]:
+        return None
+    return found[0]
 
 
-def decide(name: str, locked: bool) -> tuple[str, str]:
-    if hybrid_tool(name):
-        return "auto_approve", ""
+def _is_hybrid_schema_read(name: str, args: dict | None) -> bool:
+    """agy stores lazy MCP tool schemas under ~/.gemini/antigravity*/mcp/hybrid/*.{json,md} and reads them
+    with its built-in read_file before calling call_mcp_tool. Allow ONLY those schema files, nothing else."""
+    if name != "read_file" or not isinstance(args, dict):
+        return False
+    raw = _single_str_arg(args, ("Path", "path", "AbsolutePath", "file_path"))
+    if not raw:
+        return False
+    try:
+        resolved = Path(raw).expanduser().resolve()
+    except OSError:
+        return False
+    if resolved.suffix.lower() not in (".json", ".md"):
+        return False
+    for base in _MCP_SCHEMA_DIRS:
+        try:
+            if resolved.is_relative_to(base.resolve()):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def hybrid_tool_call(name: str, args: dict | None = None) -> tuple[str, dict] | None:
+    """If (name, args) invokes one of hybrid's MCP tools (eagerly or via agy's call_mcp_tool),
+    return (bare_tool_name, tool_arguments); otherwise return None."""
+    if name == "call_mcp_tool" and isinstance(args, dict):
+        server = _single_str_arg(args, ("ServerName", "server_name", "server"))
+        tool = _single_str_arg(args, ("ToolName", "tool_name", "tool"))
+        if server == "hybrid" and tool in HYBRID_TOOLS:
+            inner = args.get("Arguments") if "Arguments" in args else args.get("arguments")
+            return str(tool), inner if isinstance(inner, dict) else {}
+        return None
+    if name in _HYBRID_BARE:
+        return name, args if isinstance(args, dict) else {}
+    m = _HYBRID_PREFIXED.fullmatch(name or "")
+    if m:
+        return m.group(1), args if isinstance(args, dict) else {}
+    return None
+
+
+def hybrid_tool(name: str, args: dict | None = None) -> str | None:
+    """The hybrid tool a tool call stands for, or None."""
+    hit = hybrid_tool_call(name, args)
+    return hit[0] if hit else None
+
+
+def decide(name: str, locked: bool, args: dict | None = None, strict: bool = False) -> tuple[str, str, list[str]]:
+    """Return (decision, reason, permission_overrides) for one agy PreToolUse call."""
+    if tool := hybrid_tool(name, args):
+        return "allow", "", [f"mcp(hybrid/{tool})"]
+    if _is_hybrid_schema_read(name, args):
+        return "allow", "", []
     if name == "search_web":
-        return "auto_approve", ""
+        if strict and locked:
+            return "deny", "Web search is off in strict privacy mode: file contents were shared in this conversation.", []
+        return "allow", "", []
     if name == "read_url_content":
         if locked:
-            return "deny", "Fetching web pages is off: file contents were shared in this conversation. Use search_web."
-        return "auto_approve", ""
-    return "deny", ("Not available in hybrid: you have no access to the user's files or a shell. "
-                    "Use the hybrid tools list_files, read_file and ask_local, and search_web.")
+            return "deny", "Fetching web pages is off: file contents were shared in this conversation. Use search_web.", []
+        return "allow", "", []
+    return (
+        "deny",
+        "Not available in hybrid: you have no access to the user's files or a shell. "
+        "Use the hybrid tools list_files, read_file and ask_local, and search_web.",
+        [],
+    )
 
 
 def main() -> None:
     lock, marker, event = sys.argv[1], sys.argv[2], sys.argv[3]
+    strict = len(sys.argv) > 4 and sys.argv[4] == "strict"
     if event == "invocation":
         Path(marker).touch()
         print("{}")
@@ -49,8 +116,15 @@ def main() -> None:
         call = json.load(sys.stdin).get("toolCall") or {}
     except ValueError:
         call = {}
-    decision, reason = decide(str(call.get("name", "")), bool(lock) and Path(lock).exists())
-    print(json.dumps({"decision": decision, **({"reason": reason} if reason else {})}))
+    name = str(call.get("name", ""))
+    args = call.get("args") if isinstance(call.get("args"), dict) else {}
+    decision, reason, overrides = decide(name, bool(lock) and Path(lock).exists(), args, strict=strict)
+    out: dict = {"decision": decision}
+    if reason:
+        out["reason"] = reason
+    if overrides:
+        out["permissionOverrides"] = overrides
+    print(json.dumps(out))
 
 
 if __name__ == "__main__":
