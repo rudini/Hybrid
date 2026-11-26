@@ -523,7 +523,14 @@
   <form class="dlg" id="setform" novalidate>
     <h2 id="set-title">Einstellungen</h2>
     <fieldset>
-      <legend>Online-KI (plant und sucht im Web)</legend>
+      <legend id="lang-legend">Sprache / Language</legend>
+      <div class="choices">
+        <label class="choice"><input type="radio" name="language" value="de">Deutsch</label>
+        <label class="choice"><input type="radio" name="language" value="en">English</label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend id="cloud-legend">Online-KI (plant und sucht im Web)</legend>
       <div class="choices">
         <label class="choice"><input type="radio" name="cloud" value="claude">Claude (empfohlen)</label>
         <label class="choice"><input type="radio" name="cloud" value="codex">Codex</label>
@@ -552,12 +559,109 @@
 </dialog>
 <script nonce="__NONCE__">
 const TOKEN = "__TOKEN__";
+let LANG = "__LANG__" === "en" ? "en" : "de";
 const CLOUDS = { claude: "Claude (Anthropic)", codex: "Codex (OpenAI)", opencode: "OpenCode", antigravity: "Antigravity (Google)" };
 let CLOUD = CLOUDS["__CLOUD__"] || "__CLOUD__";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const say = (text) => { $("live").textContent = ""; setTimeout(() => { $("live").textContent = text; }, 50); };
 const smooth = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+
+const I18N = {
+  de: {
+    gate: "Prüfung aktiv", newChat: "Neues Gespräch", settings: "Einstellungen", audit: "Protokoll",
+    history: "Verlauf", noSave: "Gespräche werden nicht gespeichert.", hero: "Was möchten Sie wissen?",
+    placeholder: "Frage stellen …", cloudOff: "Online-KI aus (Privat-Modus)",
+    tools: ["Ordner", "Zusammenfassen", "Web", "Privat", "Anhang"],
+    chooseFolder: "Ordner wählen …",
+    how1b: "Lokal gelesen", how1: "Ihr eigenes Modell liest die Dateien.",
+    how2b: "Geprüft", how2: "Erkannte Namen, Nummern, Adressen werden ersetzt – automatisch, nicht lückenlos.",
+    how3b: "Nur Platzhalter", how3: "Die Cloud sieht <span class='tok'>[PERSON_1]</span> statt Namen.",
+    disclose: "Erkannte private Werte gehen nur als Platzhalter in die Cloud – ausser Firmennamen, die Sie selbst tippen",
+    privnote: "Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: <b>Privat</b> einschalten – dann geht nichts in die Cloud. Oder «Mandant A» statt des Firmennamens schreiben.",
+    auditTitle: "Protokoll: was diesen Mac verlassen hat", close: "Schliessen",
+    setTitle: "Einstellungen", cloudLegend: "Online-KI (plant und sucht im Web)",
+    localLegend: "Lokales Modell (liest Ihre Dateien)", testBtn: "Verbindung testen",
+    cancel: "Abbrechen", save: "Speichern",
+    localReady: "Lokales Modell bereit", localOffline: "Lokales Modell offline", localChecking: "Lokales Modell wird geprüft …",
+    saved: "Einstellungen gespeichert.",
+  },
+  en: {
+    gate: "Privacy gate on", newChat: "New chat", settings: "Settings", audit: "Audit log",
+    history: "History", noSave: "Conversations are not saved.", hero: "What would you like to know?",
+    placeholder: "Ask a question …", cloudOff: "Cloud AI off (Private Mode)",
+    tools: ["Folders", "Summarize", "Web", "Private", "Attach"],
+    chooseFolder: "Choose folder …",
+    how1b: "Read locally", how1: "Your own local model reads your files.",
+    how2b: "Checked", how2: "Detected names, numbers, and addresses are replaced automatically (best-effort).",
+    how3b: "Placeholders only", how3: "The cloud only sees <span class='tok'>[PERSON_1]</span> instead of names.",
+    disclose: "Detected private values only go to the cloud as placeholders",
+    privnote: "For payroll, health, tax, or client files: turn on <b>Private</b> — nothing leaves this Mac.",
+    auditTitle: "Audit log: what left this Mac", close: "Close",
+    setTitle: "Settings", cloudLegend: "Cloud AI (plans and searches the web)",
+    localLegend: "Local Model (reads your files)", testBtn: "Test connection",
+    cancel: "Cancel", save: "Save",
+    localReady: "Local model ready", localOffline: "Local model offline", localChecking: "Checking local model …",
+    saved: "Settings saved.",
+  },
+};
+
+function applyLang(lang) {
+  LANG = lang === "en" ? "en" : "de";
+  const t = I18N[LANG];
+  document.documentElement.lang = LANG;
+  const gateEl = document.querySelector(".topbar .gate");
+  if (gateEl) gateEl.innerHTML = `<span class="dot"></span>${esc(t.gate)}`;
+  const topNew = document.querySelector(".topbar .newbtn");
+  if (topNew) topNew.textContent = t.newChat;
+  const sideNew = $("new");
+  if (sideNew) {
+    const svg = sideNew.querySelector("svg")?.outerHTML || "";
+    sideNew.innerHTML = `${svg}${esc(t.newChat)}<kbd aria-hidden="true">⌘K</kbd>`;
+  }
+  const sideGear = document.querySelector("aside .gear[data-settings]");
+  if (sideGear) {
+    const svg = sideGear.querySelector("svg")?.outerHTML || "";
+    sideGear.innerHTML = `${svg}${esc(t.settings)}`;
+  }
+  const auditBtn = $("openaudit");
+  if (auditBtn) {
+    const svg = auditBtn.querySelector("svg")?.outerHTML || "";
+    auditBtn.innerHTML = `${svg}${esc(t.audit)}`;
+  }
+  if ($("hist-label")) $("hist-label").textContent = t.history;
+  const sn = document.querySelector(".history .sidenote");
+  if (sn) sn.textContent = t.noSave;
+  if ($("cloudoff")) $("cloudoff").textContent = t.cloudOff;
+  const h1 = document.querySelector("#hero h1");
+  if (h1) h1.textContent = t.hero;
+  if ($("q")) $("q").placeholder = t.placeholder;
+  document.querySelectorAll(".tools .tool").forEach((b, i) => {
+    if (t.tools[i]) b.dataset.l = t.tools[i];
+  });
+  if ($("choosefolder")) $("choosefolder").textContent = t.chooseFolder;
+  const howItems = document.querySelectorAll(".howto li");
+  if (howItems.length >= 3) {
+    howItems[0].querySelector("b").textContent = t.how1b;
+    if ($("howlocal")) $("howlocal").textContent = t.how1;
+    howItems[1].querySelector("b").textContent = t.how2b;
+    howItems[1].querySelector("span").lastChild.textContent = t.how2;
+    howItems[2].querySelector("b").textContent = t.how3b;
+    howItems[2].querySelector("span").innerHTML = `<b>${esc(t.how3b)}</b>${t.how3}`;
+  }
+  if ($("disclosetxt")) $("disclosetxt").textContent = t.disclose;
+  const pn = document.querySelector(".privnote");
+  if (pn) pn.innerHTML = t.privnote;
+  if ($("audit-title")) $("audit-title").textContent = t.auditTitle;
+  if ($("closeaudit")) $("closeaudit").textContent = t.close;
+  if ($("set-title")) $("set-title").textContent = t.setTitle;
+  if ($("cloud-legend")) $("cloud-legend").textContent = t.cloudLegend;
+  const legends = document.querySelectorAll("#setform legend");
+  if (legends.length >= 3) legends[2].textContent = t.localLegend;
+  if ($("test")) $("test").textContent = t.testBtn;
+  if ($("cancel")) $("cancel").textContent = t.cancel;
+  if ($("save")) $("save").textContent = t.save;
+}
 const showCloud = () => { for (const n of document.querySelectorAll(".cloudname")) n.textContent = CLOUD; };
 showCloud();
 const ICON = {
@@ -1101,6 +1205,7 @@ const dlg = $("settings"), sf = $("setform");
 const api = (path, body) => fetch(`${path}?t=${encodeURIComponent(TOKEN)}`, body === undefined ? {} :
   { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const fill = (c) => {
+  for (const r of sf.language) r.checked = r.value === (c.language || LANG);
   for (const r of sf.cloud) r.checked = r.value === c.cloud;
   sf.cloud_model.value = c.cloud_model; sf.local_url.value = c.local_url; sf.local_model.value = c.local_model;
   sf.local_api_key.value = ""; sf.clear_api_key.checked = false;
@@ -1195,26 +1300,31 @@ $("choosefolder").addEventListener("click", async () => {
 
 // sidebar: is the local model reachable, and which folders can the tools see
 async function checkLocal() {
-  $("localdot").className = "dot wait"; $("localtxt").textContent = "Lokales Modell wird geprüft …";
+  const t = I18N[LANG];
+  $("localdot").className = "dot wait"; $("localtxt").textContent = t.localChecking;
   try {
     const r = await (await api("/settings/test", {})).json();
     $("localdot").className = "dot" + (r.ok ? "" : " bad");
-    $("localtxt").textContent = r.ok ? "Lokales Modell bereit" : "Lokales Modell offline";
-  } catch { $("localdot").className = "dot bad"; $("localtxt").textContent = "hybrid-Server nicht erreichbar"; }
+    $("localtxt").textContent = r.ok ? t.localReady : t.localOffline;
+  } catch { $("localdot").className = "dot bad"; $("localtxt").textContent = "hybrid-Server offline"; }
 }
 async function loadInfo() {
   try {
     const r = await (await api("/info")).json();
     const names = r.folders.map((f) => f.name).join(", ");
-    $("foldertxt").textContent = `${names} – ${r.capped ? "500+" : r.files} Datei${r.files === 1 ? "" : "en"}`;
+    const unit = LANG === "en" ? (r.files === 1 ? "file" : "files") : (r.files === 1 ? "Datei" : "Dateien");
+    $("foldertxt").textContent = `${names} – ${r.capped ? "500+" : r.files} ${unit}`;
     $("folderrow").title = r.folders.map((f) => f.path).join("\n");
     const dev = r.local_host && `«${r.local_host.split(".")[0]}»`;  // rogers-mac-mini.tail….ts.net -> «rogers-mac-mini»
     DEV = dev ? { left: `diesen Mac und das Gerät ${dev}`, on: `diesem Mac und dem Gerät ${dev}`, host: dev, full: r.local_host }
               : { left: "Ihren Mac", on: "dem Mac", host: null, full: null };
-    $("howlocal").textContent = dev ? `Das lokale Modell auf dem Gerät ${dev} (privates Netz) liest die Dateien.` : "Ihr eigenes Modell liest die Dateien.";
+    $("howlocal").textContent = dev
+      ? (LANG === "en" ? `The local model on ${dev} (private network) reads your files.` : `Das lokale Modell auf dem Gerät ${dev} (privates Netz) liest die Dateien.`)
+      : I18N[LANG].how1;
     $("howlocal").title = r.local_host || "";
   } catch {}
 }
+applyLang(LANG);
 checkLocal(); loadInfo();
 
 const allEyes = () => document.querySelectorAll("svg.eyes");
@@ -1266,7 +1376,7 @@ sf.addEventListener("submit", async (e) => {
   e.preventDefault();
   const m = $("savemsg"); m.className = "msg"; m.textContent = "Speichere …";
   const before = CLOUD;
-  const res = await api("/settings", { cloud: sf.cloud.value, cloud_model: sf.cloud_model.value, local_url: sf.local_url.value,
+  const res = await api("/settings", { language: sf.language.value, cloud: sf.cloud.value, cloud_model: sf.cloud_model.value, local_url: sf.local_url.value,
     local_model: sf.local_model.value, local_api_key: sf.local_api_key.value, clear_api_key: sf.clear_api_key.checked,
     confirm_remote: sf.confirm_remote.checked });
   const r = await res.json();
@@ -1276,11 +1386,12 @@ sf.addEventListener("submit", async (e) => {
     m.className = "msg bad"; m.textContent = (r.error || "Speichern fehlgeschlagen.").replace(/^REMOTE: /, "");
     return;
   }
+  applyLang(r.language || sf.language.value);
   CLOUD = CLOUDS[r.cloud] || r.cloud; showCloud();
   dlg.close();
   if (CLOUD !== before && $("thread").children.length) { conv = crypto.randomUUID(); resetView(); say(`Gespeichert. Neues Gespräch mit ${CLOUD}.`); }
-  else say("Einstellungen gespeichert.");
-  checkLocal();
+  else say(I18N[LANG].saved);
+  checkLocal(); loadInfo();
 });
 for (const b of document.querySelectorAll("[data-new]")) b.addEventListener("click", newThread);
 document.addEventListener("keydown", (e) => {

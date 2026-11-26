@@ -1084,6 +1084,7 @@ def main() -> None:
     ap.add_argument("--ui", action="store_true", help="open a browser UI on 127.0.0.1 instead of the terminal dialog")
     ap.add_argument("--no-open", action="store_true", help="with --ui, print the URL without opening a browser window")
     ap.add_argument("--tui", action="store_true", help="open an interactive Claude-Code-style terminal UI")
+    ap.add_argument("--lang", choices=("de", "en"), help="interface language: de (Deutsch) or en (English)")
     ap.add_argument("--strict", action="store_true", help="strict privacy mode: also block web search after file access")
     ap.add_argument("--stop-gate", action="store_true", help="stop the resident Privacy Gate process")
     args = ap.parse_args()
@@ -1100,6 +1101,8 @@ def main() -> None:
     cfg = load_config()
     cfg["cloud"] = args.cloud or cfg["cloud"]
     cfg["cloud_model"] = args.model or cfg["cloud_model"]
+    if args.lang:
+        cfg["language"] = args.lang
     if args.strict:
         cfg["strict_privacy"] = True
     try:

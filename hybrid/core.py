@@ -56,6 +56,7 @@ DEFAULTS = {
     "upload_anyway": [],  # globs: leave the Mac unchecked
     "allowed_folders": [],  # extra folders the UI suggests as tiles (Desktop, Documents, Downloads always)
     "strict_privacy": False,  # when True, also block WebSearch once file contents entered the conversation
+    "language": "de",  # UI/TUI language: "de" (Deutsch) | "en" (English)
 }
 
 

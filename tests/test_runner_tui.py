@@ -582,6 +582,35 @@ with tempfile.TemporaryDirectory() as wd_m:
         t_m._model_cache["antigravity"] = parsed_agy
         agy_models = [c.text for c in comp_m.get_completions(PtDocument("/cloud antigravity 5-5"), None)]
         assert "claude-sonnet-5-5-high" in agy_models, agy_models
+
+        # ---------------------------------------------------------------------------
+        # 9. Language switching (DE / EN) in TUI, completer, and UI settings
+        # ---------------------------------------------------------------------------
+        lang_opts = [c.text for c in comp_m.get_completions(PtDocument("/lang "), None)]
+        assert lang_opts == ["de", "en"], lang_opts
+        assert t_m.handle_command("/lang en") is True and t_m.lang == "en"
+        buf_en = StringIO()
+        t_m.console = Console(file=buf_en, force_terminal=True, width=110)
+        t_m.print_banner()
+        assert t_m.handle_command("/status") is True
+        assert t_m.handle_command("/help") is True
+        ps_en = t_m._build_prompt_session()
+        tb_en = "".join(frag[1] for frag in ps_en.bottom_toolbar().formatted_text) if hasattr(ps_en.bottom_toolbar(), "formatted_text") else str(ps_en.bottom_toolbar())
+        assert "Hybrid Mode" in tb_en and "folders" in tb_en, tb_en
+        en_out = core.sanitize_terminal(buf_en.getvalue())
+        assert "Hybrid Mode" in en_out and "English (en)" in en_out and "Commands" in en_out, en_out
+        assert t_m.handle_command("/lang de") is True and t_m.lang == "de"
+
+        # UI apply_settings persists valid language and rejects invalid ones
+        cfg_lang = dict(core.DEFAULTS)
+        cfg_lang_path = Path(wd_m) / "config.toml"
+        ui.apply_settings(cfg_lang, {"language": "en"}, cfg_lang_path)
+        assert cfg_lang["language"] == "en" and 'language = "en"' in cfg_lang_path.read_text()
+        try:
+            ui.apply_settings(cfg_lang, {"language": "fr"}, cfg_lang_path)
+            raise AssertionError("accepted unsupported language")
+        except ValueError:
+            pass
     finally:
         app.run_cloud = orig_rc
         app.cloud_command = orig_cc

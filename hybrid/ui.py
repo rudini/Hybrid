@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import app, core
+from . import app, core, i18n
 from .runner import SessionRunner
 
 PAGE = Path(__file__).with_name("ui.html").read_text("utf-8")
@@ -39,6 +39,7 @@ def public_settings(cfg: dict) -> dict:
     """What the page may see: everything editable except the API key itself."""
     return {"cloud": cfg["cloud"], "cloud_model": cfg["cloud_model"], "local_url": cfg["local_url"],
             "local_model": cfg["local_model"], "local_api_key_set": bool(cfg["local_api_key"]),
+            "language": i18n.normalize_lang(cfg.get("language")),
             "config_path": str(core.CONFIG_PATH), "env_path": str(core.CONFIG_PATH.parent / ".env")}
 
 
@@ -89,12 +90,13 @@ def folder_ok(path: Path) -> Path:
     return p
 
 
-def folder_card(p: Path, connected: bool) -> dict:
+def folder_card(p: Path, connected: bool, lang: str = "de") -> dict:
     try:
         n = sum(1 for e in p.iterdir() if not e.name.startswith("."))
     except OSError:  # macOS may ask the user first (privacy settings); until then the count is unknown
         n = None
-    return {"path": str(p), "name": SHOWN_NAME.get(p.name, p.name) if p.parent == Path.home().resolve() else p.name,
+    names = i18n.FOLDER_NAMES.get(i18n.normalize_lang(lang), SHOWN_NAME)
+    return {"path": str(p), "name": names.get(p.name, p.name) if p.parent == Path.home().resolve() else p.name,
             "items": n, "connected": connected}
 
 
@@ -113,6 +115,11 @@ def on_this_side(url: str) -> bool:
 def apply_settings(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> bool:
     """Validate, save to the config file and apply in memory; returns True when the cloud agent changed."""
     new = {k: str(data[k]).strip() for k in ("cloud", "cloud_model", "local_url", "local_model") if k in data}
+    if "language" in data:
+        lang = str(data["language"]).strip().lower()
+        if lang not in i18n.LANGS:
+            raise ValueError("Sprache / Language: de oder en")
+        new["language"] = lang
     if data.get("clear_api_key"):
         new["local_api_key"] = ""
     elif data.get("local_api_key"):
@@ -224,7 +231,8 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 roots = [r for r in runner.state.get("roots", session.roots) if r != uploads]
                 offered = started_with + [a for a in suggested_folders(cfg) if a not in started_with]
                 extra = [a for a in offered if a not in roots]
-                return self._json({"folders": [folder_card(r, True) for r in roots] + [folder_card(p, False) for p in extra],
+                lang = i18n.normalize_lang(cfg.get("language"))
+                return self._json({"folders": [folder_card(r, True, lang) for r in roots] + [folder_card(p, False, lang) for p in extra],
                                    "config_path": str(core.CONFIG_PATH)})
             if path == "/audit":  # the full record of what left this Mac, newest first; shown locally only
                 entries = []
@@ -241,8 +249,10 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                                    "files": len(found), "capped": len(found) >= 500,
                                    "local_host": core.remote_host(cfg["local_url"])})
             nonce = secrets.token_urlsafe(16)
+            lang = i18n.normalize_lang(cfg.get("language"))
             body = (PAGE.replace("__TOKEN__", token).replace("__NONCE__", nonce)
-                    .replace("__CLOUD__", html.escape(cfg["cloud"]))).encode()
+                    .replace("__CLOUD__", html.escape(cfg["cloud"]))
+                    .replace("__LANG__", lang)).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Security-Policy", f"default-src 'none'; script-src 'nonce-{nonce}'; "
