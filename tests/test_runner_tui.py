@@ -523,4 +523,68 @@ with tempfile.TemporaryDirectory() as wd_auth:
         app.cloud_auth_status = orig_st
         tui.shutil.which = orig_wh
 
+# ---------------------------------------------------------------------------
+# 8. Live Cloud Model Detection + Display in /status, Header & Bottom Toolbar
+# ---------------------------------------------------------------------------
+seen_models = []
+claude_lines = [
+    json.dumps({"type": "system", "subtype": "init", "model": "claude-sonnet-4-6"}) + "\n",
+    json.dumps({"event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Hi"}}}) + "\n",
+]
+class _FakeStreamProc:
+    def __init__(self, lines):
+        self.stdout = lines
+    def wait(self):
+        return 0
+app._stream(_FakeStreamProc(claude_lines), ["claude"], str(r_main), lambda x: x, lambda x: None, None, on_model=seen_models.append)
+assert seen_models == ["claude-sonnet-4-6"], seen_models
+
+with tempfile.TemporaryDirectory() as wd_m:
+    orig_rc = app.run_cloud
+    orig_cc = app.cloud_command
+    orig_st = app.cloud_auth_status
+    try:
+        app.cloud_auth_status = lambda cloud: (True, "ok")
+        app.cloud_command = lambda *a, **kw: ["claude"]
+        def _fake_rc(cmd, cwd, restore, out=None, on_tool=None, on_start=None, on_stderr=None, on_model=None):
+            if on_model:
+                on_model("claude-sonnet-4-6")
+            out(restore("Hallo Welt"))
+            return 0
+        app.run_cloud = _fake_rc
+        s_m = app.Session({"always_local": [], "upload_anyway": []}, [r_main], FakeGate())
+        cfg_m = {
+            "cloud": "claude", "cloud_model": "", "local_url": "http://127.0.0.1:1/v1", "local_model": "qwen-test",
+            "local_api_key": "", "allow_insecure_http": False, "always_local": [], "upload_anyway": [], "allowed_folders": [],
+        }
+        buf_m = StringIO()
+        con_m = Console(file=buf_m, force_terminal=True, width=110)
+        t_m = tui.TuiApp(cfg_m, s_m, FakeGate(), "http://127.0.0.1:9/mcp", wd_m, console=con_m)
+        with t_m.runner:
+            t_m.run_turn("Hi")
+            assert t_m.detected_cloud_model == "claude-sonnet-4-6"
+            assert t_m.handle_command("/status") is True
+            ps = t_m._build_prompt_session()
+            tb_text = "".join(frag[1] for frag in ps.bottom_toolbar().formatted_text) if hasattr(ps.bottom_toolbar(), "formatted_text") else str(ps.bottom_toolbar())
+            assert "claude (claude-sonnet-4-6)" in tb_text, tb_text
+        out_m = core.sanitize_terminal(buf_m.getvalue())
+        assert "◆ Claude (claude-sonnet-4-6)" in out_m, out_m
+        assert "claude (claude-sonnet-4-6, Standard)" in out_m, out_m
+
+        # Model autocomplete for `/cloud <agent> <partial>` (prefix + substring + parsed agy models)
+        comp_m = t_m._build_completer()
+        cl_models = [c.text for c in comp_m.get_completions(PtDocument("/cloud claude son"), None)]
+        assert "sonnet" in cl_models and "claude-sonnet-5-5" in cl_models and "claude-sonnet-4-6" in cl_models, cl_models
+        cx_models = [c.text for c in comp_m.get_completions(PtDocument("/cloud codex "), None)]
+        assert "gpt-5.3-codex" in cx_models and "o3" in cx_models, cx_models
+        parsed_agy = tui._parse_cli_models("antigravity", "Fetching...\ngemini-4-neon-high\tGemini 4 Neon (High)\nclaude-sonnet-5-5-high\tClaude Sonnet 5.5 (High)\n")
+        assert parsed_agy == [("gemini-4-neon-high", "Gemini 4 Neon (High)"), ("claude-sonnet-5-5-high", "Claude Sonnet 5.5 (High)")], parsed_agy
+        t_m._model_cache["antigravity"] = parsed_agy
+        agy_models = [c.text for c in comp_m.get_completions(PtDocument("/cloud antigravity 5-5"), None)]
+        assert "claude-sonnet-5-5-high" in agy_models, agy_models
+    finally:
+        app.run_cloud = orig_rc
+        app.cloud_command = orig_cc
+        app.cloud_auth_status = orig_st
+
 print("ok")

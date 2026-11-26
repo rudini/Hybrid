@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import termios
+import threading
 import uuid
 from pathlib import Path
 from urllib.parse import urlparse
@@ -64,6 +65,54 @@ COMMANDS = {
     "/exit": "TUI beenden (wie /quit)",
     "/quit": "TUI beenden",
 }
+
+CLOUD_MODEL_HINTS: dict[str, list[tuple[str, str]]] = {
+    "claude": [
+        ("sonnet", "Claude Sonnet (Alias)"),
+        ("opus", "Claude Opus (Alias)"),
+        ("haiku", "Claude Haiku (Alias)"),
+        ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+        ("claude-opus-5-5", "Claude Opus 5.5"),
+        ("claude-sonnet-4-6", "Claude Sonnet 4.6"),
+        ("claude-opus-4-6", "Claude Opus 4.6"),
+        ("claude-haiku-4-5", "Claude Haiku 4.5"),
+    ],
+    "codex": [
+        ("gpt-5.3-codex", "Codex Standard"),
+        ("gpt-5.2-codex", "Codex 5.2"),
+        ("gpt-5", "GPT-5"),
+        ("o3", "Reasoning (o3)"),
+        ("o4-mini", "Schnelles Reasoning"),
+    ],
+    "antigravity": [
+        ("gemini-4-neon-high", "Gemini 4 Neon (High)"),
+        ("gemini-4-neon-medium", "Gemini 4 Neon (Medium)"),
+        ("gemini-4-carbon-high", "Gemini 4 Carbon (High)"),
+        ("claude-sonnet-5-5-high", "Claude Sonnet 5.5 (High)"),
+        ("claude-opus-5-5-high", "Claude Opus 5.5 (High)"),
+    ],
+    "opencode": [
+        ("anthropic/claude-sonnet-4-5", "Anthropic Claude Sonnet"),
+        ("openai/gpt-5", "OpenAI GPT-5"),
+    ],
+}
+
+
+def _parse_cli_models(cloud: str, stdout: str) -> list[tuple[str, str]]:
+    """Parse `agy models` (tab-separated id + label) or `opencode models` (provider/model per line)."""
+    out: list[tuple[str, str]] = []
+    for raw in stdout.splitlines():
+        line = raw.strip()
+        if not line or line.lower().startswith("fetching"):
+            continue
+        if cloud == "antigravity" and "\t" in line:
+            mid, _, label = line.partition("\t")
+            mid, label = mid.strip(), label.strip()
+            if mid:
+                out.append((mid, label or "Antigravity"))
+        elif cloud == "opencode" and "/" in line and " " not in line:
+            out.append((line, "OpenCode"))
+    return out
 
 
 class _EscWatcher:
@@ -324,6 +373,56 @@ class TuiApp:
         self.last_outbox: list[dict] = []
         self.last_audit: list[dict] = []
         self.fetch_locked = False
+        self.detected_cloud_model = ""
+        self._model_cache: dict[str, list[tuple[str, str]]] = {}
+        self._model_fetching: set[str] = set()
+
+    def _cloud_models(self, cloud: str) -> list[tuple[str, str]]:
+        """Return model (id, label) suggestions for `cloud`, combining live cached CLI models & curated defaults."""
+        items: list[tuple[str, str]] = []
+        seen: set[str] = set()
+        # Trigger one-shot non-blocking CLI discovery for CLIs that expose a `models` subcommand.
+        if cloud in ("antigravity", "opencode") and cloud not in self._model_cache and cloud not in self._model_fetching:
+            self._warm_cloud_models(cloud)
+        # Put currently configured/detected model first when it belongs to this cloud
+        if cloud == self.cfg.get("cloud"):
+            active = self._active_cloud_model()
+            if active:
+                items.append((active, "aktuell aktiv"))
+                seen.add(active)
+        for mid, label in self._model_cache.get(cloud, ()):
+            if mid not in seen:
+                items.append((mid, label))
+                seen.add(mid)
+        for mid, label in CLOUD_MODEL_HINTS.get(cloud, ()):
+            if mid not in seen:
+                items.append((mid, label))
+                seen.add(mid)
+        return items
+
+    def _warm_cloud_models(self, cloud: str) -> None:
+        cmd_map = {"antigravity": ["agy", "models"], "opencode": ["opencode", "models"]}
+        cmd = cmd_map.get(cloud)
+        if not cmd or not shutil.which(cmd[0]) or cloud in self._model_fetching:
+            return
+        self._model_fetching.add(cloud)
+
+        def _fetch() -> None:
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+                if r.returncode == 0:
+                    parsed = _parse_cli_models(cloud, r.stdout)
+                    if parsed:
+                        self._model_cache[cloud] = parsed
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            finally:
+                self._model_fetching.discard(cloud)
+
+        threading.Thread(target=_fetch, daemon=True).start()
+
+    def _active_cloud_model(self) -> str:
+        return str(self.cfg.get("cloud_model") or self.detected_cloud_model or "").strip()
 
     def _remote_local_host(self) -> str | None:
         return core.remote_host(str(self.cfg.get("local_url", "http://localhost:1234/v1")))
@@ -333,6 +432,8 @@ class TuiApp:
         folder_names = ", ".join(ui.SHOWN_NAME.get(r.name, r.name) for r in self.session.roots) or "(keiner)"
         count_txt = f"{len(files)}+ Dateien" if len(files) >= 500 else f"{len(files)} Dateien"
         cloud = _esc(self.cfg.get("cloud", "claude"))
+        cloud_m = self._active_cloud_model()
+        cloud_desc = f"[bold]{cloud}[/] [dim]({_esc(cloud_m)})[/]" if cloud_m else f"[bold]{cloud}[/]"
         local_model = _esc(self.cfg.get("local_model", ""))
         remote = self._remote_local_host()
         if remote:
@@ -343,7 +444,7 @@ class TuiApp:
         gate_txt = "[green]● aktiv[/]" if not self.local_mode else "[dim]○ inaktiv (Privat-Modus)[/]"
 
         lines = [
-            f"[bold]◈ hybrid[/]  [dim]v{_esc(_version())}[/]   Cloud: [bold]{cloud}[/]  ·  Lokal: {local_desc}",
+            f"[bold]◈ hybrid[/]  [dim]v{_esc(_version())}[/]   Cloud: {cloud_desc}  ·  Lokal: {local_desc}",
             f"[dim]Ordner:[/] [bold]{_esc(folder_names)}[/] [dim]({count_txt})[/]  ·  [dim]Privacy Gate:[/] {gate_txt}  ·  {mode_tag}",
         ]
         if self.cfg.get("upload_anyway"):
@@ -465,19 +566,19 @@ class TuiApp:
         try:
             with _EscWatcher() as esc:
                 while True:
-                    if esc.pressed_esc():
-                        if not stopped:
-                            stopped = True
-                            self.runner.stop()
-                            pause_status()
-                            flush_live()
-                            self.console.print(
-                                "  [dim]⎿  Abbruch angefordert (Esc) … (nochmals Esc / Ctrl+C erzwingt sofortigen Abbruch)[/]"
-                            )
-                            continue
-                        self.runner.stop()
-                        break
                     try:
+                        if esc.pressed_esc():
+                            if not stopped:
+                                stopped = True
+                                self.runner.stop()
+                                pause_status()
+                                flush_live()
+                                self.console.print(
+                                    "  [dim]⎿  Abbruch angefordert (Esc) … (nochmals Esc / Ctrl+C erzwingt sofortigen Abbruch)[/]"
+                                )
+                                continue
+                            self.runner.stop()
+                            break
                         ev = q.get(timeout=0.05)
                     except queue.Empty:
                         continue
@@ -515,7 +616,9 @@ class TuiApp:
                                     f"[bold green]◆ Lokale KI[/] [dim]({_esc(self.cfg.get('local_model', ''))}{where})[/]"
                                 )
                             else:
-                                self.console.print(f"[bold]◆ {_esc(str(self.cfg.get('cloud', 'cloud')).capitalize())}[/]")
+                                active_m = self._active_cloud_model()
+                                m_tag = f" [dim]({_esc(active_m)})[/]" if active_m else ""
+                                self.console.print(f"[bold]◆ {_esc(str(self.cfg.get('cloud', 'cloud')).capitalize())}[/]{m_tag}")
                         if live is None:
                             # transient=True + ellipsis prevents Rich from duplicating overflowing lines into scrollback;
                             # flush_live() prints the complete segment cleanly once this text block finishes.
@@ -568,6 +671,11 @@ class TuiApp:
 
                     elif kind == "localonly":
                         is_local_only = True
+
+                    elif kind == "model":
+                        m = str(ev.get("model") or "").strip()
+                        if m:
+                            self.detected_cloud_model = m
 
                     elif kind == "fetchlock":
                         self.fetch_locked = bool(ev.get("on"))
@@ -763,13 +871,19 @@ class TuiApp:
                 Text("🔒 aktiv (WebSearch nach Dateizugriff gesperrt)" if self.cfg.get("strict_privacy") else "aus",
                      style="green" if self.cfg.get("strict_privacy") else "dim"),
             )
-            cloud_model = f" ({self.cfg['cloud_model']})" if self.cfg.get("cloud_model") else ""
-            if auth_ok is True:
-                cloud_txt = Text(_safe(f"{cloud_name}{cloud_model} — ● angemeldet"), style="green")
-            elif auth_ok is False:
-                cloud_txt = Text(_safe(f"{cloud_name}{cloud_model} — ⚠ nicht angemeldet (Tippe /login)"), style="yellow")
+            cfg_model = str(self.cfg.get("cloud_model") or "").strip()
+            if cfg_model:
+                model_part = f" ({cfg_model})"
+            elif self.detected_cloud_model:
+                model_part = f" ({self.detected_cloud_model}, Standard)"
             else:
-                cloud_txt = Text(_safe(f"{cloud_name}{cloud_model}"))
+                model_part = " (Standardmodell)"
+            if auth_ok is True:
+                cloud_txt = Text(_safe(f"{cloud_name}{model_part} — ● angemeldet"), style="green")
+            elif auth_ok is False:
+                cloud_txt = Text(_safe(f"{cloud_name}{model_part} — ⚠ nicht angemeldet (Tippe /login)"), style="yellow")
+            else:
+                cloud_txt = Text(_safe(f"{cloud_name}{model_part}"))
             tbl.add_row(Text("Online-KI"), cloud_txt)
             remote = self._remote_local_host()
             loc_where = f"Remote: {remote}" if remote else "dieser Mac"
@@ -789,6 +903,7 @@ class TuiApp:
             self.runner.reset_session()
             self.conv_id = f"tui-{uuid.uuid4().hex[:12]}"
             self.fetch_locked = False
+            self.detected_cloud_model = ""
             self.last_privacy = []
             self.last_outbox = []
             self.last_audit = []
@@ -1025,13 +1140,15 @@ class TuiApp:
                 return True
             self.cfg["cloud"] = new_cloud
             self.cfg["cloud_model"] = new_model
+            self.detected_cloud_model = ""
             self.runner.reset_session()
             self.conv_id = f"tui-{uuid.uuid4().hex[:12]}"
             self.fetch_locked = False
             self.last_privacy = []
             self.last_outbox = []
+            m_info = f" ({_esc(new_model)})" if new_model else ""
             self.console.print(
-                f"[bold]● Online-KI gewechselt zu {_esc(new_cloud)}[/] "
+                f"[bold]● Online-KI gewechselt zu {_esc(new_cloud)}{m_info}[/] "
                 "[dim](für diese Sitzung; neues Gespräch & Pseudonyme zurückgesetzt)[/]\n"
             )
             auth_ok, _ = app.cloud_auth_status(new_cloud)
@@ -1077,7 +1194,28 @@ class TuiApp:
                 cmd_l = cmd_name.lower()
                 word = rest.lstrip()
                 start = -len(word)
-                if cmd_l in ("/cloud", "/login"):
+                if cmd_l == "/cloud":
+                    parts = rest.lstrip().split(maxsplit=1)
+                    # First arg: cloud agent (claude | codex | opencode | antigravity)
+                    if not parts or (len(parts) == 1 and not rest.endswith(" ")):
+                        w = parts[0] if parts else ""
+                        for c in app.CLOUD_BINARY:
+                            if c.startswith(w.lower()):
+                                yield Completion(c, start_position=-len(w), display_meta="Online-KI")
+                        return
+                    # Second arg: model ID suggestions for the chosen cloud agent
+                    chosen_cloud = parts[0].lower()
+                    if chosen_cloud in app.CLOUD_BINARY:
+                        m_prefix = parts[1].lstrip() if len(parts) > 1 else ""
+                        m_low = m_prefix.lower()
+                        models = tui_ref._cloud_models(chosen_cloud)
+                        # Prefix matches first, then substring matches (e.g. "son" -> "sonnet", "claude-sonnet-5-5")
+                        ordered = [m for m in models if m[0].lower().startswith(m_low)] + [
+                            m for m in models if m_low and m_low in m[0].lower() and not m[0].lower().startswith(m_low)
+                        ]
+                        for mid, label in ordered:
+                            yield Completion(mid, start_position=-len(m_prefix), display_meta=label)
+                elif cmd_l == "/login":
                     for c in app.CLOUD_BINARY:
                         if c.startswith(word.lower()):
                             yield Completion(c, start_position=start, display_meta="Online-KI")
@@ -1145,13 +1283,15 @@ class TuiApp:
                 mode = '<style bg="#23232A" fg="#E5E7EB"><b> Hybrid-Modus </b></style>'
                 gate_dot = "<style fg='#8B8D98'>Gate: </style><style fg='#5FD497'>●</style>"
             cloud = html.escape(_safe(self.cfg.get("cloud", "claude")))
+            cloud_m = self._active_cloud_model()
+            cloud_tag = f"{cloud} ({html.escape(_safe(cloud_m))})" if cloud_m else cloud
             local_m = html.escape(_safe(self.cfg.get("local_model", "")))
             remote = self._remote_local_host()
             local_tag = f"{local_m}@{html.escape(_safe(remote))}" if remote else local_m
             n_roots = len(self.session.roots)
             strict_tag = " · <style fg='#5FD497'>🔒 Strikt</style>" if self.cfg.get("strict_privacy") else ""
             return HTML(
-                f" {mode}  <style fg='#8B8D98'>{cloud} · {local_tag} · {n_roots} Ordner · </style>"
+                f" {mode}  <style fg='#8B8D98'>{cloud_tag} · {local_tag} · {n_roots} Ordner · </style>"
                 f"{gate_dot}{strict_tag}"
                 f"<style fg='#8B8D98'>   |   Shift+Tab: Modus · /help · Esc/Ctrl+C: Stopp</style>"
             )
@@ -1190,6 +1330,9 @@ class TuiApp:
                 if not sys.stdin.isatty():
                     return
 
+                # Warm live model lists in the background so `/cloud antigravity <model>` is instant.
+                self._warm_cloud_models("antigravity")
+                self._warm_cloud_models("opencode")
                 ps = self._build_prompt_session()
                 while True:
                     try:

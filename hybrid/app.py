@@ -857,7 +857,7 @@ def stop(proc: subprocess.Popen) -> None:
                 pass
 
 
-def run_cloud(cmd: list[str], cwd: str, restore, out=_stdout, on_tool=None, on_start=None, on_stderr=None) -> int:
+def run_cloud(cmd: list[str], cwd: str, restore, out=_stdout, on_tool=None, on_start=None, on_stderr=None, on_model=None) -> int:
     """Stream the agent's text to out, turning placeholders back into real values on the way."""
     # Own process group, so stop() reaches its children; Ctrl-C then no longer reaches it directly (see below).
     capture_err = say_quiet or (on_stderr is not None)
@@ -883,7 +883,7 @@ def run_cloud(cmd: list[str], cwd: str, restore, out=_stdout, on_tool=None, on_s
     if on_start:
         on_start(proc)  # lets the UI stop a run
     try:
-        return _stream(proc, cmd, cwd, restore, out, on_tool)
+        return _stream(proc, cmd, cwd, restore, out, on_tool, on_model=on_model)
     except BaseException:  # Ctrl-C or an error here: do not leave the agent running on its own
         stop(proc)
         raise
@@ -908,7 +908,7 @@ def run_cloud(cmd: list[str], cwd: str, restore, out=_stdout, on_tool=None, on_s
                 pass
 
 
-def _stream(proc, cmd, cwd, restore, out, on_tool) -> int:
+def _stream(proc, cmd, cwd, restore, out, on_tool, on_model=None) -> int:
     held = ""
 
     def emit(text: str, final: bool = False) -> None:
@@ -921,12 +921,20 @@ def _stream(proc, cmd, cwd, restore, out, on_tool) -> int:
         held = keep
 
     if cmd[0] == "claude":  # JSON events, one per line
-        wrote, searches = False, set()
+        wrote, searches, reported_model = False, set(), ""
         for line in proc.stdout:
             try:
                 ev = json.loads(line)
             except ValueError:
                 continue
+            if on_model:
+                m = (
+                    (ev.get("model") if ev.get("type") == "system" else None)
+                    or ((ev.get("message") or {}).get("model") if ev.get("type") == "assistant" else None)
+                )
+                if isinstance(m, str) and m and m != reported_model:
+                    reported_model = m
+                    on_model(m)
             inner = ev.get("event") or {}
             if inner.get("type") == "content_block_delta" and inner["delta"].get("type") == "text_delta":
                 emit(inner["delta"]["text"])
@@ -948,9 +956,9 @@ def _stream(proc, cmd, cwd, restore, out, on_tool) -> int:
             elif ev.get("type") == "result" and ev.get("is_error"):
                 say(ev.get("result") or "claude reported an error")
     elif cmd[0] == "agy":
-        return _stream_agy(proc, Path(cwd), emit, on_tool)
+        return _stream_agy(proc, Path(cwd), emit, on_tool, on_model=on_model)
     elif cmd[0] == "codex" and "--json" in cmd:
-        return _stream_codex(proc, Path(cwd), emit, on_tool)
+        return _stream_codex(proc, Path(cwd), emit, on_tool, on_model=on_model)
     else:
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
         while chunk := os.read(proc.stdout.fileno(), 4096):
@@ -959,17 +967,20 @@ def _stream(proc, cmd, cwd, restore, out, on_tool) -> int:
     return proc.wait()
 
 
-def _stream_codex(proc, workdir: Path, emit, on_tool) -> int:
+def _stream_codex(proc, workdir: Path, emit, on_tool, on_model=None) -> int:
     """Parse `codex exec --json` JSONL events: persist thread_id for scoped resume, audit tool/web events,
     and stream agent_message text cleanly."""
     seen: set[str] = set()
-    wrote = False
+    wrote, reported_model = False, ""
     for line in proc.stdout:
         try:
             ev = json.loads(line)
         except ValueError:
             continue
         etype = ev.get("type")
+        if on_model and isinstance(ev.get("model"), str) and ev["model"] and ev["model"] != reported_model:
+            reported_model = ev["model"]
+            on_model(reported_model)
         if etype == "thread.started" and ev.get("thread_id"):
             sid_file = workdir / "codex-session"
             sid = sid_file.read_text().strip() if sid_file.exists() else ""
@@ -1003,23 +1014,35 @@ def _stream_codex(proc, workdir: Path, emit, on_tool) -> int:
     return proc.wait()
 
 
-def _stream_agy(proc, workdir: Path, emit, on_tool) -> int:
+def _stream_agy(proc, workdir: Path, emit, on_tool, on_model=None) -> int:
     """agy stream-json: init, step_update (text_delta, tool steps), result. Stops the run when the guard hooks
     are not in effect: no PreInvocation marker by the first tool step, or a tool the guard blocks that ran."""
     from .agy_hook import decide, hybrid_tool_call
 
     agents = workdir / ".agents"
-    seen, unsafe = set(), ""
+    seen, unsafe, reported_model = set(), "", ""
     for line in proc.stdout:
         try:
             ev = json.loads(line)
         except ValueError:
             continue
-        if ev.get("event") == "init" and ev.get("conversation_id"):
-            sid = (agents / "session").read_text().strip() if (agents / "session").exists() else ""
-            if sid:
-                (agents / f"conversation-{sid}").write_text(ev["conversation_id"])
+        if ev.get("event") == "init":
+            if ev.get("conversation_id"):
+                sid = (agents / "session").read_text().strip() if (agents / "session").exists() else ""
+                if sid:
+                    (agents / f"conversation-{sid}").write_text(ev["conversation_id"])
+            if on_model:
+                init_obj = ev.get("init") or {}
+                m = ev.get("model") or init_obj.get("model") or init_obj.get("model_name") or ""
+                if isinstance(m, str) and m and m != reported_model:
+                    reported_model = m
+                    on_model(m)
         step = ev.get("step_update") or {}
+        if on_model:
+            sm = step.get("model") or step.get("model_name") or ""
+            if isinstance(sm, str) and sm and sm != reported_model:
+                reported_model = sm
+                on_model(sm)
         if step.get("step_type") == "agent_response" and step.get("text_delta"):
             emit(step["text_delta"])
         elif step.get("step_type") == "tool":

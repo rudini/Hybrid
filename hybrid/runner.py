@@ -283,8 +283,9 @@ class SessionRunner:
                     out=_emit_text,
                     on_tool=self._on_tool, on_start=self._on_start,
                     on_stderr=stderr_chunks.append,
+                    on_model=lambda m: q.put({"type": "model", "model": m}),
                 )
-            except TypeError:  # test stubs overriding app.run_cloud without on_stderr
+            except TypeError:  # test stubs overriding app.run_cloud without on_stderr / on_model
                 code = app.run_cloud(
                     cmd, self.workdir, lambda t: restore_marked(session.pseudo, t),
                     out=_emit_text,
