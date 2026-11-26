@@ -46,16 +46,32 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--train", type=int, default=600, help="documents sampled from nobody train")
     ap.add_argument("--test", type=int, default=0, help="limit for nobody validation+test (0 = all German)")
+    ap.add_argument("--fresh", type=int, metavar="SEED",
+                    help="only documents no earlier run saw: own corpus with this seed, and nobody train rows outside "
+                         "the default training sample; no calibration (the rule is measured as it is)")
     args = ap.parse_args()
 
-    own = corpus.build(7, 6)
+    own = corpus.build(args.fresh or 7, 6)
+    if args.fresh:
+        for d in own:
+            d.split = "test"
     with tempfile.TemporaryDirectory(prefix="hybrid-bench-") as tmp_dir:
         tmp = Path(tmp_dir)
         docs = [(d, app.read_text(corpus.write(d, tmp / d.id))) for d in own]
-    nobody = external.load("train", limit=args.train, as_split="train") + \
-        external.load("validation", as_split="test", limit=args.test or None) + \
-        external.load("test", as_split="test", limit=args.test or None)
-    grascco = external.load_grascco("test")
+    if args.fresh:
+        # The corpus repeats some boilerplate texts across rows and splits: drop exact copies of anything seen.
+        seen = {d.text for d in external.load("train", limit=args.train)} | \
+            {d.text for s in ("validation", "test") for d in external.load(s)}
+        nobody = [d for d in external.load("train", limit=600 + 100, seed=args.fresh, as_split="test",
+                                           skip=(1, args.train)) if d.text not in seen][:600]
+        for d in nobody:
+            d.id = d.id.replace("nobody-train-", "nobody-fresh-")
+        grascco = []  # all 63 letters were used before
+    else:
+        nobody = external.load("train", limit=args.train, as_split="train") + \
+            external.load("validation", as_split="test", limit=args.test or None) + \
+            external.load("test", as_split="test", limit=args.test or None)
+        grascco = external.load_grascco("test")
     docs += [(d, d.text) for d in nobody + grascco]
     print(f"{len(docs)} Dokumente ({len(own)} eigene, {len(nobody)} nobody-pii-synth-de, {len(grascco)} GraSCCo)")
 
@@ -68,7 +84,7 @@ def main() -> None:
 
     train = [r["feat"] for r in res if r["split"] == "train"]
     test = [r["feat"] for r in res if r["split"] == "test"]
-    fitted, _ = calibrate(train)
+    fitted = calibrate(train)[0] if train else CURRENT
     rep = {"seconds": round(time.time() - t0), "n": len(res),
            "rule_fitted": {k: (sorted(v) if isinstance(v, frozenset) else v) for k, v in fitted.items()},
            "score": {f"{name}_{split}": score(rule, feats) for name, rule in (("current", CURRENT), ("fitted", fitted))
@@ -79,9 +95,9 @@ def main() -> None:
             sub = [r["feat"] for r in res if r["split"] == split and r["source"] == src]
             rep["by_source"][f"{src}_{split}"] = {"current": score(CURRENT, sub), "fitted": score(fitted, sub)}
     OUT.mkdir(exist_ok=True)
-    (OUT / "bench_gate.json").write_text(json.dumps({"report": rep, "results": res}, ensure_ascii=False, default=list))
+    (OUT / f"bench_gate{'_fresh' if args.fresh else ''}.json").write_text(json.dumps({"report": rep, "results": res}, ensure_ascii=False, default=list))
     md = render(rep, res)
-    (OUT / "bench_gate.md").write_text(md)
+    (OUT / f"bench_gate{'_fresh' if args.fresh else ''}.md").write_text(md)
     print(md)
 
 
