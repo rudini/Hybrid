@@ -58,10 +58,16 @@ def _char_spans(text: str, tokens: list[str]) -> list[tuple[int, int]]:
     return out
 
 
-def load(split: str, lang: str = "de", limit: int | None = None, seed: int = 1, as_split: str | None = None) -> list[Doc]:
+def load(split: str, lang: str = "de", limit: int | None = None, seed: int = 1, as_split: str | None = None,
+         skip: tuple[int, int] | None = None) -> list[Doc]:
+    """skip=(seed, limit): leave out the rows a load(split, limit=limit, seed=seed) call would return, for a test
+    set that no earlier run has seen."""
     import pyarrow.parquet as pq
 
     rows = [r for r in pq.read_table(fetch(split)).to_pylist() if r["lang"] == lang]
+    if skip:
+        seen = {id(r) for r in random.Random(skip[0]).sample(rows, skip[1])}
+        rows = [r for r in rows if id(r) not in seen]
     if limit and len(rows) > limit:
         rows = random.Random(seed).sample(rows, limit)
     docs = []
