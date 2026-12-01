@@ -1,0 +1,187 @@
+"""Local-only persistent conversation history stored under ~/.hybrid/conversations/ (0o700 dir, 0o600 files)."""
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+from pathlib import Path
+
+from . import gate as gate_mod
+from .core import _write_private_file
+
+CONV_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+MAX_CONVERSATIONS = 100
+_MARKED = re.compile(r"\ue000[^\ue002\ue001]*\ue002([^\ue001]*)\ue001")
+_LOCK = threading.Lock()
+
+# Optional override for tests
+HISTORY_DIR: Path | None = None
+
+
+def history_dir() -> Path:
+    return HISTORY_DIR if HISTORY_DIR is not None else gate_mod.HOME / "conversations"
+
+
+def _strip_marks(text: str) -> str:
+    return _MARKED.sub(r"\1", text or "")
+
+
+def _valid_id(conv_id: str) -> bool:
+    return bool(isinstance(conv_id, str) and CONV_ID_RE.fullmatch(conv_id))
+
+
+def _conv_path(conv_id: str) -> Path:
+    if not _valid_id(conv_id):
+        raise ValueError("invalid conversation id")
+    d = history_dir()
+    p = (d / f"{conv_id}.json").resolve()
+    if not p.is_relative_to(d.resolve()):
+        raise ValueError("invalid conversation path")
+    return p
+
+
+def _ensure_dir() -> Path:
+    d = history_dir()
+    d.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    d.mkdir(mode=0o700, exist_ok=True)
+    return d
+
+
+def _prune_old() -> None:
+    d = history_dir()
+    if not d.is_dir():
+        return
+    files = sorted(d.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in files[MAX_CONVERSATIONS:]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+
+def save_turn(
+    conv_id: str,
+    question: str,
+    answer: str,
+    *,
+    local_only: bool = False,
+    cloud: str = "",
+) -> dict | None:
+    """Append a completed turn to the conversation's local JSON file (0o600)."""
+    if not _valid_id(conv_id):
+        return None
+    q_clean = _strip_marks(question).strip()
+    a_clean = _strip_marks(answer).strip()
+    if not q_clean and not a_clean:
+        return None
+    now = time.strftime("%Y-%m-%dT%H:%M:%S")
+    with _LOCK:
+        _ensure_dir()
+        p = _conv_path(conv_id)
+        data: dict | None = None
+        if p.is_file():
+            try:
+                loaded = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict) and isinstance(loaded.get("turns"), list):
+                    data = loaded
+            except (OSError, ValueError):
+                data = None
+        if data is None:
+            title = " ".join(q_clean.split())[:80] or "Gespräch"
+            data = {
+                "id": conv_id,
+                "title": title,
+                "created_at": now,
+                "updated_at": now,
+                "local_only": bool(local_only),
+                "turns": [],
+            }
+        data["updated_at"] = now
+        if not local_only:
+            data["local_only"] = False
+        data["turns"].append({
+            "ts": now,
+            "question": q_clean,
+            "answer": a_clean,
+            "local_only": bool(local_only),
+            "cloud": cloud,
+        })
+        _write_private_file(p, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+        _prune_old()
+        return data
+
+
+def load_conversation(conv_id: str) -> dict | None:
+    """Load a saved conversation by id, or None if not found/invalid."""
+    if not _valid_id(conv_id):
+        return None
+    with _LOCK:
+        p = _conv_path(conv_id)
+        if not p.is_file():
+            return None
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict) or not isinstance(data.get("turns"), list):
+            return None
+        return data
+
+
+def list_conversations(limit: int = 50) -> list[dict]:
+    """Return metadata for saved conversations, newest first."""
+    with _LOCK:
+        d = history_dir()
+        if not d.is_dir():
+            return []
+        items: list[dict] = []
+        for p in sorted(d.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
+            if not _valid_id(p.stem):
+                continue
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(data, dict) or not isinstance(data.get("turns"), list):
+                continue
+            items.append({
+                "id": data.get("id") or p.stem,
+                "title": str(data.get("title") or p.stem)[:80],
+                "created_at": str(data.get("created_at") or ""),
+                "updated_at": str(data.get("updated_at") or ""),
+                "local_only": bool(data.get("local_only")),
+                "turn_count": len(data["turns"]),
+            })
+            if len(items) >= limit:
+                break
+        return items
+
+
+def delete_conversation(conv_id: str) -> bool:
+    """Delete a single saved conversation. Returns True if removed."""
+    if not _valid_id(conv_id):
+        return False
+    with _LOCK:
+        p = _conv_path(conv_id)
+        try:
+            p.unlink()
+            return True
+        except FileNotFoundError:
+            return False
+
+
+def clear_history() -> int:
+    """Delete all saved conversations. Returns the number of deleted files."""
+    with _LOCK:
+        d = history_dir()
+        if not d.is_dir():
+            return 0
+        n = 0
+        for p in d.glob("*.json"):
+            try:
+                p.unlink()
+                n += 1
+            except OSError:
+                pass
+        return n

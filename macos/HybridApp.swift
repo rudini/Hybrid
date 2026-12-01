@@ -234,7 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
             let proc = Process()
             proc.executableURL = exe
-            var args = ["--ui", "--no-open"]
+            var args = ["--ui", "--no-open", "--no-cwd"]  // no folder is connected until the user picks one
             for dir in self.extraDirs {
                 args.append(contentsOf: ["--dir", dir])
             }
@@ -303,9 +303,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         startupLogs.append(line)
         if startupLogs.count > 100 { startupLogs.removeFirst() }
 
-        if let range = line.range(of: "hybrid UI: ") {
-            let urlStr = String(line[range.upperBound...]).trimmingCharacters(in: .whitespaces)
-            if let url = URL(string: urlStr) {
+        // Later log lines echo text from documents and models: only the backend's own first announcement
+        // counts, and only for a page on this Mac. Anything else could steer the window to a foreign server.
+        if backendURL == nil, line.hasPrefix("hybrid UI: ") {
+            let urlStr = String(line.dropFirst("hybrid UI: ".count)).trimmingCharacters(in: .whitespaces)
+            if let url = URL(string: urlStr), url.scheme == "http", url.host == "127.0.0.1", url.port != nil {
                 DispatchQueue.main.async {
                     self.backendURL = url
                     self.backendPort = url.port

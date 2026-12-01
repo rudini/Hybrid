@@ -13,6 +13,7 @@ import socketserver
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import urllib.request
 import webbrowser
@@ -20,11 +21,30 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import app, core, i18n
+from . import app, core, history, i18n
 from .runner import SessionRunner
 
 PAGE = Path(__file__).with_name("ui.html").read_text("utf-8")
 MAX_UPLOAD = 50 * 1024 * 1024
+CONV_RE = re.compile(r"[A-Za-z0-9-]{8,64}")
+AUDIT_SHOWN = 300
+
+
+def sweep_uploads(home: Path) -> None:
+    """Remove upload folders a killed hybrid left behind: they hold raw copies of the user's files."""
+    for d in home.glob("uploads-*"):
+        m = re.match(r"uploads-(\d+)-", d.name)
+        try:
+            if m:
+                os.kill(int(m[1]), 0)  # the process that made it still runs: not ours to remove
+                continue
+            if time.time() - d.stat().st_mtime < 86400:  # older naming without a pid: may belong to a running hybrid
+                continue
+        except ProcessLookupError:
+            pass
+        except OSError:
+            continue
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def allowed(host: str, port: int, given: str, token: str) -> bool:
@@ -190,8 +210,9 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
     started_with = list(session.roots)  # chosen at launch (folder + --dir): may always be connected again
     # Not in the system temp dir: sandboxed shell commands of cloud CLIs (Antigravity auto mode) may read that.
     app.gate_mod.HOME.mkdir(mode=0o700, exist_ok=True)
-    uploads = Path(tempfile.mkdtemp(prefix="uploads-", dir=app.gate_mod.HOME)).resolve()
-    session.roots.append(uploads)
+    sweep_uploads(app.gate_mod.HOME)
+    # One subfolder per conversation, never a standing root: an attachment is visible to its own conversation only.
+    uploads = Path(tempfile.mkdtemp(prefix=f"uploads-{os.getpid()}-", dir=app.gate_mod.HOME)).resolve()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -221,10 +242,19 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
 
         def do_GET(self):
             path = urlparse(self.path).path
-            if path not in ("/", "/settings", "/info", "/audit", "/folders"):
+            is_hist_item = path.startswith("/history/") and len(path) > len("/history/")
+            if path not in ("/", "/settings", "/info", "/audit", "/folders", "/history") and not is_hist_item:
                 return self.send_error(404)
             if not self._authorized():
                 return
+            if path == "/history":
+                return self._json({"conversations": history.list_conversations(), "dir": str(history.history_dir())})
+            if is_hist_item:
+                conv_id = path.removeprefix("/history/")
+                data = history.load_conversation(conv_id)
+                if data is None:
+                    return self.send_error(404)
+                return self._json(data)
             if path == "/settings":
                 return self._json(public_settings(cfg))
             if path == "/folders":  # connected folders first, then the usual places not yet connected
@@ -235,19 +265,23 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 return self._json({"folders": [folder_card(r, True, lang) for r in roots] + [folder_card(p, False, lang) for p in extra],
                                    "config_path": str(core.CONFIG_PATH)})
             if path == "/audit":  # the full record of what left this Mac, newest first; shown locally only
-                entries = []
+                entries, lines = [], []
                 if app.AUDIT_PATH.exists():
-                    for line in app.AUDIT_PATH.read_text().splitlines()[-300:]:
+                    lines = app.AUDIT_PATH.read_text().splitlines()
+                    for line in lines[-AUDIT_SHOWN:]:
                         try:
                             entries.append(json.loads(line))
                         except ValueError:
                             continue
-                return self._json({"path": str(app.AUDIT_PATH), "entries": entries[::-1]})
+                return self._json({"path": str(app.AUDIT_PATH), "entries": entries[::-1], "total": len(lines)})
             if path == "/info":  # which folders the tools can see; shown on this Mac only
                 found = session._files("**/*") if hasattr(session, "_files") else []
                 return self._json({"folders": [{"name": r.name, "path": str(r)} for r in runner.state.get("roots", session.roots) if r != uploads],
                                    "files": len(found), "capped": len(found) >= 500,
-                                   "local_host": core.remote_host(cfg["local_url"])})
+                                   "local_host": core.remote_host(cfg["local_url"]),
+                                   # standing rules the user must see before a file goes out, not after
+                                   "strict": bool(cfg.get("strict_privacy")),
+                                   "upload_anyway": len(cfg.get("upload_anyway") or [])})
             nonce = secrets.token_urlsafe(16)
             lang = i18n.normalize_lang(cfg.get("language"))
             body = (PAGE.replace("__TOKEN__", token).replace("__NONCE__", nonce)
@@ -264,13 +298,16 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
             self.wfile.write(body)
 
         def _upload(self) -> None:
-            name = Path((parse_qs(urlparse(self.path).query).get("name") or [""])[0]).name
+            query = parse_qs(urlparse(self.path).query)
+            name = Path((query.get("name") or [""])[0]).name
+            conv = (query.get("conv") or [""])[0]
             size = int(self.headers.get("Content-Length") or 0)
-            if not name or name.startswith(".") or not 0 < size <= MAX_UPLOAD:
-                return self.send_error(400, "need a file name and 1 byte to 50 MB")
-            (uploads / name).write_bytes(self.rfile.read(size))
+            if not name or name.startswith(".") or not 0 < size <= MAX_UPLOAD or not CONV_RE.fullmatch(conv):
+                return self.send_error(400, "need a conversation, a file name and 1 byte to 50 MB")
+            (uploads / conv).mkdir(mode=0o700, exist_ok=True)
+            (uploads / conv / name).write_bytes(self.rfile.read(size))
             app.say(f"hochgeladen: {name}")
-            body = json.dumps({"dir": str(uploads), "name": name}).encode()
+            body = json.dumps({"name": name}).encode()  # no path: the page must not put /Users/<name>/… into a prompt
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -279,12 +316,37 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
 
         def do_POST(self):
             path = urlparse(self.path).path
-            if path not in ("/ask", "/upload", "/stop", "/settings", "/settings/test", "/folders", "/folders/choose"):
+            if path not in ("/ask", "/upload", "/stop", "/settings", "/settings/test", "/folders", "/folders/choose", "/history/delete", "/new"):
                 return self.send_error(404)
             if not self._authorized():
                 return
+            if path == "/history/delete":
+                try:
+                    data = self._body()
+                except ValueError:
+                    return self.send_error(400)
+                if data.get("all") is True:
+                    n = history.clear_history()
+                    return self._json({"ok": True, "deleted": n})
+                cid = str(data.get("id") or "")
+                if not cid:
+                    return self.send_error(400)
+                removed = history.delete_conversation(cid)
+                runner.convs.pop(cid, None)
+                return self._json({"ok": removed})
             if path == "/upload":
                 return self._upload()
+            if path == "/new":  # a new conversation starts clean: no pseudonyms, sessions or attachments of the last one
+                if runner.busy.locked():
+                    return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
+                try:
+                    old = str(self._body().get("conv") or "")
+                except ValueError:
+                    return self.send_error(400)
+                runner.reset_session()
+                if CONV_RE.fullmatch(old):
+                    shutil.rmtree(uploads / old, ignore_errors=True)
+                return self._json({"ok": True})
             if path in ("/folders", "/folders/choose"):
                 if runner.busy.locked():
                     return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
@@ -326,7 +388,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                     return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
                 try:
                     if apply_settings(cfg, data):
-                        runner.reset_conversations()  # another agent cannot resume these sessions
+                        runner.reset_session()  # another agent cannot resume these sessions, and gets fresh placeholders
                 except ValueError as exc:
                     return self._json({"error": str(exc)}, 400)
                 app.say(f"Einstellungen gespeichert ({cfg['cloud']}, lokales Modell {cfg['local_model']})")
@@ -342,11 +404,14 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 only_uploads = data.get("only_uploads") is True
             except (ValueError, KeyError, TypeError):
                 return self.send_error(400)
-            if not prompt or not re.fullmatch(r"[A-Za-z0-9-]{8,64}", conv):
+            if not prompt or not CONV_RE.fullmatch(conv):
                 return self.send_error(400)
+            mine = uploads / conv  # this conversation's attachments; other conversations never see them
+            if only_uploads:
+                mine.mkdir(mode=0o700, exist_ok=True)
             q = runner.start_turn(
                 prompt, conv, local=local,
-                override_roots=[uploads] if only_uploads else None,
+                override_roots=[mine] if only_uploads else [*session.roots, mine] if mine.is_dir() else None,
                 override_msg="Nur die angehängten Dateien sind für diese Frage sichtbar" if only_uploads else None,
             )
             if q is None:

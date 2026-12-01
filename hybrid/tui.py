@@ -33,14 +33,17 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
-from . import app, core, i18n, ui
+from . import app, core, history, i18n, ui
 from .runner import MARK_END, MARK_START, SessionRunner, parse_marked
 
 MARK_STYLE = Style(color="#FFF3A1", bgcolor="#3A3410", bold=True)
 TOKEN_STYLE = Style(color="#FFF3A1", bgcolor="#3A3410", bold=True)
+WARN = "#B45F06"  # not "yellow": that is unreadable on a white terminal; this is 4.6:1 on white and on black
 
 _MD_LINK_URL_RE = re.compile(r"(\]\()((?:[^\s)\ue000]|\ue000[^\ue001]*\ue001)+)(\))")
 _BARE_URL_RE = re.compile(r"https?://(?:[^\s)\ue000]|\ue000[^\ue001]*\ue001)+")
+# CommonMark `](<url with spaces>)` and `[ref]: <url with spaces>`: the two patterns above stop at the space
+_ANGLE_URL_RE = re.compile(r"((?:\]\(|^ {0,3}\[[^\]\n]+\]:)\s*<)((?:[^>\n\ue000]|\ue000[^\ue001]*\ue001)*)", re.M)
 _TOKEN_RE = re.compile(r"\[[A-Z]+_\d+\]")
 
 COMMANDS = i18n.COMMANDS["de"]
@@ -100,6 +103,7 @@ class _EscWatcher:
     def __init__(self) -> None:
         self._fd: int | None = None
         self._old = None
+        self.typed = bytearray()  # keys other than Esc pressed meanwhile: the next prompt starts with them
 
     def __enter__(self) -> _EscWatcher:
         try:
@@ -126,6 +130,7 @@ class _EscWatcher:
                 return False
             ch = os.read(self._fd, 1)
             if ch != b"\x1b":
+                self.typed += ch
                 return False
             # Distinguish bare Esc from arrow/escape sequences (CSI bytes follow immediately within ~20ms).
             r2, _, _ = select.select([self._fd], [], [], 0.025)
@@ -143,6 +148,17 @@ class _EscWatcher:
             except (OSError, termios.error):
                 pass
         self._fd, self._old = None, None
+
+
+def _typeahead(raw: bytes) -> str:
+    """Text typed during a turn, as a prompt default: backspace applied, other control keys (Enter too) dropped."""
+    out: list[str] = []
+    for ch in raw.decode("utf-8", errors="ignore"):
+        if ch in "\x7f\x08":
+            del out[-1:]
+        elif ch.isprintable():
+            out.append(ch)
+    return "".join(out)
 
 
 def _version() -> str:
@@ -191,6 +207,7 @@ def _keep_tokens_in_urls(raw_marked: str) -> str:
 
     out = _MD_LINK_URL_RE.sub(lambda m: m.group(1) + _strip_to_token(m.group(2)) + m.group(3), raw_marked)
     out = _BARE_URL_RE.sub(lambda m: _strip_to_token(m.group(0)), out)
+    out = _ANGLE_URL_RE.sub(lambda m: m.group(1) + _strip_to_token(m.group(2)), out)
     return out
 
 
@@ -198,8 +215,9 @@ class MarkedMarkdown:
     """Rich Markdown renderable that highlights locally-restored private values (\ue000tok\ue002val\ue001),
     strips terminal escape sequences, and keeps placeholders intact inside external URLs."""
 
-    def __init__(self, raw_marked: str) -> None:
+    def __init__(self, raw_marked: str, hyperlinks: bool = True) -> None:
         self.raw_marked = raw_marked
+        self.hyperlinks = hyperlinks  # False for text without markers: its URLs may carry real values
 
     def _encode(self) -> str:
         safe_links = _keep_tokens_in_urls(_safe(self.raw_marked))
@@ -212,7 +230,7 @@ class MarkedMarkdown:
         return "".join(parts)
 
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
-        md = Markdown(self._encode())
+        md = Markdown(self._encode(), hyperlinks=self.hyperlinks)
         in_mark = False
         for seg in console.render(md, options):
             text, style, control = seg
@@ -238,6 +256,19 @@ class MarkedMarkdown:
                     buf.append(ch)
             if buf:
                 yield Segment("".join(buf), (style + MARK_STYLE) if (in_mark and style) else (MARK_STYLE if in_mark else style))
+
+
+class _Tail:
+    """The last screenful of a renderable: a streaming answer longer than the terminal shows its newest lines."""
+
+    def __init__(self, renderable) -> None:
+        self.renderable = renderable
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        lines = console.render_lines(self.renderable, options, pad=False)
+        for line in lines[-max(1, console.size.height - 2):]:
+            yield from line
+            yield Segment.line()
 
 
 def _short_host(url: str) -> str:
@@ -461,7 +492,7 @@ class TuiApp:
         local_model = _esc(self.cfg.get("local_model", ""))
         remote = self._remote_local_host()
         if remote:
-            local_desc = f"[bold yellow]{local_model}[/] [dim]({_esc(self.t('local_remote', host=remote))})[/]"
+            local_desc = f"[bold #B45F06]{local_model}[/] [dim]({_esc(self.t('local_remote', host=remote))})[/]"
         else:
             local_desc = f"[bold green]{local_model}[/] [dim]({self.t('local_mac')})[/]"
         mode_tag = f"[bold green]{self.t('mode_private')}[/]" if self.local_mode else f"[bold]{self.t('mode_hybrid')}[/]"
@@ -481,10 +512,10 @@ class TuiApp:
         if not self.local_mode:
             auth_ok, _ = app.cloud_auth_status(str(self.cfg.get("cloud", "")))
             if auth_ok is False:
-                lines.append(f"[bold yellow]{self.t('banner_not_logged_in', cloud=cloud)}[/]")
+                lines.append(f"[bold #B45F06]{self.t('banner_not_logged_in', cloud=cloud)}[/]")
         home = Path.home().resolve()
         if any(core._path_is_under(home, r) and core._path_is_under(r, home) for r in self.session.roots):
-            lines.append(f"[yellow]{self.t('banner_home_warn')}[/]")
+            lines.append(f"[#B45F06]{self.t('banner_home_warn')}[/]")
         if self.cfg.get("cloud") == "opencode":
             lines.append(f"[dim]{self.t('banner_opencode_note')}[/]")
 
@@ -514,10 +545,10 @@ class TuiApp:
         elif tokens:
             shown_toks = ", ".join(tokens[:8]) + (" …" if len(tokens) > 8 else "")
             subtitle = self.t("local_panel_redacted", n=replaced, toks=_esc(shown_toks))
-            border = "green" if not remote else "yellow"
+            border = "green" if not remote else WARN
         else:
             subtitle = self.t("local_panel_checked", n=replaced)
-            border = "green" if not remote else "yellow"
+            border = "green" if not remote else WARN
 
         body = Text()
         if files:
@@ -575,7 +606,7 @@ class TuiApp:
                 live.stop()
                 live = None
             if segment_text:
-                self.console.print(MarkedMarkdown(segment_text))
+                self.console.print(MarkedMarkdown(segment_text, hyperlinks=not is_local_only))
                 segment_text = ""
 
         resume_status()
@@ -633,15 +664,14 @@ class TuiApp:
                                 self.console.print(f"[bold]◆ {_esc(str(self.cfg.get('cloud', 'cloud')).capitalize())}[/]{m_tag}")
                         if live is None:
                             live = Live(
-                                MarkedMarkdown(segment_text),
+                                _Tail(MarkedMarkdown(segment_text, hyperlinks=not is_local_only)),
                                 console=self.console,
                                 refresh_per_second=12,
                                 transient=True,
-                                vertical_overflow="ellipsis",
                             )
                             live.start()
                         else:
-                            live.update(MarkedMarkdown(segment_text))
+                            live.update(_Tail(MarkedMarkdown(segment_text, hyperlinks=not is_local_only)))
 
                     elif kind == "tool":
                         pause_status()
@@ -713,8 +743,8 @@ class TuiApp:
                             body.append("/local", style="bold")
                             body.append(self.t("auth_body_4"), style="dim")
                             self.console.print(
-                                Panel(body, title=f"[bold yellow]{self.t('auth_title', cloud=cloud_err)}[/]",
-                                      border_style="yellow", box=box.ROUNDED, expand=False)
+                                Panel(body, title=f"[bold #B45F06]{self.t('auth_title', cloud=cloud_err)}[/]",
+                                      border_style=WARN, box=box.ROUNDED, expand=False)
                             )
                         else:
                             if "local model not reachable" in msg:
@@ -735,6 +765,7 @@ class TuiApp:
         finally:
             pause_status()
             flush_live()
+            self.typeahead = _typeahead(bytes(esc.typed))
 
         self._print_turn_footer(is_local_only, had_error=had_error, was_stopped=stopped, had_unchecked=had_unchecked)
 
@@ -751,7 +782,7 @@ class TuiApp:
         if is_local_only:
             if remote:
                 self.console.print(
-                    f"[dim]{self.t('footer_label')}[/] [yellow]{self.t('footer_private_remote', host=_esc(remote))}[/]\n"
+                    f"[dim]{self.t('footer_label')}[/] [#B45F06]{self.t('footer_private_remote', host=_esc(remote))}[/]\n"
                 )
             else:
                 self.console.print(f"[dim]{self.t('footer_label')}[/] [green]{self.t('footer_private_mac')}[/]\n")
@@ -771,7 +802,7 @@ class TuiApp:
             parts.append(f"[bold red]{self.t('footer_unchecked')}[/]")
         elif n_sent:
             lbl = self.t("footer_redacted_1") if n_sent == 1 else self.t("footer_redacted_n", n=n_sent)
-            parts.append(f"[yellow]{lbl}[/] [dim]{self.t('footer_yellow_hint')}[/]")
+            parts.append(f"[#B45F06]{lbl}[/] [dim]{self.t('footer_yellow_hint')}[/]")
         else:
             parts.append(f"[dim]{self.t('footer_zero_redacted')}[/]")
         if n_local:
@@ -780,7 +811,7 @@ class TuiApp:
             tr_lbl = self.t("footer_transfers_1") if n_out == 1 else self.t("footer_transfers_n", n=n_out)
             parts.append(f"[dim]{tr_lbl}[/]")
         if remote:
-            parts.append(f"[yellow]{self.t('footer_remote_local', host=_esc(remote))}[/]")
+            parts.append(f"[#B45F06]{self.t('footer_remote_local', host=_esc(remote))}[/]")
         if self.fetch_locked:
             parts.append(f"[dim]{self.t('footer_fetch_locked')}[/]")
         if was_stopped:
@@ -904,7 +935,7 @@ class TuiApp:
             if auth_ok is True:
                 cloud_txt = Text(_safe(f"{cloud_name}{model_part} — {self.t('status_logged_in')}"), style="green")
             elif auth_ok is False:
-                cloud_txt = Text(_safe(f"{cloud_name}{model_part} — {self.t('status_logged_out')}"), style="yellow")
+                cloud_txt = Text(_safe(f"{cloud_name}{model_part} — {self.t('status_logged_out')}"), style=WARN)
             else:
                 cloud_txt = Text(_safe(f"{cloud_name}{model_part}"))
             tbl.add_row(Text(self.t("status_cloud")), cloud_txt)
@@ -1014,9 +1045,13 @@ class TuiApp:
             return True
 
         if cmd == "/audit":
-            if arg.lower() == "clear":
+            if arg.lower() == "clear":  # the record of what left this Mac: never wiped by a bare command or autocomplete
+                self.console.print(self.t("audit_clear_confirm"))
+                return True
+            if arg.lower() == "clear yes":
                 app.AUDIT_PATH.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 fd = os.open(str(app.AUDIT_PATH), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                os.fchmod(fd, 0o600)  # the mode above only applies when the file is created
                 os.close(fd)
                 app.AUDIT_PATH.with_name(app.AUDIT_PATH.name + ".1").unlink(missing_ok=True)
                 self.last_audit = []
@@ -1047,17 +1082,20 @@ class TuiApp:
             tbl.add_column(self.t("audit_col_time"), style="dim", no_wrap=True)
             tbl.add_column("Tool", style="bold")
             tbl.add_column(self.t("audit_col_target"))
-            tbl.add_column("Host", style="yellow")
+            tbl.add_column("Host", style=WARN)
             tbl.add_column(self.t("audit_col_chars"), justify="right", style="dim")
-            tbl.add_column(self.t("audit_col_redacted"), justify="right", style="yellow")
+            tbl.add_column(self.t("audit_col_redacted"), justify="right", style=WARN)
             for e in entries:
-                paths = _safe(", ".join(str(p) for p in (e.get("paths") or [])))[:70]
-                host = _safe(e.get("host") or "Cloud")
+                paths = _safe(", ".join(str(p) for p in (e.get("paths") or [])))
+                if len(paths) > 70:  # keep the end: that is where the file name is
+                    paths = "…" + paths[-69:]
+                tool = str(e.get("tool", ""))
+                host = _safe(e.get("host") or ("Web" if tool in ("WebSearch", "WebFetch") else "Cloud"))
                 n_out = int(e.get("chars_out", 0))
                 size_str = (f"{round(n_out / 1024)} KB" if n_out >= 1024 else f"{n_out} B") if e.get("tool") == "local_image" else str(n_out)
                 tbl.add_row(
                     Text(_safe(e.get("ts", ""))),
-                    Text(_safe(e.get("tool", ""))),
+                    Text(_safe(i18n.AUDIT_TOOL[self.lang].get(tool, tool))),
                     Text(paths),
                     Text(host),
                     Text(size_str),
@@ -1065,6 +1103,58 @@ class TuiApp:
                 )
             sub = self.t("audit_bad_lines", n=bad_lines) if bad_lines else None
             self.console.print(Panel(tbl, title=f"[bold]{_esc(title)}[/]", subtitle=sub, border_style="dim", box=box.ROUNDED))
+            return True
+
+        if cmd == "/history":
+            sub_parts = arg.split()
+            if sub_parts and sub_parts[0].lower() == "clear":
+                n_del = history.clear_history()
+                msg = f"[dim]{n_del} gespeicherte Gespräche gelöscht.[/]\n" if self.lang == "de" else f"[dim]Deleted {n_del} saved conversation(s).[/]\n"
+                self.console.print(msg)
+                return True
+            convs = history.list_conversations(limit=25)
+            if sub_parts and sub_parts[0].lower() in ("delete", "del", "rm") and len(sub_parts) > 1 and sub_parts[1].isdigit():
+                idx = int(sub_parts[1]) - 1
+                if 0 <= idx < len(convs):
+                    cid = convs[idx]["id"]
+                    history.delete_conversation(cid)
+                    self.runner.convs.pop(cid, None)
+                    msg = f"[dim]Gespräch #{idx + 1} gelöscht.[/]\n" if self.lang == "de" else f"[dim]Deleted conversation #{idx + 1}.[/]\n"
+                    self.console.print(msg)
+                    return True
+            if sub_parts and sub_parts[0].isdigit():
+                idx = int(sub_parts[0]) - 1
+                if not (0 <= idx < len(convs)):
+                    msg = "[red]Ungültige Gesprächsnummer.[/]\n" if self.lang == "de" else "[red]Invalid conversation number.[/]\n"
+                    self.console.print(msg)
+                    return True
+                data = history.load_conversation(convs[idx]["id"])
+                if not data:
+                    return True
+                self.conv_id = data["id"]
+                self.runner.convs.pop(self.conv_id, None)
+                hdr = f"[bold]Gespräch fortgesetzt:[/] {_esc(data.get('title', ''))}" if self.lang == "de" else f"[bold]Resumed conversation:[/] {_esc(data.get('title', ''))}"
+                self.console.print(hdr)
+                for turn in data.get("turns", []):
+                    self.console.print(Text(f"❯ {_safe(turn.get('question', ''))}", style="bold"))
+                    self.console.print(MarkedMarkdown(str(turn.get("answer", "")), hyperlinks=False))
+                self.console.print()
+                return True
+            if not convs:
+                msg = "[dim]Noch keine gespeicherten Gespräche.[/]\n" if self.lang == "de" else "[dim]No saved conversations yet.[/]\n"
+                self.console.print(msg)
+                return True
+            tbl = Table(box=box.SIMPLE_HEAD, pad_edge=False)
+            tbl.add_column("#", style="dim", justify="right", no_wrap=True)
+            tbl.add_column("Zeit" if self.lang == "de" else "Time", style="dim", no_wrap=True)
+            tbl.add_column("Gespräch" if self.lang == "de" else "Conversation")
+            tbl.add_column("Turns", style="dim", justify="right", no_wrap=True)
+            for i, c in enumerate(convs, 1):
+                prefix = "🔒 " if c.get("local_only") else ""
+                tbl.add_row(str(i), _safe(c.get("updated_at", ""))[:16].replace("T", " "), Text(prefix + _safe(c.get("title", ""))), str(c.get("turn_count", 0)))
+            title = f"Verlauf ({history.history_dir()})" if self.lang == "de" else f"History ({history.history_dir()})"
+            hint = "/history <Nr> zum Fortsetzen · /history clear" if self.lang == "de" else "/history <num> to resume · /history clear"
+            self.console.print(Panel(tbl, title=f"[bold]{_esc(title)}[/]", subtitle=f"[dim]{hint}[/]", border_style="dim", box=box.ROUNDED))
             return True
 
         if cmd == "/folders":
@@ -1181,8 +1271,8 @@ class TuiApp:
                 self.console.print(
                     Panel(
                         Text.from_markup(self.t("cloud_not_logged_in", cloud=_esc(new_cloud), cmd=_esc(login_hint))),
-                        title=f"[bold yellow]{self.t('auth_title', cloud=_esc(new_cloud))}[/]",
-                        border_style="yellow",
+                        title=f"[bold #B45F06]{self.t('auth_title', cloud=_esc(new_cloud))}[/]",
+                        border_style=WARN,
                         box=box.ROUNDED,
                         expand=False,
                     )
@@ -1397,8 +1487,10 @@ class TuiApp:
                 ps = self._build_prompt_session()
                 while True:
                     try:
+                        typed, self.typeahead = getattr(self, "typeahead", ""), ""
                         line = ps.prompt(
-                            lambda: [("class:prompt-local" if self.local_mode else "class:prompt", "❯ ")]
+                            lambda: [("class:prompt-local" if self.local_mode else "class:prompt", "❯ ")],
+                            default=typed,
                         ).strip()
                     except KeyboardInterrupt:
                         continue

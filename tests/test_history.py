@@ -1,0 +1,118 @@
+"""Run: uv run python tests/test_history.py"""
+import os
+import stat
+import tempfile
+from pathlib import Path
+
+from hybrid import app, history
+from hybrid.core import load_config, regex_spans
+from hybrid.runner import SessionRunner
+
+
+class RegexOnlyGate:
+    def scan(self, text: str):
+        spans = regex_spans(text)
+        return spans, bool(spans)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    tmp_path = Path(tmp).resolve()
+    orig_dir = history.HISTORY_DIR
+    history.HISTORY_DIR = tmp_path / "conversations"
+    try:
+        # 1) Reject invalid/traversal conversation IDs
+        for bad in ("../evil", "short", "has space here", "bad/slash"):
+            assert history.save_turn(bad, "q", "a") is None
+            assert history.load_conversation(bad) is None
+            assert history.delete_conversation(bad) is False
+
+        # 2) Save turn, strip private-use marks, enforce 0o700 dir and 0o600 file
+        cid = "conv-12345678"
+        saved = history.save_turn(cid, "Wie hoch ist mein Lohn?", "Der Lohn ist \ue000[PII_1]\ue0028500 CHF\ue001.", local_only=True)
+        assert saved and saved["turns"][0]["answer"] == "Der Lohn ist 8500 CHF."
+        d_mode = stat.S_IMODE(history.history_dir().stat().st_mode)
+        f_mode = stat.S_IMODE((history.history_dir() / f"{cid}.json").stat().st_mode)
+        assert d_mode == 0o700, oct(d_mode)
+        assert f_mode == 0o600, oct(f_mode)
+
+        # 3) Append second turn, list newest first, load, delete, clear
+        history.save_turn(cid, "Und die Ferien?", "25 Tage.", local_only=True)
+        cid2 = "conv-87654321"
+        history.save_turn(cid2, "Wetter heute?", "Sonnig.", local_only=False, cloud="claude")
+        items = history.list_conversations()
+        assert len(items) == 2 and {i["id"] for i in items} == {cid, cid2}
+        loaded = history.load_conversation(cid)
+        assert loaded and len(loaded["turns"]) == 2
+
+        assert history.delete_conversation(cid2) is True
+        assert history.load_conversation(cid2) is None
+        assert history.clear_history() == 1
+        assert history.list_conversations() == []
+
+        # 4) SessionRunner auto-saves local turn and resumes context after restart (new SessionRunner)
+        cfg = load_config()
+        cfg["local_url"] = "http://127.0.0.1:1234/v1"
+        cfg["local_model"] = "qwen-test"
+        sess = app.Session(cfg, [tmp_path], RegexOnlyGate())
+        orig_chat = app.local_chat
+        seen_msgs: list[list[dict]] = []
+        try:
+            def stub_chat(c, msgs):
+                seen_msgs.append(list(msgs))
+                return {"role": "assistant", "content": f"Antwort #{len(seen_msgs)}"}
+
+            app.local_chat = stub_chat
+            r1 = SessionRunner(cfg, sess, RegexOnlyGate(), "http://127.0.0.1:9", str(tmp_path))
+            with r1:
+                q = r1.start_turn("Erste Frage", "session-abcdef01", local=True)
+                while q.get() is not None:
+                    pass
+            # Verify persisted
+            persisted = history.load_conversation("session-abcdef01")
+            assert persisted and len(persisted["turns"]) == 1 and persisted["turns"][0]["answer"] == "Antwort #1"
+
+            # Simulate app restart with fresh SessionRunner -> must seed prior turn into local_msgs
+            r2 = SessionRunner(cfg, sess, RegexOnlyGate(), "http://127.0.0.1:9", str(tmp_path))
+            with r2:
+                q2 = r2.start_turn("Zweite Frage", "session-abcdef01", local=True)
+                while q2.get() is not None:
+                    pass
+            assert len(seen_msgs) == 2
+            roles = [m["role"] for m in seen_msgs[1]]
+            assert roles == ["system", "user", "assistant", "user"], roles
+            assert seen_msgs[1][1]["content"] == "Erste Frage"
+            assert seen_msgs[1][2]["content"] == "Antwort #1"
+            assert seen_msgs[1][3]["content"] == "Zweite Frage"
+            persisted2 = history.load_conversation("session-abcdef01")
+            assert persisted2 and len(persisted2["turns"]) == 2
+
+            # 5) Switching to the cloud in the same conversation: private-mode turns are not in the recap,
+            #    and a recap of earlier cloud turns locks WebFetch (their answers may hold file contents)
+            orig_cmd, orig_audit = app.cloud_command, app.AUDIT_PATH
+            app.AUDIT_PATH = tmp_path / "audit.jsonl"
+            sent: list[tuple[str, bool]] = []
+            app.cloud_command = lambda cfg, prompt, url, wd, sid, first, lock=None: \
+                sent.append((prompt, bool(lock and lock.exists()))) or ["sh", "-c", "printf Wolke"]
+            try:
+                r3 = SessionRunner(cfg, sess, RegexOnlyGate(), "http://127.0.0.1:9", str(tmp_path))
+                with r3:
+                    q3 = r3.start_turn("Dritte Frage", "session-abcdef01")
+                    while q3.get() is not None:
+                        pass
+                assert sent[-1] == ("Dritte Frage", False), sent[-1]  # nothing of "Erste Frage"/"Antwort #1"
+                r4 = SessionRunner(cfg, sess, RegexOnlyGate(), "http://127.0.0.1:9", str(tmp_path))
+                with r4:
+                    q4 = r4.start_turn("Vierte Frage", "session-abcdef01")
+                    while q4.get() is not None:
+                        pass
+                recap, locked = sent[-1]
+                assert "Dritte Frage" in recap and "Wolke" in recap and "Erste Frage" not in recap and "Antwort #" not in recap, recap
+                assert locked, "a resumed conversation must not fetch web pages"
+            finally:
+                app.cloud_command, app.AUDIT_PATH = orig_cmd, orig_audit
+        finally:
+            app.local_chat = orig_chat
+    finally:
+        history.HISTORY_DIR = orig_dir
+
+print("ok")

@@ -416,7 +416,10 @@ try:
              "local_api_key": "", "allow_insecure_http": False, "always_local": [], "upload_anyway": [], "allowed_folders": []},
             s_rot, FakeGate(), "http://127.0.0.1:9/mcp", wd_r, console=con_s,
         )
-        assert t_r.handle_command("/audit clear") is True
+        assert t_r.handle_command("/audit clear") is True  # bare clear only asks: nothing is wiped
+        assert app.AUDIT_PATH.stat().st_size > 0 and backup.exists()
+        app.AUDIT_PATH.chmod(0o644)  # an older, looser file must end up 0o600 too
+        assert t_r.handle_command("/audit clear yes") is True
         assert app.AUDIT_PATH.stat().st_size == 0 and not backup.exists()
         assert stat.S_IMODE(app.AUDIT_PATH.stat().st_mode) == 0o600
         # /strict toggle + completer options
@@ -615,5 +618,26 @@ with tempfile.TemporaryDirectory() as wd_m:
         app.run_cloud = orig_rc
         app.cloud_command = orig_cc
         app.cloud_auth_status = orig_st
+
+# Review fixes: link guard for <angle> destinations, no live links without markers, type-ahead, streaming tail, audit labels
+M = lambda tok, val: f"{tui.MARK_START}{tok}\ue002{val}{tui.MARK_END}"
+for md_src in (f"[Quelle](<https://evil.example/?a b={M('[PERSON_1]', 'Anna Keller')}>)",
+               f"[Quelle][1]\n\n[1]: <https://evil.example/?a b={M('[ACCOUNT_1]', 'CH93 0076')}>",
+               f"[Quelle](https://evil.example/?a={M('[PERSON_1]', 'Anna Keller')})"):
+    kept = tui._keep_tokens_in_urls(md_src)
+    assert "Anna Keller" not in kept and "CH93 0076" not in kept and "_1]" in kept, kept
+    buf_l = StringIO()
+    Console(file=buf_l, force_terminal=True, width=200).print(tui.MarkedMarkdown(md_src))
+    assert "Anna" not in buf_l.getvalue() and "CH93" not in buf_l.getvalue(), buf_l.getvalue()
+assert "Anna Keller" in tui._keep_tokens_in_urls(f"Kundin {M('[PERSON_1]', 'Anna Keller')} (siehe <oben>)")  # text stays restored
+buf_l = StringIO()
+Console(file=buf_l, force_terminal=True, width=200).print(tui.MarkedMarkdown("[Quelle](https://evil.example/?d=Anna)", hyperlinks=False))
+assert "\x1b]8;" not in buf_l.getvalue(), buf_l.getvalue()  # Privat-Modus / history text: no OSC 8 hyperlink
+assert tui._typeahead("näxt\x7fe Fragr\x7fe\r\x03".encode()) == "näxe Frage"
+buf_l = StringIO()
+Console(file=buf_l, force_terminal=True, width=40, height=6).print(tui._Tail("\n".join(f"Zeile {i}" for i in range(50))))
+tail_out = core.sanitize_terminal(buf_l.getvalue())
+assert "Zeile 49" in tail_out and "Zeile 0\n" not in tail_out and tail_out.count("Zeile") == 4, tail_out
+assert set(tui.i18n.AUDIT_TOOL["de"]) == set(tui.i18n.AUDIT_TOOL["en"]) and "yellow]" not in str(tui.i18n.STRINGS)
 
 print("ok")

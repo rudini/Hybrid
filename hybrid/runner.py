@@ -12,7 +12,7 @@ import threading
 import uuid
 from pathlib import Path
 
-from . import app
+from . import app, history
 from .core import Pseudonyms
 
 MARK_START = "\ue000"
@@ -86,7 +86,7 @@ class SessionRunner:
         if conv not in self.convs:
             if len(self.convs) >= 200:  # shortcut: forget the oldest; their cloud sessions just can't be resumed here
                 self.convs.pop(next(iter(self.convs)))
-            self.convs[conv] = {"id": str(uuid.uuid4()), "first": True}
+            self.convs[conv] = {"id": str(uuid.uuid4()), "first": True, "conv_key": conv}
         return self.convs[conv]
 
     def reset_conversations(self) -> None:
@@ -240,18 +240,35 @@ class SessionRunner:
                 app.say(override_msg)
         session.outbox.clear()  # one run at a time (busy): what this run sends, nothing older
         audit_at = app.AUDIT_PATH.stat().st_size if app.AUDIT_PATH.exists() else 0
+        conv_key = str(c.get("conv_key") or "")
+        display_prompt = prompt.split("\n\n(Es geht nur um ", 1)[0].strip() if override_roots is not None else prompt
         try:
             if local:  # private mode: the local model answers; nothing goes to a cloud, so nothing needs redacting
                 app.say("Privat-Modus: nur das lokale Modell arbeitet, nichts geht in die Cloud")
                 q.put({"type": "localonly"})
-                base_msgs = c.setdefault("local_msgs", [{"role": "system", "content": app.LOCAL_BRIEF}])
+                if "local_msgs" not in c:
+                    seeded = [{"role": "system", "content": app.LOCAL_BRIEF}]
+                    saved = history.load_conversation(conv_key) if conv_key else None
+                    if saved:
+                        for t in saved.get("turns", [])[-10:]:
+                            if t.get("question"):
+                                seeded.append({"role": "user", "content": str(t["question"])})
+                            if t.get("answer"):
+                                seeded.append({"role": "assistant", "content": str(t["answer"])})
+                    c["local_msgs"] = seeded
+                base_msgs = c["local_msgs"]
                 working_msgs = [*base_msgs, {"role": "user", "content": prompt}]
                 answer = session.local_agent(working_msgs)
                 if self.state["stopped"]:
                     q.put({"type": "stopped"})
                 else:
                     c["local_msgs"] = working_msgs
-                    q.put({"type": "text", "text": _SPOOF_RE.sub("", answer)})
+                    clean_answer = _SPOOF_RE.sub("", answer)
+                    q.put({"type": "text", "text": clean_answer})
+                    try:
+                        history.save_turn(conv_key, display_prompt, clean_answer, local_only=True)
+                    except OSError:
+                        pass
                 return
             shown = app.hard_secrets(self.gate, prompt)
             if shown:
@@ -266,8 +283,26 @@ class SessionRunner:
             if c.get("locked"):  # the temp file may have been cleaned up; the memory decides
                 session.fetch_lock.parent.mkdir(parents=True, exist_ok=True)
                 session.fetch_lock.touch()
+            cloud_prompt = prompt
+            if c["first"] and conv_key:
+                saved = history.load_conversation(conv_key)
+                # Private-mode turns never go to a cloud, not even as context for a later question.
+                shareable = [t for t in (saved or {}).get("turns", []) if not t.get("local_only")]
+                if shareable:
+                    # The recap holds answers with real values put back (file contents among them); the gate
+                    # re-checks it below, and the conversation counts as "files were shared": no WebFetch.
+                    c["locked"] = True
+                    session.fetch_lock.parent.mkdir(parents=True, exist_ok=True)
+                    session.fetch_lock.touch()
+                    recap_lines = []
+                    for t in shareable[-6:]:
+                        q_prev = str(t.get("question") or "")[:300]
+                        a_prev = str(t.get("answer") or "")[:600]
+                        recap_lines.append(f"User: {q_prev}\nAssistant: {a_prev}")
+                    recap = "\n\n".join(recap_lines)[-4000:]
+                    cloud_prompt = f"[Previous conversation context]\n{recap}\n\n[Current question]\n{prompt}"
             cmd = app.cloud_command(
-                self.cfg, session.redact_prompt(prompt), self.mcp_url, self.workdir,
+                self.cfg, session.redact_prompt(cloud_prompt), self.mcp_url, self.workdir,
                 c["id"], c["first"], session.fetch_lock,
             )
             stderr_chunks: list[str] = []
@@ -318,6 +353,13 @@ class SessionRunner:
                     q.put({"type": "error", "msg": f"{cloud} beendet mit Code {code}{suffix}"})
             else:
                 c["first"] = False
+                try:
+                    history.save_turn(
+                        conv_key, display_prompt, "".join(text_chunks),
+                        local_only=False, cloud=str(self.cfg.get("cloud", "")),
+                    )
+                except OSError:
+                    pass
         except Exception as exc:  # shown in the UI; the session keeps running
             q.put({"type": "error", "msg": f"{type(exc).__name__}: {exc}"})
         finally:

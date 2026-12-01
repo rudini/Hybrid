@@ -9,7 +9,9 @@ import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
-from hybrid import app, core, ui
+import os
+
+from hybrid import app, core, history, ui
 from hybrid.core import Pseudonyms
 
 assert ui.allowed("127.0.0.1:5000", 5000, "tok", "tok")
@@ -28,10 +30,22 @@ class FakeGate:
 
 
 app.AUDIT_PATH = Path(tempfile.mkdtemp()) / "audit.jsonl"  # never the user's real log
+history.HISTORY_DIR = Path(tempfile.mkdtemp()) / "conversations"  # nor the user's saved conversations
+app.gate_mod.HOME = Path(tempfile.mkdtemp()).resolve()  # uploads land here, not in ~/.hybrid
+
+# upload folders a killed hybrid left behind are removed at start; a running one's are not
+for name in ("uploads-999999999-dead", f"uploads-{os.getpid()}-alive", "uploads-fresh", "uploads-stale"):
+    (app.gate_mod.HOME / name).mkdir()
+os.utime(app.gate_mod.HOME / "uploads-stale", (0, 0))
+ui.sweep_uploads(app.gate_mod.HOME)
+assert sorted(d.name for d in app.gate_mod.HOME.iterdir()) == [f"uploads-{os.getpid()}-alive", "uploads-fresh"]
+for d in app.gate_mod.HOME.iterdir():
+    d.rmdir()
 session = app.Session({"always_local": [], "upload_anyway": []}, [], FakeGate())
 session.pseudo.redact("Hans Muster", [(0, 11, "private_person")])
-calls, prompts = [], []
+calls, prompts, seen_roots = [], [], []
 app.cloud_command = lambda cfg, prompt, url, workdir, sid, first, lock=None: calls.append(first) or prompts.append(prompt) or \
+    seen_roots.append(list(session.roots)) or \
     ["sh", "-c", "printf 'Antwort für [PERSON_1]'; exit 0"]
 
 started = threading.Event()
@@ -77,19 +91,31 @@ with tempfile.TemporaryDirectory() as wd:
     blocked = post("/ask", {"prompt": "key sk-" + "a" * 24})
     assert blocked[0]["type"] == "error" and len(calls) == 3  # secret never reaches the cloud
 
-    def upload(name, data):
-        req = urllib.request.Request(f"{base}/upload?t={tok}&name={urllib.parse.quote(name)}", data, method="POST")
+    def upload(name, data, conv_id="tab-one-0001"):
+        req = urllib.request.Request(f"{base}/upload?t={tok}&conv={conv_id}&name={urllib.parse.quote(name)}", data, method="POST")
         with urllib.request.urlopen(req) as r:
             return json.loads(r.read())
 
-    up = upload("../../brief.txt", b"Hallo")  # path parts are dropped
-    assert up["name"] == "brief.txt" and (session.roots[-1] / "brief.txt").read_bytes() == b"Hallo"
-    for bad in (".env", ""):
+    up = upload("../../brief.txt", b"Hallo")  # path parts are dropped; the page gets no path to put into a prompt
+    (uploads,) = app.gate_mod.HOME.glob(f"uploads-{os.getpid()}-*")
+    mine = uploads / "tab-one-0001"
+    assert up == {"name": "brief.txt"} and (mine / "brief.txt").read_bytes() == b"Hallo"
+    for bad, bad_conv in ((".env", "tab-one-0001"), ("", "tab-one-0001"), ("x.txt", "../etc"), ("x.txt", "")):
         try:
-            upload(bad, b"x")
-            raise AssertionError(f"accepted {bad!r}")
+            upload(bad, b"x", bad_conv)
+            raise AssertionError(f"accepted {bad!r} in {bad_conv!r}")
         except urllib.error.HTTPError as e:
             assert e.code == 400
+    # an attachment belongs to its conversation: never a standing root, visible there, invisible elsewhere
+    assert uploads not in session.roots and mine not in session.roots
+    post("/ask", {"prompt": "Was steht im Anhang?"})
+    assert seen_roots[-1] == [mine], seen_roots[-1]
+    post("/ask", {"prompt": "Nur der Anhang", "only_uploads": True})
+    assert seen_roots[-1] == [mine], seen_roots[-1]
+    conv["id"] = "tab-other-0003"
+    post("/ask", {"prompt": "Anderer Mandant"})
+    assert seen_roots[-1] == [], seen_roots[-1]
+    conv["id"] = "tab-one-0001"
 
     # private mode: the local model answers, the cloud command is never built
     before = len(calls)
@@ -98,7 +124,8 @@ with tempfile.TemporaryDirectory() as wd:
     assert len(calls) == before and {"type": "localonly"} in events, events
     assert "".join(e["text"] for e in events if e["type"] == "text") == "Nur lokal: Was steht in lohn.txt?"
     with urllib.request.urlopen(f"{base}/audit?t={tok}") as r:
-        assert "entries" in json.loads(r.read())
+        log = json.loads(r.read())
+        assert log["total"] >= len(log["entries"]) > 0, log  # the page can say when it shows a cut
 
     # stop: the running cloud process is terminated and the page is told so
     app.cloud_command = lambda *a: calls.append("slow") or ["sh", "-c", "sleep 10"]
@@ -118,9 +145,15 @@ with tempfile.TemporaryDirectory() as wd:
     conv["id"] = "tab-one-0001"  # the first tab still resumes its own
     post("/ask", {"prompt": "Weiter"})
     assert calls[-1] is False
+    # "Neues Gespräch": the server forgets placeholders and cloud sessions, and removes that conversation's attachments
+    assert session.pseudo.value_of and mine.exists()
+    post("/new", {"conv": "tab-one-0001"})
+    assert not session.pseudo.value_of and not mine.exists() and uploads.exists()
+    post("/ask", {"prompt": "Weiter"})
+    assert calls[-1] is True  # no cloud session survives the reset
     box["server"].shutdown()
     time.sleep(0.2)
-    assert not session.roots[-1].exists()  # uploads are removed when the UI stops
+    assert not uploads.exists()  # uploads are removed when the UI stops
 # list_files accepts an absolute pattern inside an extra root (the upload folder is one)
 with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
     A, B = Path(a).resolve(), Path(b).resolve()

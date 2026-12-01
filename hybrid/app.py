@@ -849,6 +849,7 @@ class Session:
             except OSError:
                 pass
             fd = os.open(str(AUDIT_PATH), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            os.fchmod(fd, 0o600)  # the mode above only applies on creation
             with os.fdopen(fd, "a", encoding="utf-8") as f:
                 f.write(json.dumps(entry) + "\n")
 
@@ -994,7 +995,7 @@ class Session:
             return (REFUSED_SCANNED_PDF_REMOTE if host else REFUSED_SCANNED_PDF).format(path=path)
         if matches(p, self.cfg["upload_anyway"]):
             say(f"an Cloud, ungeprüft (upload_anyway): {p.name}")
-            self.audit("read_file", [str(p)], len(text), 0)
+            self.audit("read_file_unchecked", [str(p)], len(text), 0)
             self._lock_fetch()
             return self._release(text, f"Text aus {p.name} (ungeprüft, Ausnahmeliste)")
         try:
@@ -1473,7 +1474,7 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
                 "-c", 'mcp_servers.hybrid.bearer_token_env_var="HYBRID_TOKEN"',
                 "-c", "mcp_servers.hybrid.tool_timeout_sec=1800",
                 "-c", 'mcp_servers.hybrid.default_tools_approval_mode="approve"']
-        if locked and strict:
+        if strict:  # no same-turn hook: a search after a file read in one run could carry its content
             cmd += ["-c", 'web_search="disabled"']
         cmd += ["-m", model] if model else []
         return cmd + [f"{CLOUD_BRIEF}\n\n{prompt}" if first else prompt]
@@ -1487,7 +1488,7 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
                 "*": "deny",
                 "hybrid_*": "allow",
                 "webfetch": "deny",
-                "websearch": "deny" if (locked and strict) else "allow",
+                "websearch": "deny" if strict else "allow",  # no same-turn hook, as above
             },
         }
         _write_private_file(Path(workdir, "opencode.json"), json.dumps(config))
@@ -1541,7 +1542,7 @@ def _agy_command(prompt, url, workdir, session_id, first, fetch_lock, model, str
 
 
 def _stdout(text: str) -> None:
-    sys.stdout.write(text)
+    sys.stdout.write(sanitize_terminal(text))
     sys.stdout.flush()
 
 
@@ -1795,6 +1796,7 @@ def main() -> None:
     ap.add_argument("--tui", action="store_true", help="open an interactive Claude-Code-style terminal UI")
     ap.add_argument("--lang", choices=("de", "en"), help="interface language: de (Deutsch) or en (English)")
     ap.add_argument("--strict", action="store_true", help="strict privacy mode: also block web search after file access")
+    ap.add_argument("--no-cwd", action="store_true", help="do not connect the current directory (only --dir folders)")
     ap.add_argument("--stop-gate", action="store_true", help="stop the resident Privacy Gate process")
     args = ap.parse_args()
     if args.stop_gate:
@@ -1818,7 +1820,7 @@ def main() -> None:
         check_local_url(cfg["local_url"], cfg["allow_insecure_http"])
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
-    roots = [Path(d).expanduser().resolve() for d in [os.getcwd(), *args.dir]]
+    roots = [Path(d).expanduser().resolve() for d in [*([] if (args.no_cwd or args.ui) else [os.getcwd()]), *args.dir]]
     prompt = " ".join(args.task)
 
     def next_prompt() -> str:
@@ -1830,7 +1832,7 @@ def main() -> None:
         try:
             while prompt:
                 messages.append({"role": "user", "content": prompt})
-                print(session.local_agent(messages))
+                print(sanitize_terminal(session.local_agent(messages)))
                 prompt = next_prompt()
         except RuntimeError as exc:
             raise SystemExit(str(exc)) from None
@@ -1843,6 +1845,8 @@ def main() -> None:
     os.environ["HYBRID_TOKEN"] = secrets.token_urlsafe(32)
     url = serve(session, os.environ["HYBRID_TOKEN"])
     workdir = tempfile.mkdtemp(prefix="hybrid-")  # empty: the cloud agent has nothing to read here
+    for sig in (signal.SIGTERM, signal.SIGHUP):  # the macOS app quits us with SIGTERM: run the cleanup below
+        signal.signal(sig, lambda *_: sys.exit(0))
     session_id, first = str(uuid.uuid4()), True
     session.fetch_lock = Path(tempfile.mkdtemp()) / "nofetch"
     try:
