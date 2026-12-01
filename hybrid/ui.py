@@ -59,6 +59,7 @@ def public_settings(cfg: dict) -> dict:
     """What the page may see: everything editable except the API key itself."""
     return {"cloud": cfg["cloud"], "cloud_model": cfg["cloud_model"], "local_url": cfg["local_url"],
             "local_model": cfg["local_model"], "local_api_key_set": bool(cfg["local_api_key"]),
+            "save_history": bool(cfg.get("save_history", True)),
             "language": i18n.normalize_lang(cfg.get("language")),
             "config_path": str(core.CONFIG_PATH), "env_path": str(core.CONFIG_PATH.parent / ".env")}
 
@@ -66,6 +67,8 @@ def public_settings(cfg: dict) -> dict:
 def _toml(v) -> str:
     if isinstance(v, bool):
         return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
     if isinstance(v, list):
         return "[" + ", ".join(json.dumps(str(x), ensure_ascii=False) for x in v) + "]"
     return json.dumps(str(v), ensure_ascii=False)  # JSON string escapes are valid TOML basic-string escapes
@@ -135,6 +138,8 @@ def on_this_side(url: str) -> bool:
 def apply_settings(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> bool:
     """Validate, save to the config file and apply in memory; returns True when the cloud agent changed."""
     new = {k: str(data[k]).strip() for k in ("cloud", "cloud_model", "local_url", "local_model") if k in data}
+    if "save_history" in data:
+        new["save_history"] = data["save_history"] is True
     if "language" in data:
         lang = str(data["language"]).strip().lower()
         if lang not in i18n.LANGS:
@@ -186,13 +191,17 @@ def test_local(cfg: dict, data: dict) -> dict:
         return {"ok": False, "error": str(getattr(exc, "reason", exc))}
 
 
-def open_window(url: str) -> None:
-    """A Chrome app window (no tabs, no address bar) feels like a Mac app; otherwise the default browser."""
+def open_window(url: str, private_dir: Path) -> None:
+    """A Chrome app window (no tabs, no address bar) feels like a Mac app; otherwise the default browser.
+    The browser gets a private local page that forwards to the UI: the URL carries the token, and a command
+    line is visible to every user of this Mac (ps)."""
+    page = private_dir / "open.html"
+    core._write_private_file(page, f'<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url={html.escape(url)}">')
     chrome = Path("/Applications/Google Chrome.app")
     if sys.platform == "darwin" and chrome.exists():
-        subprocess.Popen(["open", "-na", str(chrome), "--args", f"--app={url}", "--window-size=1280,860"])
+        subprocess.Popen(["open", "-na", str(chrome), "--args", f"--app={page.as_uri()}", "--window-size=1280,860"])
     else:
-        webbrowser.open(url)
+        webbrowser.open(page.as_uri())
 
 
 class _LoopbackServer(ThreadingHTTPServer):
@@ -305,7 +314,9 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
             if not name or name.startswith(".") or not 0 < size <= MAX_UPLOAD or not CONV_RE.fullmatch(conv):
                 return self.send_error(400, "need a conversation, a file name and 1 byte to 50 MB")
             (uploads / conv).mkdir(mode=0o700, exist_ok=True)
-            (uploads / conv / name).write_bytes(self.rfile.read(size))
+            fd = os.open(uploads / conv / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # a raw copy: this user only
+            with os.fdopen(fd, "wb") as f:
+                f.write(self.rfile.read(size))
             app.say(f"hochgeladen: {name}")
             body = json.dumps({"name": name}).encode()  # no path: the page must not put /Users/<name>/… into a prompt
             self.send_response(200)
@@ -321,6 +332,8 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
             if not self._authorized():
                 return
             if path == "/history/delete":
+                if runner.busy.locked():  # the running turn would save the conversation again
+                    return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
                 try:
                     data = self._body()
                 except ValueError:
@@ -411,7 +424,8 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 mine.mkdir(mode=0o700, exist_ok=True)
             q = runner.start_turn(
                 prompt, conv, local=local,
-                override_roots=[mine] if only_uploads else [*session.roots, mine] if mine.is_dir() else None,
+                # state["roots"]: while another turn still runs, session.roots is that turn's list (its attachments included)
+                override_roots=[mine] if only_uploads else [*runner.state.get("roots", session.roots), mine] if mine.is_dir() else None,
                 override_msg="Nur die angehängten Dateien sind für diese Frage sichtbar" if only_uploads else None,
             )
             if q is None:
@@ -434,7 +448,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
     runner.install_hooks()
     print(f"hybrid UI: {url}\n  Ctrl-C beendet.", file=sys.stderr, flush=True)
     if open_browser:
-        open_window(url)
+        open_window(url, uploads)
     if ready:
         ready(url, server)
     try:

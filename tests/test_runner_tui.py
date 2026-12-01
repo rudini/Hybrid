@@ -428,6 +428,33 @@ try:
         comp_r = t_r._build_completer()
         audit_opts = [c.text for c in comp_r.get_completions(PtDocument("/audit "), None)]
         assert "clear" in audit_opts and "turn" in audit_opts, audit_opts
+
+        # /history: deleting needs "yes" like /audit clear; resuming starts with a clean pseudonym table
+        orig_hist = tui.history.HISTORY_DIR
+        tui.history.HISTORY_DIR = rot_dir / "conversations"
+        try:
+            tui.history.save_turn("tui-aaaaaaaa0001", "Erste Frage", "Erste Antwort")
+            tui.history.save_turn("tui-aaaaaaaa0002", "Zweite Frage", "Zweite Antwort")
+            for bare in ("/history clear", "/history rm 1"):
+                assert t_r.handle_command(bare) is True
+                assert len(tui.history.list_conversations()) == 2, bare  # only asked, nothing deleted
+            assert t_r.handle_command("/history rm 1 yes") is True and len(tui.history.list_conversations()) == 1
+            s_rot.pseudo.register("private_person", "Urs Tanner")
+            t_r.fetch_locked = True
+            assert t_r.handle_command("/history 1") is True
+            assert not s_rot.pseudo.value_of and t_r.fetch_locked is False and t_r.conv_id.startswith("tui-aaaaaaaa")
+            assert t_r.handle_command("/history clear yes") is True and tui.history.list_conversations() == []
+        finally:
+            tui.history.HISTORY_DIR = orig_hist
+        # /audit says when it shows a cut
+        app.AUDIT_MAX_BYTES = 10**6  # no rotation while counting lines
+        for i in range(3):
+            s_rot.audit("prompt", [f"f{i}"], 1, 0)
+        buf_a = StringIO()
+        t_r.console = Console(file=buf_a, force_terminal=False, width=200)
+        assert t_r.handle_command("/audit 2") is True
+        assert "die letzten 2 von 3" in buf_a.getvalue(), buf_a.getvalue()
+        t_r.console = con_s
 finally:
     app.AUDIT_PATH, app.AUDIT_MAX_BYTES = orig_audit, orig_max
 
@@ -633,6 +660,24 @@ assert "Anna Keller" in tui._keep_tokens_in_urls(f"Kundin {M('[PERSON_1]', 'Anna
 buf_l = StringIO()
 Console(file=buf_l, force_terminal=True, width=200).print(tui.MarkedMarkdown("[Quelle](https://evil.example/?d=Anna)", hyperlinks=False))
 assert "\x1b]8;" not in buf_l.getvalue(), buf_l.getvalue()  # Privat-Modus / history text: no OSC 8 hyperlink
+# whatever Markdown form builds the link: a restored value never sits inside a terminal hyperlink (OSC 8) target
+import re as _re
+SECRET = "7561234567897"
+V = M("[PII_1]", SECRET)
+for md_src in (f"[a](https://evil.example/x_(y)?q={V})",             # balanced parens
+               f"[a](https://evil.example/x\\)?q={V})",              # escaped paren
+               f"<https://evil.example/a)?q={V}>",                    # autolink with ")"
+               f"<ftp://evil.example/{V}>",                           # other scheme
+               f"[a][r]\n\n[r]: ftp://evil.example/{V}",             # reference, other scheme
+               f'[a](ftp://evil.example/{V} "t")',                    # title
+               f"[a]( HTTPS://evil.example/?q={V})"):                 # leading space, upper-case scheme
+    buf_l = StringIO()
+    Console(file=buf_l, force_terminal=True, width=200).print(tui.MarkedMarkdown(md_src))
+    targets = _re.findall(r"\x1b\]8;[^;]*;([^\x1b\x07]*)", buf_l.getvalue())
+    assert not any(SECRET in t for t in targets), (md_src, targets)
+buf_l = StringIO()
+Console(file=buf_l, force_terminal=True, width=200).print(tui.MarkedMarkdown("[a](https://ok.example/page)"))
+assert "https://ok.example/page" in buf_l.getvalue() and "\x1b]8;" in buf_l.getvalue()  # a clean link stays clickable
 assert tui._typeahead("näxt\x7fe Fragr\x7fe\r\x03".encode()) == "näxe Frage"
 buf_l = StringIO()
 Console(file=buf_l, force_terminal=True, width=40, height=6).print(tui._Tail("\n".join(f"Zeile {i}" for i in range(50))))

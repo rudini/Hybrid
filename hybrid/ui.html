@@ -37,7 +37,7 @@
     --shadow: 21 25 30;
     --e-ring: 0 0 0 1px var(--line);
     --e-1: 0 0 0 1px var(--line);
-    --e-2: 0 0 0 1px var(--line-2);
+    --e-2: 0 0 0 1px var(--field);
     --e-3: 0 0 0 1px var(--line-2), 0 1px 2px rgb(var(--shadow) / .05), 0 14px 36px -14px rgb(var(--shadow) / .2);
     --e-4: 0 0 0 1px var(--line), 0 8px 20px -8px rgb(var(--shadow) / .2), 0 32px 80px -16px rgb(var(--shadow) / .35);
     /* motion */
@@ -162,7 +162,9 @@
   .hrow .hopen { flex: 1; min-width: 0; border: 0; background: transparent; text-align: left; padding: 6px var(--s-3); color: var(--text);
                  font-size: var(--t-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hrow.active .hopen { font-weight: var(--w-ui); }
-  .hrow .hdel { border: 0; background: transparent; color: var(--muted); padding: 4px 7px; font-size: 13px; opacity: 0; border-radius: var(--r-s); }
+  .hrow .hopen svg { width: 14px; height: 14px; margin: -2px 6px 0 0; vertical-align: middle; color: var(--safe); }
+  .hgroup { margin: var(--s-3) 0 2px; padding: 0 var(--s-3); font-size: var(--t-xs); font-weight: var(--w-ui); letter-spacing: 0; color: var(--muted); }
+  .hrow .hdel { border: 0; background: transparent; color: var(--muted); min-width: 26px; min-height: 26px; padding: 4px 7px; margin-right: 2px; font-size: 14px; opacity: .45; border-radius: var(--r-s); }
   .hrow:hover .hdel, .hrow .hdel:focus-visible { opacity: 1; }
   .hrow .hdel:hover { color: var(--warn); }
   .status { display: grid; gap: var(--s-2); padding: var(--s-3) var(--s-3) var(--s-1); border-top: 1px solid var(--line);
@@ -174,14 +176,15 @@
   .status .warnrow { color: var(--warn); }
   .status button.row, .alert details > summary, .check { min-height: 24px; }
   .topbar { display: none; }
+  /* the mac app draws the page under a transparent title bar: keep the traffic lights and the drag strip free */
+  .macapp aside { padding-top: 46px; }
+  .macapp .topbar { padding-top: 34px; }
 
   /* ---------- main + hero ---------- */
   main { min-width: 0; padding: 0 var(--s-6); }
   .hero { min-height: 100vh; max-width: var(--measure); margin: 0 auto; padding: var(--s-7) 0 12vh;
           display: flex; flex-direction: column; justify-content: center; }
   /* flush left: the buddy, the question, the instrument */
-  .halo { margin-bottom: var(--s-5); }
-  .hero-face { display: block; width: 58px; height: 50px; }
   .hero h1 { margin-bottom: var(--s-5); font-size: var(--t-2xl); line-height: 1.15; letter-spacing: -.028em; }
   .thread { max-width: var(--measure); margin: 0 auto; padding: var(--s-7) 0 calc(var(--dock-h, 260px) + 32px); }
   body.home .thread { display: none; }
@@ -216,7 +219,14 @@
   .tool svg { width: var(--i-s); height: var(--i-s); }
   .tool::after { content: attr(data-l); font-size: var(--t-s); white-space: nowrap; }
   .tool:hover, .tool[aria-expanded="true"] { background: var(--tint); color: var(--text); }
-  .tool.lock[aria-pressed="true"] { background: var(--safe); color: var(--bg); }
+  /* where the answer comes from is the one decision per question: a two-way switch, not a tool among five */
+  .tool.lock { gap: 0; padding: 2px; background: var(--tint); }
+  .tool.lock::after { content: none; }
+  .tool.lock:hover { background: var(--tint-2); }
+  .seg { display: flex; align-items: center; gap: 6px; height: calc(var(--h-s) - 4px); padding: 0 10px; border-radius: 4px; font-size: var(--t-s); white-space: nowrap;
+         transition: background var(--fast), color var(--fast); }
+  .tool.lock[aria-pressed="false"] .seg.cloud { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(var(--shadow) / .08); }
+  .tool.lock[aria-pressed="true"] .seg.local { background: var(--safe); color: var(--bg); }
   .sep { flex: 1; }
   /* private mode: the composer turns green, nothing leaves */
   body.private .composer { --accent: var(--safe); --accent-ink: var(--safe); box-shadow: 0 0 0 2px var(--safe), 0 0 0 5px color-mix(in srgb, var(--safe) 16%, transparent), 0 14px 36px -14px rgb(var(--shadow) / .2); }
@@ -248,19 +258,31 @@
   .factions { display: flex; gap: var(--s-2); margin-top: var(--s-3); }
 
   /* trust: the path of your data in three numbered columns; the rule is green while it is still on this Mac */
-  .howto { list-style: none; counter-reset: step; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-5);
-           margin: var(--s-6) 0 0; padding: 0; }
-  .howto li { counter-increment: step; display: grid; gap: 2px; align-content: start; padding-top: var(--s-3);
-              border-top: 2px solid var(--safe); font-size: var(--t-xs); line-height: 1.45; color: var(--muted); }
-  .howto li:last-child { border-top-color: var(--line-2); }
-  .howto li::before { content: counter(step); font-size: var(--t-xs); font-weight: var(--w-ui); font-variant-numeric: tabular-nums; color: var(--muted); }
-  .howto li svg { display: none; }
-  .howto b { display: block; margin-bottom: 2px; color: var(--text); font-size: var(--t-s); }
+  /* the product in one picture: the same sentence on this Mac and as the cloud gets it. The line between them is
+     the gate; the bars wipe in once on load */
+  .demo { display: grid; grid-template-columns: 1fr 1fr; margin: var(--s-6) 0 0; border-radius: var(--r-m); box-shadow: inset 0 0 0 1px var(--line); }
+  .demo .pane { display: grid; gap: var(--s-2); align-content: start; padding: var(--s-4) var(--s-5); min-width: 0; }
+  .demo .there { border-left: 1px dashed var(--line-2); background: var(--side); border-radius: 0 var(--r-m) var(--r-m) 0; }
+  .demo .cap { font-size: var(--t-xs); font-weight: var(--w-ui); color: var(--muted); }
+  .demo .here .cap { color: var(--safe); }
+  .demo p { font-size: var(--t-m); line-height: 1.7; }
+  .demo mark { padding: 0 3px; border-radius: 2px; background: var(--mark); color: inherit; white-space: nowrap; }
+  .demo .tok { animation: redact .5s var(--ease) .5s backwards; }
+  .demo .tok + .tok, .demo .tok ~ .tok { animation-delay: .8s; }
+  @keyframes redact { from { clip-path: inset(0 100% 0 0); } }
+  body.private .demo { grid-template-columns: 1fr; }
+  body.private .demo .there { display: none; }
+  /* first start: nothing is connected, so the first step is the main action */
+  .firstrun { display: flex; align-items: center; gap: var(--s-4); margin-top: var(--s-5); padding: var(--s-3) var(--s-4); border-radius: var(--r-m);
+              background: var(--tint); font-size: var(--t-s); }
+  .firstrun p { flex: 1; min-width: 0; color: var(--muted); }
+  .firstrun b { display: block; color: var(--text); }
+  body:not(.home) .firstrun { display: none; }
   .disclose { display: flex; align-items: center; max-width: var(--measure); margin-inline: auto; gap: var(--s-2); margin-top: var(--s-5);
               font-size: var(--t-s); font-weight: var(--w-ui); color: var(--safe); cursor: help; }
   .disclose svg { width: var(--i-s); height: var(--i-s); }
   .privnote { max-width: 68ch; margin-top: var(--s-2); font-size: var(--t-s); color: var(--muted); }
-  body:not(.home) :is(.howto, .privnote), body.private .privnote, body.private .howto li:last-child { display: none; }
+  body:not(.home) :is(.howto, .privnote), body.private .privnote { display: none; }
   body:not(.home) .disclose { margin-top: var(--s-2); font-size: var(--t-xs); }
   body:not(.home) .disclose svg { width: var(--i-s); height: var(--i-s); }
 
@@ -324,9 +346,18 @@
   .privacy .sumtxt { display: grid; gap: 2px; min-width: 0; }
   .privacy .verdict { line-height: 1.35; }
   .privacy .more { margin-left: auto; flex: none; display: flex; align-items: center; gap: var(--s-1); color: var(--muted); font-size: var(--t-xs); font-weight: var(--w-ui); }
-  .privacy.ok { background: var(--safe-soft); } .privacy.ok .verdict, .privacy.ok > summary > svg { color: var(--safe); }
-  .privacy.mid { background: var(--accent-soft); } .privacy.mid .verdict, .privacy.mid > summary > svg { color: var(--mid-ink); }
-  .privacy.warn { background: var(--warn-soft); } .privacy.warn .verdict, .privacy.warn > summary > svg { color: var(--warn); }
+  /* a receipt, not an alarm: the normal case is a quiet line with its counts; colour is kept for "all local" and "unchecked" */
+  .privacy { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+  .privacy > summary > svg { background: var(--tint); }
+  .privacy.ok > summary > svg { background: var(--safe-soft); color: var(--safe); }
+  .privacy.warn { background: var(--warn-soft); box-shadow: none; } .privacy.warn .verdict { color: var(--warn); }
+  .privacy.warn > summary > svg { background: var(--panel); color: var(--warn); }
+  .stats { flex: none; display: flex; margin-left: auto; }
+  .stats:empty { display: none; }
+  .stats + .more { margin-left: var(--s-4); }
+  .stat { display: grid; justify-items: end; padding: 0 var(--s-3); border-left: 1px solid var(--line); font-size: var(--t-xs); line-height: 1.3; color: var(--muted); white-space: nowrap; }
+  .stat b { font-size: var(--t-m); font-weight: var(--w-strong); font-variant-numeric: tabular-nums; color: var(--text); }
+  .stat.bad, .stat.bad b { color: var(--warn); }
   .turn.finished .privacy > summary > svg { animation: seal .5s var(--ease); }
   @keyframes seal { 0% { transform: scale(1.4) rotate(-12deg); opacity: 0; } 60% { transform: scale(.94); } 100% { transform: none; opacity: 1; } }
   .sent { margin: 0; max-height: 320px; overflow: auto; padding: var(--s-3); border-radius: var(--r-s); background: var(--panel);
@@ -336,7 +367,8 @@
   .outbox summary { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: baseline; font-weight: var(--w-ui); }
   .outbox summary small { color: var(--muted); font-weight: 400; }
   .outbox .save { margin-top: var(--s-2); }
-  .privacy[open] .pbody { background: var(--panel); margin: 0 var(--s-2) var(--s-2); border-radius: var(--r-s); padding-top: var(--s-4); }
+  .privacy[open] .pbody { border-top: 1px solid var(--line); padding-top: var(--s-4); }
+  .privacy.warn[open] .pbody { background: var(--panel); margin: 0 var(--s-2) var(--s-2); border: 0; border-radius: var(--r-s); }
   .tool.fetchoff::after { content: attr(data-off); }
   textarea::selection { background: color-mix(in srgb, var(--text) 14%, transparent); }
   .pbody { display: grid; gap: var(--s-4); padding: var(--s-1) var(--s-4) var(--s-4) calc(var(--i-m) + 44px); }  /* summary padding + seal + gap */
@@ -345,6 +377,7 @@
   .pbody li { display: flex; gap: var(--s-2); align-items: baseline; overflow-wrap: anywhere; }
   .pbody li .badge { margin-left: 0; }
   .pbody .scroll { overflow-x: auto; }
+  .pbody .scroll td:is(:first-child, :nth-child(n+4)) { white-space: nowrap; }
   .pbody .fine { margin-top: var(--s-2); }
 
   .alert, .notice { display: grid; grid-template-columns: auto 1fr; column-gap: var(--s-4); row-gap: var(--s-1); align-items: start; padding: var(--s-4); }
@@ -367,6 +400,11 @@
   .steplist li svg { width: var(--i-s); height: var(--i-s); margin-top: 3px; }
   .steplist li.gate { color: var(--safe); }
   .steplist li.raw { color: var(--warn); }
+  /* the local model runs on another device: a file it read left this Mac, so it is not shown in "stayed here" green */
+  .remote .card.file:not(.went):not(.raw) { --c-bg: var(--tint); }
+  .remote .card.file:not(.went):not(.raw) .fav { background: var(--muted); }
+  .remote .badge.local { background: var(--tint-2); color: var(--text); }
+  .remote .steplist li.gate { color: var(--muted); }
   .steplist li.fail { color: var(--warn); }
 
   /* the answer: reading comes first */
@@ -380,6 +418,7 @@
   .answer pre code { padding: 0; background: none; overflow-wrap: normal; }
   .answer table { display: block; overflow-x: auto; margin: var(--s-2) 0 var(--s-5); }
   .answer td { min-width: 7ch; hyphens: manual; }
+  .answer :is(td, th).num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   /* marker yellow: a value this Mac put back in */
   .answer mark.pv, .pbody mark, .marklegend span { padding: 0 3px; border-radius: 2px; background: var(--mark); color: inherit; }
   .answer.busy:empty::before { content: ""; display: block; width: 62%; height: 12px; border-radius: var(--r-xs);
@@ -445,14 +484,17 @@
     body:not(.home) .disclose { display: none; }
     .turn h2 { font-size: var(--t-l); }
     .pbody { padding-left: var(--s-4); }
-    .choices, .howto { grid-template-columns: 1fr; }
+    .choices, .demo { grid-template-columns: 1fr; }
+    .demo .there { border-left: 0; border-top: 1px dashed var(--line-2); border-radius: 0 0 var(--r-m) var(--r-m); }
+    .firstrun { flex-wrap: wrap; }
     .strip { flex-wrap: wrap; } .strip > .card { flex-basis: 40%; }
+    .stats { display: none; }
     .alert { grid-template-columns: 1fr; } .alert .spot { display: none; } .alert > :not(.spot) { grid-column: 1; }
   }
 
   @media (min-width: 861px) and (max-width: 1040px) {
     :root { --side-w: 236px; }
-    .tool[data-q]:not(.fetchoff)::after { content: none; }  /* icon only; title and aria-label still name it */
+    .tool:not(.lock):not(.fetchoff)::after { content: none; }  /* icon only; title and aria-label still name it */
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -481,13 +523,13 @@
   <div class="status">
     <button class="row" type="button" id="localstatus" data-settings-row><span class="dot wait" id="localdot"></span><span id="localtxt">Lokales Modell wird geprüft …</span></button>
     <div title="" id="folderrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z"/></svg><span id="foldertxt">Ordner …</span></div>
-    <div id="rulesrow" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7.5 7 9 4-1.5 7-5 7-9V6z"/></svg><span id="rulestxt"></span></div>
+    <div id="strictrow" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7.5 7 9 4-1.5 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span id="stricttxt"></span></div>
+    <div id="rulesrow" class="warnrow" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7.5 7 9 4-1.5 7-5 7-9V6z"/></svg><span id="rulestxt"></span></div>
     <div class="cloudrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6-1.5A4.5 4.5 0 0 1 17.5 18z"/></svg><span class="cloudname"></span><span id="cloudoff" hidden>Online-KI aus (Privat-Modus)</span></div>
   </div>
 </aside>
 <main>
   <section class="hero" id="hero">
-    <div class="halo"><svg class="eyes face hero-face" viewBox="0 0 30 26" role="img" aria-label="hybrid"><rect class="scr" x="3" y="3" width="24" height="16" rx="4.5"/><g class="lid"><circle class="pupil" cx="11.5" cy="11" r="1.9"/><circle class="pupil" cx="18.5" cy="11" r="1.9"/></g><path class="stand" d="M7 23.5h16"/></svg></div>
     <h1>Was möchten Sie wissen?</h1>
     <div class="dock" id="dock">
       <form class="composer" id="form">
@@ -510,8 +552,9 @@
           <button class="tool" type="button" id="webtool" data-q="Was gibt es Neues zu " data-l="Web" title="Im Web suchen" aria-label="Im Web suchen">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></button>
           <span class="sep" aria-hidden="true"></span>
-          <button class="tool lock" id="privmode" data-l="Privat" type="button" aria-pressed="false" title="Privat-Modus: nur das lokale Modell antwortet, nichts geht in die Cloud" aria-label="Privat-Modus">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path class="shackle" d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/><circle cx="12" cy="15.2" r="1.2" fill="currentColor" stroke="none"/></svg></button>
+          <button class="tool lock" id="privmode" data-l="Privat" type="button" role="switch" aria-checked="false" aria-pressed="false" title="Privat-Modus: nur das lokale Modell antwortet, nichts geht in die Cloud" aria-label="Privat-Modus">
+            <span class="seg cloud"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6-1.5A4.5 4.5 0 0 1 17.5 18z"/></svg><span id="seg-cloud"></span></span>
+            <span class="seg local"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path class="shackle" d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><span id="seg-local"></span></span></button>
           <button class="tool" id="attach" data-l="Anhang" type="button" title="Datei nur für dieses Gespräch hinzufügen (oder in die Seite ziehen)" aria-label="Datei hinzufügen">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7L9.2 17.2a1.7 1.7 0 0 1-2.4-2.4L14.5 7"/></svg></button>
         </div>
@@ -519,15 +562,18 @@
           <div class="fgrid" id="fgrid"></div>
           <p class="fmsg" id="fmsg" role="status"></p>
           <div class="factions">
-            <button class="btn" type="button" id="choosefolder" title="Einen beliebigen Ordner freigeben">Ordner wählen …</button>
+            <button class="btn" type="button" id="choosefolder" title="Einen beliebigen Ordner verbinden">Ordner wählen …</button>
           </div>
         </div>
       </form>
-      <ol class="howto" aria-label="So schützt hybrid Ihre Daten">
-        <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2.5"/><path d="M8 20h8M12 16v4"/></svg><span><b>Lokal gelesen</b><span id="howlocal">Ihr eigenes Modell liest die Dateien.</span></span></li>
-        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span><b>Geprüft</b>Erkannte Namen, Nummern, Adressen werden ersetzt – automatisch, nicht lückenlos.</span></li>
-        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6-1.5A4.5 4.5 0 0 1 17.5 18z"/></svg><span><b>Nur Platzhalter</b>Die Cloud sieht <span class="tok">[PERSON_1]</span> statt Namen.</span></li>
-      </ol>
+      <div class="firstrun" id="firstrun" hidden>
+        <p><b id="fr-title"></b><span id="fr-text"></span></p>
+        <button class="btn primary" type="button" id="fr-btn"></button>
+      </div>
+      <figure class="howto demo">
+        <div class="pane here"><span class="cap" id="demo-here"></span><p id="demo-real"></p><span class="fine" id="howlocal"></span></div>
+        <div class="pane there"><span class="cap" id="demo-there"></span><p id="demo-sent"></p><span class="fine" id="demo-note"></span></div>
+      </figure>
       <p class="disclose" title="Frage und Dateiinhalte werden vor dem Senden automatisch geprüft; erkannte private Werte gehen nur als Platzhalter in die Cloud. Was die Prüfung nicht erkennt, geht so raus. Sensible Dateien liest nur das lokale Modell."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span id="disclosetxt">Erkannte private Werte gehen nur als Platzhalter in die Cloud – ausser Firmennamen, die Sie selbst tippen</span></p>
       <p class="privnote">Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: <b>Privat</b> einschalten – dann geht nichts in die Cloud. Oder «Mandant A» statt des Firmennamens schreiben.</p>
     </div>
@@ -575,6 +621,10 @@
       <label class="field"><span>Modellname</span><input type="text" name="local_model" list="models" autocomplete="off" spellcheck="false" required>
         <datalist id="models"></datalist></label>
       <div class="row"><button class="btn" type="button" id="test">Verbindung testen</button><p class="msg" id="testmsg" role="status"></p></div>
+    </fieldset>
+    <fieldset>
+      <legend id="hist-legend">Verlauf</legend>
+      <label class="check"><input type="checkbox" name="save_history"><span id="hist-check"></span></label>
     </fieldset>
     <p class="note" id="setnote">Gespeichert in <code id="cfgpath"></code>, der API-Key separat in <code id="envpath"></code> (Variable <code>HYBRID_LOCAL_API_KEY</code>). Beide nur für Ihr Benutzerkonto lesbar; der Key wird nie an diese Seite zurückgegeben.</p>
     <div class="foot"><p class="msg" id="savemsg" role="status"></p>
@@ -630,6 +680,7 @@ const SRV = [
   [/^Diese Adresse ist unverschlüsseltes HTTP im Netzwerk.*$/, "This address is unencrypted HTTP on the network: your files would go there unprotected. Use https, a Tailscale address or localhost."],
   [/^Ihre Frage$/, "Your question"],
   [/^Liste der Dateinamen$/, "List of file names"],
+  [/^Kontext aus dem gespeicherten Gespräch$/, "Context from the saved conversation"],
   [/^Text aus (.+) \(ungeprüft, Ausnahmeliste\)$/, "Text from $1 (unchecked, exception list)"],
   [/^Text aus (.+)$/, "Text from $1"],
   [/^Ergebnis des lokalen Modells zu (.+)$/, "Local model's result for $1"],
@@ -642,12 +693,12 @@ const srv = (s) => { if (LANG === "en") for (const [re, en] of SRV) if (re.test(
 const I18N = {
   de: {
     gate: "Prüfung aktiv", newChat: "Neues Gespräch", settings: "Einstellungen", audit: "Protokoll",
-    history: "Verlauf", noSave: "Auf diesem Mac gespeichert. Die Online-KI behält, was sie erhalten hat.", hero: "Was möchten Sie wissen?",
+    history: "Verlauf", noSave: "Auf diesem Mac gespeichert, mit echten Werten – auch Privat-Gespräche. Abschalten in den Einstellungen.", hero: "Was möchten Sie wissen?",
     placeholder: "Frage stellen …", cloudOff: "Online-KI aus (Privat-Modus)",
     tools: ["Ordner", "Zusammenfassen", "Web", "Privat", "Anhang"],
     chooseFolder: "Ordner wählen …",
     how1b: "Lokal gelesen", how1: "Ihr eigenes Modell liest die Dateien.",
-    how2b: "Geprüft", how2: "Erkannte Namen, Nummern, Adressen werden ersetzt – automatisch, nicht lückenlos.",
+    how2b: "Geprüft", how2: "Erkannte Namen, Nummern und Adressen werden ersetzt – automatisch, nicht lückenlos.",
     how3b: "Nur Platzhalter", how3: "Die Cloud sieht <span class='tok'>[PERSON_1]</span> statt Namen.",
     disclose: "Erkannte private Werte gehen nur als Platzhalter in die Cloud – ausser Firmennamen, die Sie selbst tippen",
     privnote: "Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: <b>Privat</b> einschalten – dann geht nichts in die Cloud. Oder «Mandant A» statt des Firmennamens schreiben.",
@@ -662,7 +713,7 @@ const I18N = {
                  "Privat-Modus: nur das lokale Modell antwortet, nichts geht in die Cloud", "Datei nur für dieses Gespräch hinzufügen (oder in die Seite ziehen)"],
     toolAria: ["Ordner", "Zusammenfassen", "Im Web suchen", "Privat-Modus", "Datei hinzufügen"],
     sumQ: "Fassen Sie die hochgeladene Datei zusammen.", webQ: "Was gibt es Neues zu ",
-    chooseTitle: "Einen beliebigen Ordner freigeben", howAria: "So schützt hybrid Ihre Daten",
+    chooseTitle: "Einen beliebigen Ordner verbinden", howAria: "So schützt hybrid Ihre Daten",
     discloseTitle: "Frage und Dateiinhalte werden vor dem Senden automatisch geprüft; erkannte private Werte gehen nur als Platzhalter in die Cloud. Was die Prüfung nicht erkennt, geht so raus. Sensible Dateien liest nur das lokale Modell.",
     drop: "Datei hier ablegen – sie wird nur auf diesem Mac gespeichert",
     auditNote: "Jeder Eintrag ist ein Text, der an die Online-KI, eine Suchmaschine oder eine Webseite ging – mit Zeichenzahl und Anzahl ersetzter privater Werte. Läuft Ihr lokales Modell auf einem anderen Gerät, steht auch jede Datei darin, die es gelesen hat – auch im Privat-Modus.",
@@ -676,7 +727,7 @@ const I18N = {
   },
   en: {
     gate: "Privacy gate on", newChat: "New chat", settings: "Settings", audit: "Audit log",
-    history: "History", noSave: "Saved on this Mac. The cloud AI keeps what it received.", hero: "What would you like to know?",
+    history: "History", noSave: "Saved on this Mac with real values – Private conversations too. Turn off in Settings.", hero: "What would you like to know?",
     placeholder: "Ask a question …", cloudOff: "Cloud AI off (Private mode)",
     tools: ["Folders", "Summarize", "Web", "Private", "Attach"],
     chooseFolder: "Choose folder …",
@@ -745,16 +796,16 @@ function applyLang(lang) {
     if (t.toolAria[i]) b.setAttribute("aria-label", t.toolAria[i]);
   });
   $("sumtool").dataset.q = t.sumQ; $("webtool").dataset.q = t.webQ;
+  $("seg-cloud").textContent = L("Cloud mit Schutz", "Cloud, protected"); $("seg-local").textContent = L("Nur lokal", "Local only");
   if ($("choosefolder")) $("choosefolder").textContent = t.chooseFolder;
-  const howItems = document.querySelectorAll(".howto li");
-  if (howItems.length >= 3) {
-    howItems[0].querySelector("b").textContent = t.how1b;
-    if ($("howlocal")) $("howlocal").textContent = t.how1;
-    howItems[1].querySelector("b").textContent = t.how2b;
-    howItems[1].querySelector("span").lastChild.textContent = t.how2;
-    howItems[2].querySelector("b").textContent = t.how3b;
-    howItems[2].querySelector("span").innerHTML = `<b>${esc(t.how3b)}</b>${t.how3}`;
-  }
+  // the demo sentence is ours (fixed strings), so innerHTML is safe here
+  $("demo-here").textContent = L("Auf diesem Mac", "On this Mac"); $("demo-there").textContent = L("Das bekommt die Cloud", "What the cloud gets");
+  $("demo-real").innerHTML = L("Lohnausweis für <mark>Hans Muster</mark>, Konto <mark>CH93 0076 2011 6238 5295 7</mark>", "Salary statement for <mark>Hans Muster</mark>, account <mark>CH93 0076 2011 6238 5295 7</mark>");
+  $("demo-sent").innerHTML = L("Lohnausweis für <span class='tok'>[PERSON_1]</span>, Konto <span class='tok'>[IBAN_1]</span>", "Salary statement for <span class='tok'>[PERSON_1]</span>, account <span class='tok'>[IBAN_1]</span>");
+  $("howlocal").textContent = t.how1; $("demo-note").textContent = t.how2;
+  $("fr-title").textContent = L("Noch kein Ordner verbunden", "No folder connected yet");
+  $("fr-text").textContent = L("hybrid sieht keine Ihrer Dateien, bis Sie einen Ordner verbinden. Fragen ans Web gehen schon jetzt.", "hybrid sees none of your files until you connect a folder. Web questions already work.");
+  $("fr-btn").textContent = L("Ordner verbinden", "Connect a folder");
   const pn = document.querySelector(".privnote");
   if (pn) pn.innerHTML = t.privnote;
   if ($("audit-title")) $("audit-title").textContent = t.auditTitle;
@@ -785,7 +836,10 @@ function applyLang(lang) {
   sf.local_model.previousElementSibling.textContent = t.modelName;
   const paths = [$("cfgpath").textContent, $("envpath").textContent];  // the note is rebuilt: keep the paths it showed
   $("setnote").innerHTML = t.setNote; $("cfgpath").textContent = paths[0]; $("envpath").textContent = paths[1];
-  syncState();
+  syncState();  $("hist-legend").textContent = t.history;
+  $("hist-check").textContent = L("Gespräche auf diesem Mac speichern (mit echten Werten, auch aus dem Privat-Modus; nach 90 Tagen gelöscht)", "Save conversations on this Mac (with real values, Private mode too; removed after 90 days)");
+  for (const turn of turns) turn.relang();
+  loadHistory(); if (!$("folderpanel").hidden) loadFolders();
 }
 const showCloud = () => { for (const n of document.querySelectorAll(".cloudname")) n.textContent = CLOUD; };
 showCloud();
@@ -814,14 +868,14 @@ const TYPE = { ORG: "Firma", PERSON: "Person", EMAIL: "E-Mail", PHONE: "Telefon"
                ACCOUNT: "Nummer/Konto", AHV: "AHV-Nummer", IBAN: "IBAN", SECRET: "Schlüssel", PII: "Persönliche Angabe", CARD: "Kartennummer" };
 const TOOL = { read_file: "Datei an Cloud", list_files: "Liste der Dateinamen an Cloud", ask_local: "Ergebnis des lokalen Modells an Cloud",
                ask_local_withheld: "Lokales Ergebnis zurückgehalten",
-               read_file_unchecked: "Datei ungeprüft an Cloud (Ausnahmeliste)",
+               read_file_unchecked: "Datei ungeprüft an Cloud (Ausnahmeliste)", recap: "Kontext aus gespeichertem Gespräch an Cloud",
                prompt: "Ihre Frage an Cloud", WebSearch: "Suchbegriff an Suchmaschine", WebFetch: "Webseite abgerufen",
                local_read: "Datei an lokales Modell", local_image: "Bild an lokales Modell", local_search: "Suche des lokalen Modells", local_task: "Auftrag an lokales Modell" };
 const TYPE_EN = { ORG: "Company", PERSON: "Person", EMAIL: "Email", PHONE: "Phone", ADDRESS: "Address", URL: "Address/path", DATE: "Date",
                   ACCOUNT: "Number/account", AHV: "AHV number", IBAN: "IBAN", SECRET: "Key", PII: "Personal detail", CARD: "Card number" };
 const TOOL_EN = { read_file: "File to cloud", list_files: "List of file names to cloud", ask_local: "Local model's result to cloud",
                   ask_local_withheld: "Local result withheld",
-                  read_file_unchecked: "File to cloud unchecked (exception list)",
+                  read_file_unchecked: "File to cloud unchecked (exception list)", recap: "Context from a saved conversation to the cloud",
                   prompt: "Your question to cloud", WebSearch: "Search term to search engine", WebFetch: "Web page fetched",
                   local_read: "File to local model", local_image: "Image to local model", local_search: "Local model's search", local_task: "Task for local model" };
 const toolName = (t) => (LANG === "en" ? TOOL_EN : TOOL)[t] || t;
@@ -848,8 +902,11 @@ const tokens = (s) => s.replace(MARKED, "$1");  // inside a link: never a real v
 function noSourceList(raw) {
   const m = raw.match(/\n\s*(?:#{1,4}\s*)?\**(?:Sources|Quellen|Quellenangaben|References|Referenzen)\**\s*:?\**\s*\n([^]*)$/i);
   if (!m) return raw;
-  const lines = m[1].split("\n").filter((l) => l.trim());
-  return lines.every((l) => /^\s*(?:[-*]|\d+\.)\s+.*https?:\/\//.test(l)) ? raw.slice(0, m.index).trimEnd() : raw;
+  const lines = m[1].split("\n").filter((l) => l.trim()), body = raw.slice(0, m.index).trimEnd();
+  if (/\[\d+\](?!\()/.test(body)) return raw;  // "[2]" in the text points into this list: keep it
+  // a line is cut only if it is nothing but a link or a URL; a line with more text stays visible
+  const pure = /^\s*(?:[-*]|\d+\.)\s+(?:\[\d+\]\s*)?(?:\[[^\]]*\]\(<?https?:\/\/[^\s)]+>?\)|<?https?:\/\/\S+>?)\s*$/;
+  return lines.every((l) => pure.test(l)) ? body : raw;
 }
 let linkless = false;  // private mode: the answer has no placeholders, so a link could carry a raw value away
 // inside a link target a marked value (it may hold spaces or brackets) becomes its placeholder before the link is cut out
@@ -873,8 +930,14 @@ function md(src) {
   const endTable = () => {
     if (!table) return;
     const [head, ...rows] = table.filter((r) => !/^\s*\|?\s*:?-{2,}/.test(r));
-    out.push("<table><thead><tr>" + cells(head).map((c) => `<th scope="col">${c}</th>`).join("") + "</tr></thead><tbody>"
-      + rows.map((r) => "<tr>" + cells(r).map((c) => `<td>${c}</td>`).join("") + "</tr>").join("") + "</tbody></table>");
+    // a column of amounts, counts or percentages is set flush right in tabular figures, so the digits line up
+    const text = (r) => r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => plain(c).replace(/[*`]/g, "").trim());
+    const isNum = (c) => c === "" || c === "–" || c === "-" || /^(?:(?:CHF|EUR|USD|Fr\.)\s*|[€$£])?[+\-–−]?\d[\d'’.,\s]*(?:\s*(?:%|CHF|EUR|USD|Fr\.|Mio\.?|Mrd\.?|[€$£]))?$/i.test(c);
+    const body = rows.map(text);
+    const num = cells(head).map((_, i) => body.some((r) => /\d/.test(r[i] || "")) && body.every((r) => isNum(r[i] || "")));
+    const cls = (i) => (num[i] ? ' class="num"' : "");
+    out.push("<table><thead><tr>" + cells(head).map((c, i) => `<th scope="col"${cls(i)}>${c}</th>`).join("") + "</tr></thead><tbody>"
+      + rows.map((r) => "<tr>" + cells(r).map((c, i) => `<td${cls(i)}>${c}</td>`).join("") + "</tr>").join("") + "</tbody></table>");
     table = null;
   };
   const pre = (lines) => "<pre><code>" + marks(esc(lines.join("\n"))) + "</code></pre>";
@@ -928,7 +991,7 @@ function gateStatus(msg) {
   if ((m = msg.match(/^an Cloud, ungeprüft \(upload_anyway\): (.+)$/))) return [m[1], "raw", "ungeprüft", L("ungeprüft an Cloud (Ausnahmeliste)", "to cloud unchecked (exception list)")];
   if ((m = msg.match(/^an Cloud: (.+?) \((\d+) Stellen ersetzt\)$/)))
     return [m[1], "cloud", "an Cloud", m[2] === "0" ? L("geprüft an Cloud · nichts Privates gefunden", "checked, to cloud · nothing private found")
-                                     : L(`geprüft an Cloud · ${m[2]} Stellen ersetzt`, `checked, to cloud · ${m[2]} ${pl(m[2] === "1" ? 1 : 2, "value", "values")} replaced`)];
+                                     : L(`geprüft an Cloud · ${m[2]} ${m[2] === "1" ? "Stelle" : "Stellen"} ersetzt`, `checked, to cloud · ${m[2]} ${pl(m[2] === "1" ? 1 : 2, "value", "values")} replaced`)];
   if ((m = msg.match(/^bleibt lokal \(([^)]*)\): (.+)$/))) {
     if (m[1] === "Sperrliste") return [m[2], "local", "bleibt lokal", L("gesperrt (Sperrliste)", "locked (block list)")];
     if (m[1] === "Bild" || m[1] === "Scan-PDF" || m[1] === "ZIP-Archiv") {
@@ -949,6 +1012,7 @@ function gateStatus(msg) {
 }
 
 let running = false;
+const turns = [];  // the turns on screen, to refresh their verdict when the language changes
 function addTurn(question) {
   document.body.classList.remove("home");
   const n = $("thread").children.length + 1;
@@ -963,7 +1027,7 @@ function addTurn(question) {
     <div class="panel" data-panel="answer" role="tabpanel">
       <div class="strip"></div>
       <details class="privacy"><summary>${ICON.shield}<span class="sumtxt"><strong class="verdict">${L("Datenschutz wird geprüft …", "Checking privacy …")}</strong><span class="sub"></span></span>
-        <span class="more">Details ${ICON.chev}</span></summary><div class="pbody"></div></details>
+        <span class="stats"></span><span class="more">Details ${ICON.chev}</span></summary><div class="pbody"></div></details>
       <p class="now"><span class="spin"></span><span class="nowtxt">${L("Arbeitet …", "Working …")}</span></p>
       <div class="alerts"></div>
       <div class="answer busy" aria-busy="true"></div>
@@ -1017,7 +1081,8 @@ function addTurn(question) {
       a.dataset.i = host[0].toUpperCase(); a.style.setProperty("--h", hue(host));  // the tile takes the site's colour
       a.innerHTML = `<span class="t"></span><span class="m"><span class="fav" aria-hidden="true" style="--h:${hue(host)}">${esc(host[0].toUpperCase())}</span><span>${esc(host)}</span></span>`;
       // until the answer names the page: its path reads better than the bare site name
-      const path = decodeURIComponent(u.pathname).replace(/\/+$/, "").split("/").filter(Boolean).pop() || "";
+      const decoded = (() => { try { return decodeURIComponent(u.pathname); } catch { return u.pathname; } })();  // %FC is not UTF-8
+      const path = decoded.replace(/\/+$/, "").split("/").filter(Boolean).pop() || "";
       a.querySelector(".t").textContent = path ? path.replace(/[-_]+/g, " ").replace(/\.\w{2,5}$/, "") : host;
       cards.set(key, a); sources.append(a);
     }
@@ -1080,6 +1145,7 @@ function addTurn(question) {
   // privacy ledger of this turn: a verdict sentence first, the evidence in the details
   let outbox = null;
   let items = [], audit = null, finished = false, summaries = 0, localonly = false, notRun = false, incomplete = false;
+  let replay = false;  // shown from the saved history: the answer text is all that was kept
   const status = new Map();  // file name -> [class, short, long]
   const privacy = () => {
     const by = (c) => [...status].filter(([, s]) => s[0] === c);
@@ -1092,7 +1158,11 @@ function addTurn(question) {
     const readLocally = local.filter(([, s]) => s[1] === "lokal gelesen" || s[1] === "lokal betrachtet").length;
     const p = el.querySelector(".privacy");
     let kind = "", verdict = L("Datenschutz wird geprüft …", "Checking privacy …");
-    if (notRun) { kind = ""; verdict = L("Nicht ausgeführt – es wurde nichts gesendet.", "Not run – nothing was sent."); }
+    if (replay) verdict = localonly ? L("Gespeicherte Antwort aus dem Privat-Modus.", "Saved answer from Private mode.")
+      : L("Gespeicherte Antwort – was damals an die Cloud ging, steht im Protokoll.", "Saved answer – what went to the cloud at the time is in the audit log.");
+    // private mode with the model on another device: an early end does not mean nothing left this Mac
+    else if (notRun && localonly && DEV.host) { kind = "warn"; verdict = L(`Vorzeitig beendet – Dateiinhalte können bereits an das Gerät ${DEV.host} gegangen sein.`, `Ended early – file contents may already have gone to the device ${DEV.host}.`); }
+    else if (notRun) { kind = ""; verdict = L("Nicht ausgeführt – es wurde nichts gesendet.", "Not run – nothing was sent."); }
     else if (incomplete) { kind = "warn"; verdict = L("Unvollständig abgebrochen – was bis dahin gesendet wurde, steht im Protokoll.", "Ended early – what was sent until then is in the audit log."); }
     else if (localonly) {
       kind = DEV.host ? "mid" : "ok";
@@ -1117,11 +1187,15 @@ function addTurn(question) {
       verdict = en ? `${sent.length} detected private value${s(sent.length)} went to the cloud only as ${pl(sent.length, "a placeholder", "placeholders")}.`
         : `${sent.length} erkannte${sent.length === 1 ? "r" : ""} private${sent.length === 1 ? "r" : ""} Wert${sent.length === 1 ? "" : "e"} ging${sent.length === 1 ? "" : "en"} nur als Platzhalter an die Cloud.`;
     }
-    else if (finished) { kind = "ok"; verdict = L(`Keine erkannten privaten Werte haben ${DEV.left} verlassen.`, `No detected private values left ${DEV.left}.`); }
+    else if (finished) { kind = cloud.length ? "mid" : "ok"; verdict = L(`Keine erkannten privaten Werte haben ${DEV.left} verlassen.`, `No detected private values left ${DEV.left}.`); }
     p.className = "privacy " + kind;
     p.querySelector(".verdict").textContent = verdict;
+    // the counts behind the sentence (numbers only, so innerHTML is safe)
+    const stat = (n, label, bad) => `<span class="stat${bad && n ? " bad" : ""}"><b>${n}</b>${label}</span>`;
+    p.querySelector(".stats").innerHTML = !finished || notRun || replay ? "" : (localonly ? "" : stat(sent.length, L("ersetzt", "replaced")))
+      + stat(local.length, L("lokal", "local")) + (localonly ? "" : stat(cloud.length, L("an Cloud", "to cloud")) + stat(raw.length, L("ungeprüft", "unchecked"), true));
     const files = local.length + cloud.length + raw.length;
-    p.querySelector(".sub").textContent = summaries && !cloud.length && !raw.length
+    p.querySelector(".sub").textContent = replay ? "" : summaries && !cloud.length && !raw.length
       ? (en ? `The files themselves stayed on ${DEV.on}; the local model processed them` + (DEV.host ? ` on the device ${DEV.host}.` : ".")
             : `Die Dateien selbst blieben auf ${DEV.on}; verarbeitet hat sie das lokale Modell` + (DEV.host ? ` auf dem Gerät ${DEV.host}.` : "."))
       : files
@@ -1196,27 +1270,27 @@ function addTurn(question) {
       if (card) { card.classList.toggle("sent", cls === "cloud"); card.classList.toggle("raw", cls === "raw"); }  // green only while it stayed here
       renderStrip(); privacy();
     }
-    log(ICON.shield, g ? L(msg, `${base(g[0])}: ${g[3]}`) : srv(msg), g?.[1] === "raw" ? "raw" : g?.[1] === "cloud" ? "" : "gate");
+    log(ICON.shield, g ? L(msg, `${base(g[0])}: ${g[3]}`) : srv(msg), g?.[1] === "raw" ? "raw" : g?.[1] === "local" ? "gate" : "");  // green only when a file stayed here
   };
 
   const answer = el.querySelector(".answer");
   let pending = false;
   const render = (raw) => {
     if (pending) return; pending = true;
-    requestAnimationFrame(() => { pending = false; typed = esc(question); linkless = localonly; answer.innerHTML = md(localonly ? raw : noSourceList(raw)); });
+    requestAnimationFrame(() => { pending = false; typed = esc(question); linkless = localonly || replay; answer.innerHTML = md(linkless ? raw : noSourceList(raw)); });
   };
   const stopping = () => { el.querySelector(".nowtxt").textContent = L("Wird gestoppt …", "Stopping …"); };
   const done = (raw, how) => {
     finished = true;
     el.classList.add("finished");
-    typed = esc(question); linkless = localonly; answer.innerHTML = md(localonly ? raw : noSourceList(raw)); answer.classList.remove("busy"); answer.removeAttribute("aria-busy");
+    typed = esc(question); linkless = localonly || replay; answer.innerHTML = md(linkless ? raw : noSourceList(raw)); answer.classList.remove("busy"); answer.removeAttribute("aria-busy");
     if (answer.querySelector("mark.pv")) {
       const lg = document.createElement("p"); lg.className = "marklegend";
       lg.innerHTML = L("<span>Hinterlegt</span> = erst bei Ihnen eingesetzt; die Cloud sah dort nur einen Platzhalter.",
                        "<span>Highlighted</span> = put in on your Mac only; the cloud only saw a placeholder there.");
       answer.after(lg);
     }
-    if (!localonly) for (const m of safeLinks(raw).matchAll(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g)) web(tokens(m[2]), plain(m[1]));  // titles from the answer
+    if (!localonly && !replay) for (const m of safeLinks(raw).matchAll(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g)) web(tokens(m[2]), plain(m[1]));  // titles from the answer
     if (how === "Abgebrochen." && !raw.trim())
       alert(L("Abgebrochen", "Stopped"), L("Was bis dahin an die Cloud ging, steht im Datenschutz-Kasten.", "What went to the cloud until then is in the privacy box."), null, true, "notice");
     for (const c of cards.values()) {  // nothing may stay "angefordert" once the run is over
@@ -1246,13 +1320,16 @@ function addTurn(question) {
     };
     say(lbl(how));
   };
-  return { web, file, log, gate, fail, alert, render, done, stopping,
+  const api_ = { web, file, log, gate, fail, alert, render, done, stopping,
            anonymized: (list) => { items = list; privacy(); },
            sentTexts: (list) => { outbox = list; privacy(); },
            localOnly: () => { localonly = true; privacy(); },
            // sent: something went out before the run ended early (the outbox says so; without it, the steps do)
            failed: (sent = steplist.children.length > 0) => { incomplete = sent; notRun = !sent; privacy(); },
+           restored: () => { replay = true; privacy(); }, relang: () => privacy(),
            audited: (a) => { audit = a; privacy(); } };
+  turns.push(api_);
+  return api_;
 }
 
 // the composer is fixed at the bottom; its height changes (labels, long input, attachments), so the thread
@@ -1284,7 +1361,7 @@ function syncState() {
 }
 $("privmode").addEventListener("click", () => {
   privateMode = !privateMode;
-  $("privmode").setAttribute("aria-pressed", String(privateMode));
+  $("privmode").setAttribute("aria-pressed", String(privateMode)); $("privmode").setAttribute("aria-checked", String(privateMode));
   document.body.classList.toggle("private", privateMode);
   document.querySelector(".cloudname").hidden = privateMode; $("cloudoff").hidden = !privateMode;
   $("webtool").disabled = privateMode;
@@ -1342,9 +1419,10 @@ async function ask(question, note = "") {
       L("hybrid beantwortet eine Frage nach der anderen, vielleicht in einem anderen Fenster. Warten Sie kurz und fragen Sie dann nochmals.",
         "hybrid answers one question at a time, perhaps in another window. Wait a moment, then ask again."), null, true, "notice");
     else t.alert(L("Verbindung zum hybrid-Server unterbrochen", "Connection to the hybrid server lost"),
-      L("In der hybrid-App: Menü «Hybrid» › «Backend neu starten». Im Browser: hybrid neu starten und diese Seite neu laden.",
+      L("In der hybrid-App: Menü «Hybrid» › «Backend neu starten» startet hybrid neu. Im Browser: hybrid neu starten und diese Seite neu laden.",
         "In the hybrid app: menu “Hybrid” › “Backend neu starten”. In the browser: restart hybrid and reload this page."),
       `${err.message} – ${L("im Terminal", "in the terminal")}: hybrid --ui`, false);
+    if (!busyElsewhere) checkLocal();
   } finally {
     t.done(raw, how);
     setRunning(false);
@@ -1442,6 +1520,7 @@ for (const b of document.querySelectorAll("[data-q]")) {
     $("folderpanel").hidden = true; $("foldersbtn").setAttribute("aria-expanded", "false");
   });
 }
+const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>';
 async function loadHistory() {
   try {
     const res = await api("/history");
@@ -1451,19 +1530,26 @@ async function loadHistory() {
     const nav = $("history");
     nav.innerHTML = "";
     $("clearhist").hidden = list.length === 0;
+    const dayOf = (ts) => String(ts || "").slice(0, 10), iso = (d) => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+    const today = iso(new Date()), yesterday = iso(new Date(Date.now() - 864e5));
+    let group = null;
     for (const c of list) {
+      const g = dayOf(c.updated_at) === today ? L("Heute", "Today") : dayOf(c.updated_at) === yesterday ? L("Gestern", "Yesterday") : L("Älter", "Earlier");
+      if (g !== group) { const h = document.createElement("h3"); h.className = "hgroup"; h.textContent = group = g; nav.append(h); }
       const row = document.createElement("div");
       row.className = "hrow" + (c.id === conv ? " active" : "");
       const btn = document.createElement("button");
       btn.type = "button"; btn.className = "hopen";
-      btn.textContent = (c.local_only ? "🔒 " : "") + (c.title || c.id);
-      btn.title = `${c.title || c.id} (${c.turn_count || 0})`;
+      if (c.local_only) { btn.innerHTML = LOCK; btn.classList.add("priv"); }  // our own lock, not an emoji
+      btn.append(c.title || c.id);
+      btn.title = `${c.title || c.id} (${c.turn_count || 0})` + (c.local_only ? L(" – Privat-Modus", " – Private mode") : "");
       btn.addEventListener("click", () => openConversation(c.id));
       const del = document.createElement("button");
       del.type = "button"; del.className = "hdel"; del.textContent = "×";
       del.setAttribute("aria-label", L("Gespräch löschen", "Delete conversation"));
       del.addEventListener("click", async (e) => {
         e.stopPropagation();
+        if (running || !confirm(L(`«${c.title || c.id}» löschen?`, `Delete “${c.title || c.id}”?`))) return;
         await api("/history/delete", { id: c.id });
         if (c.id === conv) { await leave(); resetView(); }
         loadHistory();
@@ -1482,10 +1568,14 @@ async function openConversation(id) {
     await leave(data.id || id);
     if (document.body.classList.contains("home")) document.body.append($("dock"));
     document.body.classList.remove("home");
-    fetchOff(false);
-    $("thread").innerHTML = "";
+    // the next cloud question gets the saved turns as context, and the server then allows no web pages: say so now
+    fetchOff((data.turns || []).some((turn) => !turn.local_only));
+    // a private conversation continues private; switching to the cloud stays the user's own click
+    if (data.local_only && !privateMode) $("privmode").click();
+    $("thread").innerHTML = ""; turns.length = 0;
     for (const turn of data.turns || []) {
       const t = addTurn(turn.question || "");
+      t.restored();
       if (turn.local_only) t.localOnly();
       const ans = turn.answer || "";
       t.render(ans);
@@ -1522,7 +1612,7 @@ function fetchOff(on) {
 }
 function resetView() {
   fetchOff(false); $("q").style.height = "";
-  $("thread").innerHTML = "";
+  $("thread").innerHTML = ""; turns.length = 0;
   $("hero").append($("dock"));
   document.body.classList.add("home");
   $("q").placeholder = ph(true); $("q").focus();
@@ -1536,7 +1626,7 @@ const fill = (c) => {
   for (const r of sf.language) r.checked = r.value === (c.language || LANG);
   for (const r of sf.cloud) r.checked = r.value === c.cloud;
   sf.cloud_model.value = c.cloud_model; sf.local_url.value = c.local_url; sf.local_model.value = c.local_model;
-  sf.local_api_key.value = ""; sf.clear_api_key.checked = false;
+  sf.local_api_key.value = ""; sf.clear_api_key.checked = false; sf.save_history.checked = c.save_history !== false;
   sf.local_api_key.placeholder = c.local_api_key_set ? L("gespeichert – leer lassen, um ihn zu behalten", "saved – leave empty to keep it") : L("kein Key gespeichert", "no key saved");
   $("clearkey").hidden = !c.local_api_key_set;
   $("remote").hidden = true; sf.confirm_remote.checked = false;
@@ -1564,7 +1654,7 @@ $("openaudit").addEventListener("click", async () => {
   $("auditlist").innerHTML = r.entries.length ? `<table><thead><tr>${AUDIT_HEAD()}</tr></thead><tbody>${
     groups.reverse().map((g) => `<tr class="group"><td colspan="5">${g[0].tool === "prompt" && (g[0].paths || [])[0] ? esc(g[0].paths[0].slice(0, 60)) + (g[0].paths[0].length > 60 ? " …" : "") + " · " : g[0].tool === "prompt" ? L("Frage · ", "Question · ") : L("Ohne Frage · ", "No question · ")}${esc(day(g[0].ts))}</td></tr>` +
       g.map((e) => `<tr><td>${esc((e.ts || "").slice(11, 16))}</td><td>${esc(toolName(e.tool))}</td><td>${esc(what(e))}</td><td>${esc(fmtSize(e))}</td><td>${e.redacted}</td></tr>`).join("")).join("")
-  }</tbody></table>` + (r.total > r.entries.length ? `<p class="fine">${L(`Die letzten ${r.entries.length} von ${r.total} Einträgen. Alle stehen in der Datei unten.`, `The last ${r.entries.length} of ${r.total} entries. All of them are in the file below.`)}</p>` : "")
+  }</tbody></table>` + (r.total > r.entries.length ? `<p class="fine">${L(`Die letzten ${r.entries.length} von ${r.total} Einträgen. Ältere stehen in der Datei unten und in ihrer Vorgängerin mit der Endung «.1».`, `The last ${r.entries.length} of ${r.total} entries. All of them are in the file below.`)}</p>` : "")
     : `<p class="note">${L("Das Protokoll ist leer.", "The audit log is empty.")}</p>`;
   $("auditdlg").showModal();
 });
@@ -1582,8 +1672,8 @@ async function loadFolders() {
     b.setAttribute("aria-label", `${f.name}: ${f.connected ? L("verbunden, zum Trennen klicken", "connected, click to disconnect") : L("nicht verbunden, zum Verbinden klicken", "not connected, click to connect")}`);
     b.innerHTML = FOLDER_ART + CHECK + `<span class="fname"></span><span class="fcount"></span>`;
     b.querySelector(".fname").textContent = f.name;
-    b.querySelector(".fcount").textContent = f.connected ? L("Freigegeben ✓", "Connected ✓") : f.items === null ? L("Zugriff erlauben", "Allow access") : L("Freigeben", "Connect");
-    if (f.connected) { const x = document.createElement("span"); x.className = "fremove"; x.textContent = L("Entfernen", "Disconnect"); b.append(x); }
+    b.querySelector(".fcount").textContent = f.connected ? L("Verbunden ✓", "Connected ✓") : f.items === null ? L("Zugriff erlauben", "Allow access") : L("Verbinden", "Connect");
+    if (f.connected) { const x = document.createElement("span"); x.className = "fremove"; x.textContent = L("Trennen", "Disconnect"); b.append(x); }
     b.onclick = () => setFolder(f.path, !f.connected, f.name);
     return b;
   }));
@@ -1591,7 +1681,7 @@ async function loadFolders() {
   $("fmsg").className = "fmsg";
   $("fmsg").textContent = on ? L(`hybrid liest nur ${on === 1 ? "den grünen Ordner" : "die " + on + " grünen Ordner"} – nichts sonst auf Ihrem Mac. Anhänge gelten nur für ein Gespräch.`,
                                  `hybrid only reads ${on === 1 ? "the green folder" : "the " + on + " green folders"} – nothing else on your Mac. Attachments belong to one conversation only.`)
-                            : L("Kein Ordner freigegeben – hybrid sieht keine Dateien.", "No folder connected – hybrid sees no files.");
+                            : L("Kein Ordner verbunden – hybrid sieht keine Dateien.", "No folder connected – hybrid sees no files.");
   connectedFolders = r.folders.filter((f) => f.connected).map((f) => f.name);
   return connectedFolders;
 }
@@ -1624,6 +1714,7 @@ function suggestFor(names) {
   q.value = suggested; q.style.height = ""; if (suggested) q.style.height = q.scrollHeight + "px";
   if (suggested) say(L("Vorschlag in der Eingabe: ", "Suggestion in the input: ") + suggested);
 }
+$("fr-btn").addEventListener("click", () => { if ($("folderpanel").hidden) $("foldersbtn").click(); $("choosefolder").focus(); });
 $("foldersbtn").addEventListener("click", async () => {
   const open = $("folderpanel").hidden;
   $("folderpanel").hidden = !open; $("foldersbtn").setAttribute("aria-expanded", String(open));
@@ -1661,6 +1752,7 @@ async function loadInfo() {
       ? `${names} – ${r.capped ? "500+" : r.files} ${unit}`
       : (LANG === "en" ? "No folder connected" : "Kein Ordner verbunden");
     $("folderrow").title = r.folders.map((f) => f.path).join("\n");
+    $("firstrun").hidden = connectedFolders.length > 0;
     const dev = r.local_host && `«${r.local_host.split(".")[0]}»`;  // rogers-mac-mini.tail….ts.net -> «rogers-mac-mini»
     DEV = dev ? { left: L(`diesen Mac und das Gerät ${dev}`, `this Mac and the device ${dev}`), on: L(`diesem Mac und dem Gerät ${dev}`, `this Mac and the device ${dev}`), host: dev, full: r.local_host }
               : { left: L("Ihren Mac", "your Mac"), on: L("dem Mac", "your Mac"), host: null, full: null };
@@ -1670,9 +1762,10 @@ async function loadInfo() {
       : I18N[LANG].how1;
     $("howlocal").title = r.local_host || "";
     const n = r.upload_anyway || 0, en = LANG === "en";
-    $("rulestxt").textContent = [r.strict && (en ? "Strict mode: no web search after file access" : "Strikter Modus: keine Websuche nach Dateizugriff"),
-      n && (en ? `${n} exception rule${n === 1 ? "" : "s"}: matching files go to the cloud unchecked` : `${n} Ausnahme${n === 1 ? "" : "n"}: passende Dateien gehen ungeprüft an die Cloud`)].filter(Boolean).join(" · ");
-    $("rulesrow").hidden = !r.strict && !n; $("rulesrow").classList.toggle("warnrow", n > 0);
+    $("stricttxt").textContent = r.strict ? L("Strikter Modus: keine Websuche nach Dateizugriff", "Strict mode: no web search after file access") : "";
+    $("rulestxt").textContent = n ? L(`${n} Ausnahme${n === 1 ? "" : "n"}: passende Dateien gehen ungeprüft an die Cloud`, `${n} exception rule${n === 1 ? "" : "s"}: matching files go to the cloud unchecked`) : "";
+    $("strictrow").hidden = !r.strict; $("rulesrow").hidden = !n;
+    document.body.classList.toggle("remote", !!dev);
   } catch {}
 }
 applyLang(LANG);
@@ -1732,7 +1825,7 @@ sf.addEventListener("submit", async (e) => {
   const m = $("savemsg"); m.className = "msg"; m.textContent = L("Speichere …", "Saving …");
   const before = CLOUD;
   const res = await api("/settings", { language: sf.language.value, cloud: sf.cloud.value, cloud_model: sf.cloud_model.value, local_url: sf.local_url.value,
-    local_model: sf.local_model.value, local_api_key: sf.local_api_key.value, clear_api_key: sf.clear_api_key.checked,
+    local_model: sf.local_model.value, local_api_key: sf.local_api_key.value, clear_api_key: sf.clear_api_key.checked, save_history: sf.save_history.checked,
     confirm_remote: sf.confirm_remote.checked });
   const r = await res.json();
   if (!res.ok) {
@@ -1756,6 +1849,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "/" && !/^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); $("q").focus(); }
 });
 loadHistory();
+api("/new", {}).catch(() => {});
 </script>
 </body>
 </html>

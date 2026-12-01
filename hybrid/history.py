@@ -48,12 +48,13 @@ def _ensure_dir() -> Path:
     return d
 
 
-def _prune_old() -> None:
+def _prune_old(max_age_days: int | None = None) -> None:
     d = history_dir()
     if not d.is_dir():
         return
     files = sorted(d.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-    for old in files[MAX_CONVERSATIONS:]:
+    too_old = time.time() - max_age_days * 86400 if max_age_days else None
+    for old in [f for i, f in enumerate(files) if i >= MAX_CONVERSATIONS or (too_old and f.stat().st_mtime < too_old)]:
         try:
             old.unlink()
         except OSError:
@@ -67,6 +68,8 @@ def save_turn(
     *,
     local_only: bool = False,
     cloud: str = "",
+    known: list[list[str]] | None = None,
+    max_age_days: int | None = None,
 ) -> dict | None:
     """Append a completed turn to the conversation's local JSON file (0o600)."""
     if not _valid_id(conv_id):
@@ -107,8 +110,12 @@ def save_turn(
             "local_only": bool(local_only),
             "cloud": cloud,
         })
+        # [label, value] of the private values this conversation used. The file holds them in the answers anyway;
+        # listed, a resumed conversation can make them known to the gate again before anything goes to a cloud.
+        seen = [list(k) for k in data.get("known", []) if isinstance(k, list) and len(k) == 2]
+        data["known"] = seen + [list(k) for k in (known or []) if list(k) not in seen]
         _write_private_file(p, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
-        _prune_old()
+        _prune_old(max_age_days)
         return data
 
 
@@ -129,7 +136,7 @@ def load_conversation(conv_id: str) -> dict | None:
         return data
 
 
-def list_conversations(limit: int = 50) -> list[dict]:
+def list_conversations(limit: int = MAX_CONVERSATIONS) -> list[dict]:
     """Return metadata for saved conversations, newest first."""
     with _LOCK:
         d = history_dir()

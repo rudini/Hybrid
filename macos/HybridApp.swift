@@ -53,6 +53,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         config.preferences.setValue(true, forKey: "developerExtrasEnabled")
         let contentController = WKUserContentController()
         contentController.add(RetryHandler { [weak self] in self?.restartBackend() }, name: "hybridRetry")
+        // The page runs under a transparent title bar; this class lets its CSS keep the traffic lights free.
+        contentController.addUserScript(WKUserScript(
+            source: "document.documentElement.classList.add('macapp')",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.userContentController = contentController
 
         webView = WKWebView(frame: .zero, configuration: config)
@@ -63,12 +67,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         let frame = NSRect(x: 0, y: 0, width: 1280, height: 860)
         window = NSWindow(
             contentRect: frame,
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "Hybrid"
-        window.minSize = NSSize(width: 860, height: 600)
+        window.titleVisibility = .hidden            // the page shows the name; the sidebar runs to the top edge
+        window.titlebarAppearsTransparent = true
+        window.minSize = NSSize(width: 900, height: 600)  // above the page's 860px single-column breakpoint
         window.center()
         window.setFrameAutosaveName("HybridMainWindow")
         window.contentView = webView
@@ -85,6 +91,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "Über Hybrid", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Einstellungen …", action: #selector(openSettings), keyEquivalent: ",")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Neu laden", action: #selector(reloadPage), keyEquivalent: "r")
         appMenu.addItem(withTitle: "Backend neu starten", action: #selector(restartBackend), keyEquivalent: "")
@@ -131,6 +139,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
         NSApp.mainMenu = mainMenu
         NSApp.windowsMenu = windowMenu
+    }
+
+    @objc private func openSettings() {
+        webView.evaluateJavaScript("document.querySelector('[data-settings]:not(:disabled)')?.click()", completionHandler: nil)
     }
 
     @objc private func reloadPage() {
@@ -234,7 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
             let proc = Process()
             proc.executableURL = exe
-            var args = ["--ui", "--no-open", "--no-cwd"]  // no folder is connected until the user picks one
+            var args = ["--ui", "--no-open", "--no-cwd", "--exit-with-parent"]  // no folder is connected until the user picks one
             for dir in self.extraDirs {
                 args.append(contentsOf: ["--dir", dir])
             }
@@ -328,7 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         stderrPipe?.fileHandleForReading.readabilityHandler = nil
         if let proc = backendProcess, proc.isRunning {
             proc.terminate()
-            let deadline = Date().addingTimeInterval(2.0)
+            let deadline = Date().addingTimeInterval(5.0)  // the backend stops its cloud CLI (up to 1.5 s) and removes uploads first
             while proc.isRunning && Date() < deadline {
                 Thread.sleep(forTimeInterval: 0.05)
             }

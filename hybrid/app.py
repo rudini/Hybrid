@@ -976,6 +976,22 @@ class Session:
         self.audit("prompt", [out[:80]], len(out), n)  # the start of what went out, to find the question again
         return self._release(out, "Ihre Frage", n)
 
+    def redact_recap(self, turns: list[str], each: int = 900, total: int = 4000) -> str:
+        """Earlier turns of a saved conversation, as context for the cloud. Checked like a local result (no firm
+        exemption), and cut only after the check: a cut before it could split a value so it is no longer recognised."""
+        parts, n = [], 0
+        for turn in turns:
+            text = unicodedata.normalize("NFC", turn)
+            out, k = self._redact(text, name_spans(self.gate, text) + loose_id_spans(text), "Gespeichertes Gespräch")
+            parts.append(out[:each])
+            n += k
+        while len(parts) > 1 and sum(len(p) + 2 for p in parts) > total:
+            parts.pop(0)
+        recap = "\n\n".join(parts)
+        self.audit("recap", [], len(recap), n)
+        self._lock_fetch()  # the saved answers may hold file contents
+        return self._release(recap, "Kontext aus dem gespeicherten Gespräch", n)
+
     def read_file(self, path: str) -> str:
         p = resolve(self._expand_alias(self.pseudo.restore(path)), self.roots)
         if matches(p, self.cfg["always_local"]):  # before reading: a file on the list is not even parsed
@@ -1797,6 +1813,7 @@ def main() -> None:
     ap.add_argument("--lang", choices=("de", "en"), help="interface language: de (Deutsch) or en (English)")
     ap.add_argument("--strict", action="store_true", help="strict privacy mode: also block web search after file access")
     ap.add_argument("--no-cwd", action="store_true", help="do not connect the current directory (only --dir folders)")
+    ap.add_argument("--exit-with-parent", action="store_true", help="exit when the launching process is gone (the macOS app)")
     ap.add_argument("--stop-gate", action="store_true", help="stop the resident Privacy Gate process")
     args = ap.parse_args()
     if args.stop_gate:
@@ -1847,6 +1864,15 @@ def main() -> None:
     workdir = tempfile.mkdtemp(prefix="hybrid-")  # empty: the cloud agent has nothing to read here
     for sig in (signal.SIGTERM, signal.SIGHUP):  # the macOS app quits us with SIGTERM: run the cleanup below
         signal.signal(sig, lambda *_: sys.exit(0))
+    if args.exit_with_parent:  # a crashed or force-quit app sends no signal: without it we would serve on, uploads and all
+        parent = os.getppid()
+
+        def watch_parent() -> None:
+            while os.getppid() == parent:
+                time.sleep(2)
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        threading.Thread(target=watch_parent, daemon=True).start()
     session_id, first = str(uuid.uuid4()), True
     session.fetch_lock = Path(tempfile.mkdtemp()) / "nofetch"
     try:

@@ -57,6 +57,8 @@ DEFAULTS = {
     "allowed_folders": [],  # extra folders the UI suggests as tiles (Desktop, Documents, Downloads always)
     "strict_privacy": False,  # when True, also block WebSearch once file contents entered the conversation
     "language": "de",  # UI/TUI language: "de" (Deutsch) | "en" (English)
+    "save_history": True,  # keep conversations in ~/.hybrid/conversations (real values, private mode too)
+    "history_days": 90,  # saved conversations older than this are removed
 }
 
 

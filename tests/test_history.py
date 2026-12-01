@@ -108,6 +108,37 @@ with tempfile.TemporaryDirectory() as tmp:
                 recap, locked = sent[-1]
                 assert "Dritte Frage" in recap and "Wolke" in recap and "Erste Frage" not in recap and "Antwort #" not in recap, recap
                 assert locked, "a resumed conversation must not fetch web pages"
+
+                # 6) Resume with a gate that finds nothing (worst case): values the conversation replaced before are
+                #    known again from its file, so they go out as placeholders; turns sent to another cloud stay here
+                class BlindGate:
+                    def scan(self, text):
+                        return [], False
+                long_tail = "x" * 880  # pushes the IBAN across the cut: it must be replaced before the cut, not after
+                history.save_turn("session-resume01", "Lohn von Rahel Zwahlen?", long_tail + " CH93 0076 2011 6238 5295 7",
+                                  cloud=cfg["cloud"], known=[["PERSON", "Rahel Zwahlen"], ["ACCOUNT", "CH93 0076 2011 6238 5295 7"],
+                                                             ["FILE", "Lohn_Zwahlen_Rahel"]])
+                history.save_turn("session-resume01", "Für die andere Cloud", "GEHEIM-ANDERE-CLOUD", cloud="nicht-" + cfg["cloud"])
+                blind = app.Session(cfg, [tmp_path], BlindGate())
+                r5 = SessionRunner(cfg, blind, BlindGate(), "http://127.0.0.1:9", str(tmp_path))
+                with r5:
+                    q5 = r5.start_turn("Und Lohn_Zwahlen_Rahel.pdf?", "session-resume01")
+                    events = []
+                    while (ev := q5.get()) is not None:
+                        events.append(ev)
+                out_prompt = sent[-1][0]
+                for leak in ("Zwahlen", "Rahel", "CH93", "6238", "GEHEIM-ANDERE-CLOUD"):
+                    assert leak not in out_prompt, (leak, out_prompt)
+                assert "[PERSON_1]" in out_prompt and "[FILE_1].pdf" in out_prompt, out_prompt
+                labels = [i["label"] for e in events if e["type"] == "outbox" for i in e["items"]]
+                assert "Kontext aus dem gespeicherten Gespräch" in labels, labels  # the user sees the recap as its own entry
+                # 7) saving can be turned off
+                r6 = SessionRunner(cfg | {"save_history": False}, blind, BlindGate(), "http://127.0.0.1:9", str(tmp_path))
+                with r6:
+                    q6 = r6.start_turn("Nicht speichern", "session-nosave01")
+                    while q6.get() is not None:
+                        pass
+                assert history.load_conversation("session-nosave01") is None
             finally:
                 app.cloud_command, app.AUDIT_PATH = orig_cmd, orig_audit
         finally:

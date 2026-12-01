@@ -185,6 +185,11 @@ with tempfile.TemporaryDirectory() as d:
     except ValueError as e:
         assert str(e).startswith("REMOTE: ")
     ui.apply_settings(cfg, {"local_url": "https://api.example.com/v1", "confirm_remote": True}, cfgp)
+    # the history switch and the retention period survive a save as bool and int, not as strings
+    ui.apply_settings(cfg, {"save_history": False}, cfgp)
+    saved_cfg = ui.tomllib.loads(cfgp.read_text())
+    assert cfg["save_history"] is False and saved_cfg["save_history"] is False and saved_cfg["history_days"] == 90, saved_cfg
+    assert ui.public_settings(cfg)["save_history"] is False
     assert ui.on_this_side("https://box.tail1.ts.net/v1") and ui.on_this_side("http://192.168.1.4:1234/v1")
     sent = {}
     ui.urllib.request.urlopen = lambda req, timeout: sent.update(h=dict(req.headers)) or (_ for _ in ()).throw(OSError("x"))

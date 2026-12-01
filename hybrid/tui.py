@@ -46,6 +46,15 @@ _BARE_URL_RE = re.compile(r"https?://(?:[^\s)\ue000]|\ue000[^\ue001]*\ue001)+")
 _ANGLE_URL_RE = re.compile(r"((?:\]\(|^ {0,3}\[[^\]\n]+\]:)\s*<)((?:[^>\n\ue000]|\ue000[^\ue001]*\ue001)*)", re.M)
 _TOKEN_RE = re.compile(r"\[[A-Z]+_\d+\]")
 
+# a restore marker in a link target, raw or as the Markdown parser percent-encodes it
+_MARK_IN_LINK_RE = re.compile(r"[\ue000-\ue002]|%EE%80%8[0-2]", re.I)
+
+
+def _unlink(style):
+    """Drop the terminal hyperlink (OSC 8) from a style whose target carries a restored private value."""
+    return style.update_link(None) if style and style.link and _MARK_IN_LINK_RE.search(style.link) else style
+
+
 COMMANDS = i18n.COMMANDS["de"]
 
 CLOUD_MODEL_HINTS: dict[str, list[tuple[str, str]]] = {
@@ -234,11 +243,14 @@ class MarkedMarkdown:
         in_mark = False
         for seg in console.render(md, options):
             text, style, control = seg
+            # The regex pass in _encode covers the usual link forms; this is the exact rule for all others
+            # (balanced or escaped parens, autolinks, other schemes, titles): such a link is not clickable.
+            style = _unlink(style)
             if control or (MARK_START not in text and MARK_END not in text):
                 if in_mark and not control:
                     yield Segment(text, (style + MARK_STYLE) if style else MARK_STYLE)
                 else:
-                    yield seg
+                    yield Segment(text, style, control)
                 continue
             buf: list[str] = []
             for ch in text:
@@ -518,6 +530,8 @@ class TuiApp:
             lines.append(f"[#B45F06]{self.t('banner_home_warn')}[/]")
         if self.cfg.get("cloud") == "opencode":
             lines.append(f"[dim]{self.t('banner_opencode_note')}[/]")
+        if self.cfg.get("save_history", True):
+            lines.append(f"[dim]{self.t('banner_history')}[/]")
 
         body = Text.from_markup("\n".join(lines))
         self.console.print(Panel(body, box=box.ROUNDED, border_style="dim", padding=(0, 2), expand=False))
@@ -1067,7 +1081,8 @@ class TuiApp:
                     return True
                 limit = int(arg) if arg.isdigit() and int(arg) > 0 else 15
                 entries, bad_lines = [], 0
-                for raw in reversed(app.AUDIT_PATH.read_text(encoding="utf-8", errors="replace").splitlines()[-limit:]):
+                all_lines = app.AUDIT_PATH.read_text(encoding="utf-8", errors="replace").splitlines()
+                for raw in reversed(all_lines[-limit:]):
                     if not raw.strip():
                         continue
                     try:
@@ -1075,6 +1090,8 @@ class TuiApp:
                     except ValueError:
                         bad_lines += 1
                 title = f"Audit-Log ({app.AUDIT_PATH})" if self.lang == "de" else f"Audit Log ({app.AUDIT_PATH})"
+                if len(all_lines) > limit:
+                    title += " · " + self.t("audit_cut", n=limit, total=len(all_lines))
             if not entries and not bad_lines:
                 self.console.print(self.t("audit_empty"))
                 return True
@@ -1107,54 +1124,63 @@ class TuiApp:
 
         if cmd == "/history":
             sub_parts = arg.split()
+            sure = bool(sub_parts) and sub_parts[-1].lower() == "yes"  # deleting needs it, like /audit clear
             if sub_parts and sub_parts[0].lower() == "clear":
-                n_del = history.clear_history()
-                msg = f"[dim]{n_del} gespeicherte Gespräche gelöscht.[/]\n" if self.lang == "de" else f"[dim]Deleted {n_del} saved conversation(s).[/]\n"
-                self.console.print(msg)
+                if not sure:
+                    self.console.print(self.t("history_clear_confirm"))
+                    return True
+                self.console.print(self.t("history_cleared", n=history.clear_history()))
                 return True
             convs = history.list_conversations(limit=25)
             if sub_parts and sub_parts[0].lower() in ("delete", "del", "rm") and len(sub_parts) > 1 and sub_parts[1].isdigit():
                 idx = int(sub_parts[1]) - 1
                 if 0 <= idx < len(convs):
+                    if not sure:
+                        self.console.print(self.t("history_rm_confirm", n=idx + 1))
+                        return True
                     cid = convs[idx]["id"]
                     history.delete_conversation(cid)
                     self.runner.convs.pop(cid, None)
-                    msg = f"[dim]Gespräch #{idx + 1} gelöscht.[/]\n" if self.lang == "de" else f"[dim]Deleted conversation #{idx + 1}.[/]\n"
-                    self.console.print(msg)
+                    self.console.print(self.t("history_deleted", n=idx + 1))
                     return True
             if sub_parts and sub_parts[0].isdigit():
                 idx = int(sub_parts[0]) - 1
                 if not (0 <= idx < len(convs)):
-                    msg = "[red]Ungültige Gesprächsnummer.[/]\n" if self.lang == "de" else "[red]Invalid conversation number.[/]\n"
-                    self.console.print(msg)
+                    self.console.print(self.t("history_bad_number"))
                     return True
                 data = history.load_conversation(convs[idx]["id"])
                 if not data:
                     return True
+                # like /new: placeholders, counters and cloud sessions of the conversation before must not carry over
+                self.runner.reset_session()
                 self.conv_id = data["id"]
-                self.runner.convs.pop(self.conv_id, None)
-                hdr = f"[bold]Gespräch fortgesetzt:[/] {_esc(data.get('title', ''))}" if self.lang == "de" else f"[bold]Resumed conversation:[/] {_esc(data.get('title', ''))}"
-                self.console.print(hdr)
+                self.fetch_locked = False
+                self.detected_cloud_model = ""
+                self.last_privacy = []
+                self.last_outbox = []
+                self.last_audit = []
+                self.console.print(f"[bold]{self.t('history_resumed')}[/] {_esc(data.get('title', ''))}")
                 for turn in data.get("turns", []):
                     self.console.print(Text(f"❯ {_safe(turn.get('question', ''))}", style="bold"))
                     self.console.print(MarkedMarkdown(str(turn.get("answer", "")), hyperlinks=False))
                 self.console.print()
                 return True
+            saving = self.cfg.get("save_history", True)
             if not convs:
-                msg = "[dim]Noch keine gespeicherten Gespräche.[/]\n" if self.lang == "de" else "[dim]No saved conversations yet.[/]\n"
-                self.console.print(msg)
+                self.console.print(self.t("history_none" if saving else "history_off"))
                 return True
             tbl = Table(box=box.SIMPLE_HEAD, pad_edge=False)
             tbl.add_column("#", style="dim", justify="right", no_wrap=True)
-            tbl.add_column("Zeit" if self.lang == "de" else "Time", style="dim", no_wrap=True)
-            tbl.add_column("Gespräch" if self.lang == "de" else "Conversation")
-            tbl.add_column("Turns", style="dim", justify="right", no_wrap=True)
+            tbl.add_column(self.t("audit_col_time"), style="dim", no_wrap=True)
+            tbl.add_column(self.t("history_col_conv"))
+            tbl.add_column(self.t("history_col_turns"), style="dim", justify="right", no_wrap=True)
             for i, c in enumerate(convs, 1):
                 prefix = "🔒 " if c.get("local_only") else ""
                 tbl.add_row(str(i), _safe(c.get("updated_at", ""))[:16].replace("T", " "), Text(prefix + _safe(c.get("title", ""))), str(c.get("turn_count", 0)))
-            title = f"Verlauf ({history.history_dir()})" if self.lang == "de" else f"History ({history.history_dir()})"
-            hint = "/history <Nr> zum Fortsetzen · /history clear" if self.lang == "de" else "/history <num> to resume · /history clear"
-            self.console.print(Panel(tbl, title=f"[bold]{_esc(title)}[/]", subtitle=f"[dim]{hint}[/]", border_style="dim", box=box.ROUNDED))
+            title = self.t("history_title", path=history.history_dir())
+            self.console.print(Panel(tbl, title=f"[bold]{_esc(title)}[/]", subtitle=f"[dim]{self.t('history_hint')}[/]", border_style="dim", box=box.ROUNDED))
+            if not saving:
+                self.console.print(self.t("history_off"))
             return True
 
         if cmd == "/folders":
@@ -1470,6 +1496,8 @@ class TuiApp:
         return "/" not in first[1:]
 
     def run(self, initial_prompt: str = "") -> None:
+        # an older version wrote typed prompts here; history is in memory now, so the file only leaks old prompts
+        (app.gate_mod.HOME / "tui_history").unlink(missing_ok=True)
         prev_quiet = app.say_quiet
         app.say_quiet = True
         try:

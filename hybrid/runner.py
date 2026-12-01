@@ -13,7 +13,9 @@ import uuid
 from pathlib import Path
 
 from . import app, history
-from .core import Pseudonyms
+from .core import _SHORT, Pseudonyms
+
+_LABEL_OF = {short: label for label, short in _SHORT.items()}  # "PERSON" -> "private_person"
 
 MARK_START = "\ue000"
 MARK_SEP = "\ue002"
@@ -114,6 +116,17 @@ class SessionRunner:
             self.session.sent_this_turn.clear()
         if hasattr(self.session, "outbox"):
             self.session.outbox.clear()
+
+    def _save(self, conv_key: str, question: str, answer: str, **kw) -> None:
+        """Keep the turn on this Mac, unless the user turned that off or it holds a secret the cloud must never get."""
+        if not self.cfg.get("save_history", True):
+            return
+        try:
+            if self.gate is not None and app.hard_secrets(self.gate, f"{question}\n{answer}"):
+                return  # a key or card number typed in private mode is not written to disk either
+            history.save_turn(conv_key, question, answer, max_age_days=self.cfg.get("history_days") or None, **kw)
+        except Exception:  # saving is a convenience: a full disk or a gate hiccup must not fail the answer
+            pass
 
     def _emit_log(self, msg: str) -> None:
         q = self._sink["q"]
@@ -265,10 +278,7 @@ class SessionRunner:
                     c["local_msgs"] = working_msgs
                     clean_answer = _SPOOF_RE.sub("", answer)
                     q.put({"type": "text", "text": clean_answer})
-                    try:
-                        history.save_turn(conv_key, display_prompt, clean_answer, local_only=True)
-                    except OSError:
-                        pass
+                    self._save(conv_key, display_prompt, clean_answer, local_only=True)
                 return
             shown = app.hard_secrets(self.gate, prompt)
             if shown:
@@ -283,26 +293,24 @@ class SessionRunner:
             if c.get("locked"):  # the temp file may have been cleaned up; the memory decides
                 session.fetch_lock.parent.mkdir(parents=True, exist_ok=True)
                 session.fetch_lock.touch()
-            cloud_prompt = prompt
+            recap = ""
             if c["first"] and conv_key:
-                saved = history.load_conversation(conv_key)
-                # Private-mode turns never go to a cloud, not even as context for a later question.
-                shareable = [t for t in (saved or {}).get("turns", []) if not t.get("local_only")]
+                saved = history.load_conversation(conv_key) or {}
+                # The values this conversation replaced before are private values again: the pseudonym table was
+                # reset since, and a fresh detector pass alone would miss some of them (file names, reformatted ids).
+                for short, value in saved.get("known", []):
+                    session.pseudo.register(_LABEL_OF.get(str(short), "other_pii"), str(value))
+                # Private-mode turns never go to a cloud, and neither does what an earlier turn sent to another cloud.
+                shareable = [t for t in saved.get("turns", [])
+                             if not t.get("local_only") and t.get("cloud") == self.cfg.get("cloud")]
                 if shareable:
-                    # The recap holds answers with real values put back (file contents among them); the gate
-                    # re-checks it below, and the conversation counts as "files were shared": no WebFetch.
-                    c["locked"] = True
-                    session.fetch_lock.parent.mkdir(parents=True, exist_ok=True)
-                    session.fetch_lock.touch()
-                    recap_lines = []
-                    for t in shareable[-6:]:
-                        q_prev = str(t.get("question") or "")[:300]
-                        a_prev = str(t.get("answer") or "")[:600]
-                        recap_lines.append(f"User: {q_prev}\nAssistant: {a_prev}")
-                    recap = "\n\n".join(recap_lines)[-4000:]
-                    cloud_prompt = f"[Previous conversation context]\n{recap}\n\n[Current question]\n{prompt}"
+                    c["locked"] = True  # the saved answers may hold file contents: no WebFetch from here on
+                    recap = session.redact_recap(
+                        [f"User: {t.get('question') or ''}\nAssistant: {t.get('answer') or ''}" for t in shareable[-6:]])
+            sent_q = session.redact_prompt(prompt)
+            cloud_prompt = f"[Previous conversation context]\n{recap}\n\n[Current question]\n{sent_q}" if recap else sent_q
             cmd = app.cloud_command(
-                self.cfg, session.redact_prompt(cloud_prompt), self.mcp_url, self.workdir,
+                self.cfg, cloud_prompt, self.mcp_url, self.workdir,
                 c["id"], c["first"], session.fetch_lock,
             )
             stderr_chunks: list[str] = []
@@ -353,13 +361,12 @@ class SessionRunner:
                     q.put({"type": "error", "msg": f"{cloud} beendet mit Code {code}{suffix}"})
             else:
                 c["first"] = False
-                try:
-                    history.save_turn(
-                        conv_key, display_prompt, "".join(text_chunks),
-                        local_only=False, cloud=str(self.cfg.get("cloud", "")),
-                    )
-                except OSError:
-                    pass
+                answer = "".join(text_chunks)
+                used = set(_TOKEN_RE.findall(sent_q)) | {m[0] for m in _MARK_RE.findall(answer)} \
+                    | set(getattr(session, "sent_this_turn", ()))
+                values = dict(session.pseudo.value_of)
+                self._save(conv_key, display_prompt, answer, local_only=False, cloud=str(self.cfg.get("cloud", "")),
+                           known=[[t[1:].split("_")[0], values[t]] for t in sorted(used) if t in values])
         except Exception as exc:  # shown in the UI; the session keeps running
             q.put({"type": "error", "msg": f"{type(exc).__name__}: {exc}"})
         finally:
