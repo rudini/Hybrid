@@ -1731,6 +1731,7 @@ def _stream_codex(proc, workdir: Path, emit, on_tool, on_model=None) -> int:
     """Parse `codex exec --json` JSONL events: persist thread_id for scoped resume, audit tool/web events,
     and stream agent_message text cleanly."""
     seen: set[str] = set()
+    seen_results: set[str] = set()
     wrote, reported_model = False, ""
     for line in proc.stdout:
         try:
@@ -1768,6 +1769,16 @@ def _stream_codex(proc, workdir: Path, emit, on_tool, on_model=None) -> int:
                 elif itype == "web_search":
                     seen.add(item_id)
                     on_tool("WebSearch", {"query": str(item.get("query") or "")})
+            if on_tool and itype == "web_search" and etype == "item.completed" and item_id not in seen_results:
+                seen_results.add(item_id)
+                raw_res = json.dumps(item, ensure_ascii=False).replace('\\"', '"')
+                urls = [
+                    u.rstrip(".,;:!?)\"'\\")
+                    for u in re.findall(r"https?://[^\s\"'<>\\)\]]+", raw_res)
+                ]
+                urls = list(dict.fromkeys(u for u in urls if not u.startswith("http://127.0.0.1")))[:8]
+                if urls:
+                    on_tool("WebSearchResult", {"urls": urls})
         elif etype == "error" and ev.get("message"):
             say(str(ev["message"])[:300])
     emit("", final=True)
@@ -1780,7 +1791,7 @@ def _stream_agy(proc, workdir: Path, emit, on_tool, on_model=None) -> int:
     from .agy_hook import decide, hybrid_tool_call
 
     agents = workdir / ".agents"
-    seen, unsafe, reported_model = set(), "", ""
+    seen, seen_results, unsafe, reported_model = set(), set(), "", ""
     for line in proc.stdout:
         try:
             ev = json.loads(line)
@@ -1827,6 +1838,16 @@ def _stream_agy(proc, workdir: Path, emit, on_tool, on_model=None) -> int:
                     on_tool("WebSearch", {"query": args.get("query", "")})
                 elif name == "read_url_content":
                     on_tool("WebFetch", {"url": args.get("Url") or args.get("url") or ""})
+            if on_tool and name == "search_web" and step.get("state") == "DONE" and key not in seen_results:
+                seen_results.add(key)
+                raw_res = json.dumps(info, ensure_ascii=False).replace('\\"', '"')
+                urls = [
+                    u.rstrip(".,;:!?)\"'\\")
+                    for u in re.findall(r"https?://[^\s\"'<>\\)\]]+", raw_res)
+                ]
+                urls = list(dict.fromkeys(u for u in urls if not u.startswith("http://127.0.0.1")))[:8]
+                if urls:
+                    on_tool("WebSearchResult", {"urls": urls})
         if ev.get("event") == "result" and (ev.get("result") or {}).get("status") not in (None, "SUCCESS"):
             say((ev["result"].get("error") or ev["result"]["status"])[:300])
     emit("", final=True)
