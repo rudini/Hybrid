@@ -843,6 +843,14 @@ const marks = (html) => html.replace(MARKED, (_, tok, val) => `<mark class="pv" 
 const plain = (s) => s.replace(MARKED, "$2");   // for copying: the real values
 const tokens = (s) => s.replace(MARKED, "$1");  // inside a link: never a real value, so a click cannot carry one away
 
+// The cloud ends a web answer with a "Sources:" list of links. Each link already is a card above the answer and in
+// the Quellen tab, so the list is not shown again (copying still gives the full text). Only a pure link list is cut.
+function noSourceList(raw) {
+  const m = raw.match(/\n\s*(?:#{1,4}\s*)?\**(?:Sources|Quellen|Quellenangaben|References|Referenzen)\**\s*:?\**\s*\n([^]*)$/i);
+  if (!m) return raw;
+  const lines = m[1].split("\n").filter((l) => l.trim());
+  return lines.every((l) => /^\s*(?:[-*]|\d+\.)\s+.*https?:\/\//.test(l)) ? raw.slice(0, m.index).trimEnd() : raw;
+}
 let linkless = false;  // private mode: the answer has no placeholders, so a link could carry a raw value away
 // inside a link target a marked value (it may hold spaces or brackets) becomes its placeholder before the link is cut out
 const safeLinks = (s) => s.replace(/\]\(<?https?:\/\/(?:[^]*|[^\s)])*/g, tokens);
@@ -891,7 +899,7 @@ function md(src) {
 }
 
 const base = (p) => {
-  const s = String(p);
+  const s = String(p).normalize("NFC");  // macOS reports ä as a+¨, the cloud as ä: one file, one card
   if (s.includes("::")) {
     const [arc, inner] = s.split("::", 2);
     const arcName = arc.split("/").filter(Boolean).pop() || arc;
@@ -1000,7 +1008,9 @@ function addTurn(question) {
     let u; try { u = new URL(url); } catch { return; }
     if (!/^https?:$/.test(u.protocol)) return;
     const host = u.hostname.replace(/^www\./, "");
-    let a = cards.get(u.href);
+    // one card per page: http/https, www, a trailing slash or a #fragment are the same source
+    const key = "web:" + host + u.pathname.replace(/\/+$/, "") + u.search;
+    let a = cards.get(key);
     if (!a) {
       a = document.createElement("a");
       a.className = "card"; a.href = u.href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.title = u.href; a.dataset.host = host;
@@ -1009,7 +1019,7 @@ function addTurn(question) {
       // until the answer names the page: its path reads better than the bare site name
       const path = decodeURIComponent(u.pathname).replace(/\/+$/, "").split("/").filter(Boolean).pop() || "";
       a.querySelector(".t").textContent = path ? path.replace(/[-_]+/g, " ").replace(/\.\w{2,5}$/, "") : host;
-      cards.set(u.href, a); sources.append(a);
+      cards.set(key, a); sources.append(a);
     }
     if (title) a.querySelector(".t").textContent = title;
     renderStrip();
@@ -1193,13 +1203,13 @@ function addTurn(question) {
   let pending = false;
   const render = (raw) => {
     if (pending) return; pending = true;
-    requestAnimationFrame(() => { pending = false; typed = esc(question); linkless = localonly; answer.innerHTML = md(raw); });
+    requestAnimationFrame(() => { pending = false; typed = esc(question); linkless = localonly; answer.innerHTML = md(localonly ? raw : noSourceList(raw)); });
   };
   const stopping = () => { el.querySelector(".nowtxt").textContent = L("Wird gestoppt …", "Stopping …"); };
   const done = (raw, how) => {
     finished = true;
     el.classList.add("finished");
-    typed = esc(question); linkless = localonly; answer.innerHTML = md(raw); answer.classList.remove("busy"); answer.removeAttribute("aria-busy");
+    typed = esc(question); linkless = localonly; answer.innerHTML = md(localonly ? raw : noSourceList(raw)); answer.classList.remove("busy"); answer.removeAttribute("aria-busy");
     if (answer.querySelector("mark.pv")) {
       const lg = document.createElement("p"); lg.className = "marklegend";
       lg.innerHTML = L("<span>Hinterlegt</span> = erst bei Ihnen eingesetzt; die Cloud sah dort nur einen Platzhalter.",
