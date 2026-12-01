@@ -701,7 +701,7 @@ const I18N = {
     how2b: "Geprüft", how2: "Erkannte Namen, Nummern und Adressen werden ersetzt – automatisch, nicht lückenlos.",
     how3b: "Nur Platzhalter", how3: "Die Cloud sieht <span class='tok'>[PERSON_1]</span> statt Namen.",
     disclose: "Erkannte private Werte gehen nur als Platzhalter in die Cloud – ausser Firmennamen, die Sie selbst tippen",
-    privnote: "Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: <b>Privat</b> einschalten – dann geht nichts in die Cloud. Oder «Mandant A» statt des Firmennamens schreiben.",
+    privnote: "Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: <b>Nur lokal</b> einschalten – dann geht nichts in die Cloud. Oder «Mandant A» statt des Firmennamens schreiben.",
     auditTitle: "Protokoll: was diesen Mac verlassen hat", close: "Schliessen",
     setTitle: "Einstellungen", cloudLegend: "Online-KI (plant und sucht im Web)",
     localLegend: "Lokales Modell (liest Ihre Dateien)", testBtn: "Verbindung testen",
@@ -735,7 +735,7 @@ const I18N = {
     how2b: "Checked", how2: "Detected names, numbers, and addresses are replaced automatically (best-effort).",
     how3b: "Placeholders only", how3: "The cloud only sees <span class='tok'>[PERSON_1]</span> instead of names.",
     disclose: "Detected private values only go to the cloud as placeholders – except company names you type yourself",
-    privnote: "For payroll, health and tax data or client names: turn on <b>Private</b> – then nothing goes to the cloud. Or write “Client A” instead of the company name.",
+    privnote: "For payroll, health and tax data or client names: turn on <b>Local only</b> – then nothing goes to the cloud. Or write “Client A” instead of the company name.",
     auditTitle: "Audit log: what left this Mac", close: "Close",
     setTitle: "Settings", cloudLegend: "Cloud AI (plans and searches the web)",
     localLegend: "Local model (reads your files)", testBtn: "Test connection",
@@ -1193,7 +1193,7 @@ function addTurn(question) {
     // the counts behind the sentence (numbers only, so innerHTML is safe)
     const stat = (n, label, bad) => `<span class="stat${bad && n ? " bad" : ""}"><b>${n}</b>${label}</span>`;
     p.querySelector(".stats").innerHTML = !finished || notRun || replay ? "" : (localonly ? "" : stat(sent.length, L("ersetzt", "replaced")))
-      + stat(local.length, L("lokal", "local")) + (localonly ? "" : stat(cloud.length, L("an Cloud", "to cloud")) + stat(raw.length, L("ungeprüft", "unchecked"), true));
+      + stat(local.length, DEV.host ? L("Remote", "remote") : L("lokal", "local")) + (localonly ? "" : stat(cloud.length, L("an Cloud", "to cloud")) + stat(raw.length, L("ungeprüft", "unchecked"), true));
     const files = local.length + cloud.length + raw.length;
     p.querySelector(".sub").textContent = replay ? "" : summaries && !cloud.length && !raw.length
       ? (en ? `The files themselves stayed on ${DEV.on}; the local model processed them` + (DEV.host ? ` on the device ${DEV.host}.` : ".")
@@ -1206,10 +1206,20 @@ function addTurn(question) {
       : (finished ? L("Keine Dateien verwendet.", "No files used.") : "");
     const li = ([name, s]) => `<li><span class="badge ${s[0]}">${esc(s[2])}</span>${esc(name)}</li>`;
     const list = (rows, none) => rows.length ? `<ul>${rows.map(li).join("")}</ul>` : `<p class="empty">${none}</p>`;
-    el.querySelector(".pbody").innerHTML = `
-      <div><h4>${L("Ihre Frage", "Your question")}</h4><p>${en
+    const qExplain = replay
+      ? L("Gespeicherte Antwort aus dem Verlauf – die Einzeldetails dieser früheren Antwort wurden nicht mitgespeichert. Alle damaligen Übertragungen stehen im Protokoll.",
+          "Saved answer from history – per-turn details were not stored. All past transfers remain in the audit log.")
+      : localonly
+      ? (DEV.host
+        ? L(`Im Privat-Modus ging Ihre Frage ausschliesslich an Ihr lokales Modell auf ${esc(DEV.host)} – nichts ging an eine Online-KI.`,
+            `In Private mode your question went only to your local model on ${esc(DEV.host)} – nothing went to a cloud AI.`)
+        : L("Im Privat-Modus blieb Ihre Frage vollständig auf diesem Mac – nichts ging an eine Online-KI.",
+            "In Private mode your question stayed completely on this Mac – nothing went to a cloud AI."))
+      : (en
         ? `Checked automatically before sending to ${esc(CLOUD)}: detected private values only went out as placeholders (below, “Found in: Your question”). Company names you type yourself go out unchanged (otherwise the web search would find nothing). Passwords, keys and card numbers are blocked. What the check does not detect goes out the way you type it.`
-        : `Vor dem Senden an ${esc(CLOUD)} automatisch geprüft: erkannte private Werte gingen nur als Platzhalter raus (unten «Gefunden in: Ihre Frage»). Firmennamen, die Sie selbst tippen, gehen unverändert raus (sonst fände die Websuche nichts). Passwörter, Schlüssel und Kartennummern werden blockiert. Was die Prüfung nicht erkennt, geht so raus, wie Sie es tippen.`}</p></div>
+        : `Vor dem Senden an ${esc(CLOUD)} automatisch geprüft: erkannte private Werte gingen nur als Platzhalter raus (unten «Gefunden in: Ihre Frage»). Firmennamen, die Sie selbst tippen, gehen unverändert raus (sonst fände die Websuche nichts). Passwörter, Schlüssel und Kartennummern werden blockiert. Was die Prüfung nicht erkennt, geht so raus, wie Sie es tippen.`);
+    el.querySelector(".pbody").innerHTML = `
+      <div><h4>${L("Ihre Frage", "Your question")}</h4><p>${qExplain}</p></div>
       <div><h4>${DEV.host ? L(`Ging nicht in die Cloud – nur an das lokale Modell auf ${esc(DEV.host)}`, `Did not go to the cloud – only to the local model on ${esc(DEV.host)}`) : L("Hat Ihren Mac nicht verlassen", "Did not leave your Mac")}</h4>${list(local, L("Keine Datei.", "No file."))}</div>
       <div><h4>${L("Dateien als Text an die Cloud, nach automatischer Prüfung", "Files sent to the cloud as text, after the automatic check")}</h4>${list(cloud, summaries
         ? L("Keine Datei selbst – nur eine geprüfte Zusammenfassung (unten «Was genau an die Cloud ging»).", "No file itself – only a checked summary (below, “What exactly went to the cloud”).") : L("Keine Datei.", "No file."))}</div>
@@ -1231,7 +1241,7 @@ function addTurn(question) {
           <button class="btn save" type="button" data-save="${i}">${L("Als Textdatei speichern", "Save as text file")}</button></details>`).join("")}</div>` : ""}
       ${audit ? `<div><h4>${L("Protokoll dieser Antwort", "Audit log of this answer")}</h4>${audit.entries.length ? `<div class="scroll"><table>
         <thead><tr>${AUDIT_HEAD()}</tr></thead>
-        <tbody>${audit.entries.map((e) => `<tr><td>${esc((e.ts || "").slice(11, 16))}</td><td>${esc(toolName(e.tool))}</td><td>${esc(what(e))}</td><td>${esc(fmtSize(e))}</td><td>${e.redacted}</td></tr>`).join("")}</tbody>
+        <tbody>${audit.entries.map((e) => `<tr><td>${esc((e.ts || "").slice(11, 16))}</td><td>${esc(toolName(e.tool))}</td><td>${esc(what(e))}</td><td>${esc(fmtSize(e))}</td><td>${esc(String(e.redacted ?? 0))}</td></tr>`).join("")}</tbody>
         </table></div>` : `<p class="empty">${L("Keine Einträge.", "No entries.")}</p>`}
         <p class="fine">${L("Erfasst: Ihre Frage, Dateien, Dateilisten, Ergebnisse des lokalen Modells, Websuchen und Webseiten. Vollständiges Protokoll:",
                            "Recorded: your question, files, file lists, results of the local model, web searches and web pages. Full audit log:")} <code>${esc(audit.path)}</code></p></div>` : ""}`;
@@ -1252,9 +1262,12 @@ function addTurn(question) {
       const box = el.querySelector(".alerts");
       if (box && !box.querySelector(".vision-warn")) {
         const d = document.createElement("div");
-        d.className = "alert vision-warn";
-        d.innerHTML = L("<strong>Bilder nicht unterstützt</strong><p>Das aktuell geladene lokale Modell unterstützt keine Bildverarbeitung. Bitte wählen Sie in den <strong>Einstellungen</strong> oder auf Ihrem lokalen Server ein Vision-fähiges Modell (z.&nbsp;B. Qwen-VL / Gemma-Vision).</p>",
-          "<strong>Images not supported</strong><p>The local model currently loaded cannot process images. Choose a vision-capable model in <strong>Settings</strong> or on your local server (e.g. Qwen-VL / Gemma-Vision).</p>");
+        d.className = "alert vision-warn"; d.setAttribute("role", "alert");
+        d.innerHTML = `<div class="spot">${ICON.warn}</div><div><strong>${L("Bilder nicht unterstützt", "Images not supported")}</strong><p>${L(
+          "Das aktuell geladene lokale Modell unterstützt keine Bildverarbeitung. Bitte wählen Sie in den Einstellungen oder auf Ihrem lokalen Server ein Vision-fähiges Modell (z.&nbsp;B. Qwen-VL / Gemma-Vision).",
+          "The local model currently loaded cannot process images. Choose a vision-capable model in Settings or on your local server (e.g. Qwen-VL / Gemma-Vision)."
+        )}</p><div class="act"><button class="btn open-set" type="button">${L("Einstellungen öffnen", "Open settings")}</button></div></div>`;
+        d.querySelector(".open-set").addEventListener("click", () => openSettings());
         box.append(d);
       }
     }
@@ -1526,6 +1539,12 @@ async function loadHistory() {
     const res = await api("/history");
     if (!res.ok) return;
     const r = await res.json();
+    const sn = document.querySelector(".history .sidenote");
+    if (sn) {
+      sn.textContent = r.save_history === false
+        ? L("Verlauf deaktiviert (Gespräche werden nicht gespeichert).", "History off (conversations are not saved).")
+        : I18N[LANG].noSave;
+    }
     const list = r.conversations || [];
     const nav = $("history");
     nav.innerHTML = "";
@@ -1653,7 +1672,7 @@ $("openaudit").addEventListener("click", async () => {
   const day = (ts) => ts ? `${ts.slice(8, 10)}.${ts.slice(5, 7)}.${ts.slice(0, 4)}, ${ts.slice(11, 16)}` : "";
   $("auditlist").innerHTML = r.entries.length ? `<table><thead><tr>${AUDIT_HEAD()}</tr></thead><tbody>${
     groups.reverse().map((g) => `<tr class="group"><td colspan="5">${g[0].tool === "prompt" && (g[0].paths || [])[0] ? esc(g[0].paths[0].slice(0, 60)) + (g[0].paths[0].length > 60 ? " …" : "") + " · " : g[0].tool === "prompt" ? L("Frage · ", "Question · ") : L("Ohne Frage · ", "No question · ")}${esc(day(g[0].ts))}</td></tr>` +
-      g.map((e) => `<tr><td>${esc((e.ts || "").slice(11, 16))}</td><td>${esc(toolName(e.tool))}</td><td>${esc(what(e))}</td><td>${esc(fmtSize(e))}</td><td>${e.redacted}</td></tr>`).join("")).join("")
+      g.map((e) => `<tr><td>${esc((e.ts || "").slice(11, 16))}</td><td>${esc(toolName(e.tool))}</td><td>${esc(what(e))}</td><td>${esc(fmtSize(e))}</td><td>${esc(String(e.redacted ?? 0))}</td></tr>`).join("")).join("")
   }</tbody></table>` + (r.total > r.entries.length ? `<p class="fine">${L(`Die letzten ${r.entries.length} von ${r.total} Einträgen. Ältere stehen in der Datei unten und in ihrer Vorgängerin mit der Endung «.1».`, `The last ${r.entries.length} of ${r.total} entries. All of them are in the file below.`)}</p>` : "")
     : `<p class="note">${L("Das Protokoll ist leer.", "The audit log is empty.")}</p>`;
   $("auditdlg").showModal();
@@ -1839,7 +1858,7 @@ sf.addEventListener("submit", async (e) => {
   dlg.close();
   if (CLOUD !== before && $("thread").children.length) { await leave(); resetView(); say(L(`Gespeichert. Neues Gespräch mit ${CLOUD}.`, `Saved. New chat with ${CLOUD}.`)); }
   else say(I18N[LANG].saved);
-  checkLocal(); loadInfo();
+  checkLocal(); loadInfo(); loadHistory();
 });
 for (const b of document.querySelectorAll("[data-new]")) b.addEventListener("click", newThread);
 document.addEventListener("keydown", (e) => {

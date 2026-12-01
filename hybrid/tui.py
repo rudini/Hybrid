@@ -1131,7 +1131,7 @@ class TuiApp:
                     return True
                 self.console.print(self.t("history_cleared", n=history.clear_history()))
                 return True
-            convs = history.list_conversations(limit=25)
+            convs = history.list_conversations(limit=25, max_age_days=self.cfg.get("history_days") or None)
             if sub_parts and sub_parts[0].lower() in ("delete", "del", "rm") and len(sub_parts) > 1 and sub_parts[1].isdigit():
                 idx = int(sub_parts[1]) - 1
                 if 0 <= idx < len(convs):
@@ -1154,11 +1154,18 @@ class TuiApp:
                 # like /new: placeholders, counters and cloud sessions of the conversation before must not carry over
                 self.runner.reset_session()
                 self.conv_id = data["id"]
+                is_private_conv = bool(data.get("local_only"))
                 self.fetch_locked = False
                 self.detected_cloud_model = ""
                 self.last_privacy = []
                 self.last_outbox = []
                 self.last_audit = []
+                if is_private_conv and not self.local_mode:
+                    self.local_mode = True
+                    remote = self._remote_local_host()
+                    self.console.print(
+                        self.t("switched_private_remote", host=_esc(remote)) if remote else self.t("switched_private_mac")
+                    )
                 self.console.print(f"[bold]{self.t('history_resumed')}[/] {_esc(data.get('title', ''))}")
                 for turn in data.get("turns", []):
                     self.console.print(Text(f"❯ {_safe(turn.get('question', ''))}", style="bold"))
@@ -1176,7 +1183,7 @@ class TuiApp:
             tbl.add_column(self.t("history_col_turns"), style="dim", justify="right", no_wrap=True)
             for i, c in enumerate(convs, 1):
                 prefix = "🔒 " if c.get("local_only") else ""
-                tbl.add_row(str(i), _safe(c.get("updated_at", ""))[:16].replace("T", " "), Text(prefix + _safe(c.get("title", ""))), str(c.get("turn_count", 0)))
+                tbl.add_row(str(i), Text(_safe(c.get("updated_at", ""))[:16].replace("T", " ")), Text(prefix + _safe(c.get("title", ""))), str(c.get("turn_count", 0)))
             title = self.t("history_title", path=history.history_dir())
             self.console.print(Panel(tbl, title=f"[bold]{_esc(title)}[/]", subtitle=f"[dim]{self.t('history_hint')}[/]", border_style="dim", box=box.ROUNDED))
             if not saving:
@@ -1355,9 +1362,28 @@ class TuiApp:
                         if c.startswith(word.lower()):
                             yield Completion(c, start_position=start, display_meta=meta)
                 elif cmd_l == "/lang":
-                    for opt, meta in (("de", "Deutsch"), ("en", "English")):
+                    parts = rest.split(maxsplit=1)
+                    if len(parts) <= 1 and not rest.endswith(" "):
+                        for opt, meta in (("de", "Deutsch"), ("en", "English")):
+                            if opt.startswith(word.lower()):
+                                yield Completion(opt, start_position=start, display_meta=meta)
+                    else:
+                        w = parts[1].strip() if len(parts) > 1 else ""
+                        if "--save".startswith(w.lower()):
+                            yield Completion("--save", start_position=-len(w), display_meta="Save to config" if lang == "en" else "In config speichern")
+                elif cmd_l == "/history":
+                    opts = (
+                        (("clear", "Clear all history"), ("rm", "Delete one conversation"))
+                        if lang == "en"
+                        else (("clear", "Gesamten Verlauf löschen"), ("rm", "Ein Gespräch löschen"))
+                    )
+                    for opt, meta in opts:
                         if opt.startswith(word.lower()):
                             yield Completion(opt, start_position=start, display_meta=meta)
+                    for idx, c in enumerate(history.list_conversations(limit=10), 1):
+                        num = str(idx)
+                        if num.startswith(word):
+                            yield Completion(num, start_position=start, display_meta=_safe(c.get("title", ""))[:40])
                 elif cmd_l == "/privacy":
                     if "all".startswith(word.lower()):
                         yield Completion("all", start_position=start, display_meta="Entire session" if lang == "en" else "Ganze Sitzung")
@@ -1416,9 +1442,15 @@ class TuiApp:
 
         def toolbar():
             cols = shutil.get_terminal_size((120, 24)).columns
+            remote = _safe(self._remote_local_host() or "")
+            short_remote = remote.split(".")[0] if remote else ""
             if self.local_mode:
                 mode_lbl = self.t("tb_private")
-                mode = f'<style bg="#14301F" fg="#5FD497"><b> {html.escape(mode_lbl)} </b></style>'
+                mode = (
+                    f'<style bg="#3A3410" fg="#FFE84D"><b> {html.escape(mode_lbl)} </b></style>'
+                    if short_remote
+                    else f'<style bg="#14301F" fg="#5FD497"><b> {html.escape(mode_lbl)} </b></style>'
+                )
                 gate_dot = "<style fg='#8B8D98'>Gate: ○</style>"
             else:
                 mode_lbl = self.t("tb_hybrid")
@@ -1428,18 +1460,17 @@ class TuiApp:
             cloud_m = _safe(self._active_cloud_model())
             cloud_tag = f"{cloud} ({cloud_m})" if cloud_m else cloud
             local_m = _safe(self.cfg.get("local_model", ""))
-            remote = _safe(self._remote_local_host() or "")
-            short_remote = remote.split(".")[0] if remote else ""
             local_tag = f"{local_m}@{short_remote}" if short_remote else local_m
             folders_txt = self.t("tb_folders", n=len(self.session.roots))
             strict_plain = f" · {self.t('tb_strict')}" if self.cfg.get("strict_privacy") else ""
             strict_tag = f" · <style fg='#5FD497'>{html.escape(self.t('tb_strict'))}</style>" if self.cfg.get("strict_privacy") else ""
             keys_txt = self.t("tb_keys")
 
-            # Fit to terminal width so the toolbar never wraps or clips on narrow terminals.
+            # Fit to terminal width (accounting for wide emoji like 🔒) so the toolbar never wraps on 80-col terminals.
             def _plain_len(c_tag: str, l_tag: str, k_txt: str) -> int:
                 tail = f"   |   {k_txt}" if k_txt else ""
-                return len(f"  {mode_lbl}   {c_tag} · {l_tag} · {folders_txt} · Gate: ●{strict_plain}{tail}")
+                s = f"  {mode_lbl}   {c_tag} · {l_tag} · {folders_txt} · Gate: ●{strict_plain}{tail}"
+                return len(s) + s.count("🔒")
 
             if _plain_len(cloud_tag, local_tag, keys_txt) > cols and len(local_m) > 24:
                 local_m_short = local_m.rsplit("/", 1)[-1]
@@ -1452,16 +1483,24 @@ class TuiApp:
                 keys_txt = ""
             if _plain_len(cloud_tag, local_tag, keys_txt) > cols:
                 cloud_tag = cloud
+            if _plain_len(cloud_tag, local_tag, keys_txt) > cols:
+                max_local = max(8, len(local_tag) - (_plain_len(cloud_tag, local_tag, keys_txt) - cols) - 1)
+                local_tag = local_tag[:max_local] + "…"
 
+            if short_remote and "@" in local_tag:
+                lm_part, rm_part = local_tag.rsplit("@", 1)
+                local_html = f"{html.escape(lm_part)}<style fg='#FFE84D'>@{html.escape(rm_part)}</style>"
+            else:
+                local_html = html.escape(local_tag)
             tail_html = f"<style fg='#8B8D98'>   |   {html.escape(keys_txt)}</style>" if keys_txt else ""
             return HTML(
-                f" {mode}  <style fg='#8B8D98'>{html.escape(cloud_tag)} · {html.escape(local_tag)} · {html.escape(folders_txt)} · </style>"
+                f" {mode}  <style fg='#8B8D98'>{html.escape(cloud_tag)} · {local_html} · {html.escape(folders_txt)} · </style>"
                 f"{gate_dot}{strict_tag}{tail_html}"
             )
 
         style = PtStyle.from_dict({
             "prompt": "bold",
-            "prompt-local": "bold ansigreen",
+            "prompt-local": "bold #0B6B43",
             "bottom-toolbar": "bg:#18181C #D1D5DB",
         })
         ps = PromptSession(

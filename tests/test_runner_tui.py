@@ -204,7 +204,7 @@ try:
         "cloud": "claude", "cloud_model": "sonnet",
         "local_url": "https://mac-mini.tail1.ts.net/v1",
         "local_model": "qwen-remote",
-        "always_local": [str(root / "lohn.txt")],
+        "always_local": [str(root / "sperre.txt")],
         "upload_anyway": [str(root / "frei.txt")],
     }
     session2 = app.Session(cfg2, [root], FakeGate())
@@ -443,6 +443,11 @@ try:
             t_r.fetch_locked = True
             assert t_r.handle_command("/history 1") is True
             assert not s_rot.pseudo.value_of and t_r.fetch_locked is False and t_r.conv_id.startswith("tui-aaaaaaaa")
+            # Resuming a private (local_only) conversation auto-enables Private Mode
+            tui.history.save_turn("tui-bbbbbbbb0001", "Geheime Frage", "Geheime Antwort", local_only=True)
+            t_r.local_mode = False
+            assert t_r.handle_command("/history 1") is True and t_r.local_mode is True
+            t_r.local_mode = False
             assert t_r.handle_command("/history clear yes") is True and tui.history.list_conversations() == []
         finally:
             tui.history.HISTORY_DIR = orig_hist

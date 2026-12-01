@@ -102,6 +102,8 @@ def write_env(path: Path, key: str, value: str) -> None:
 def check_local_url(url: str, allow_insecure: bool = False) -> None:
     """The local LLM receives unredacted file contents, so the link to it must not be plain LAN HTTP."""
     u = urlparse(url)
+    if u.scheme not in ("http", "https"):
+        raise ValueError(f"local_url {url}: only http:// and https:// URLs are allowed.")
     host = u.hostname or ""
     if u.scheme == "https" or host == "localhost" or host.endswith(".ts.net"):
         return

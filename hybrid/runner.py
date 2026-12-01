@@ -110,6 +110,8 @@ class SessionRunner:
             self.session._scans.clear()
         if hasattr(self.session, "found_in"):
             self.session.found_in.clear()
+        if hasattr(self.session, "_blocked_tokens"):
+            self.session._blocked_tokens.clear()
         if hasattr(self.session, "sent"):
             self.session.sent.clear()
         if hasattr(self.session, "sent_this_turn"):
@@ -187,11 +189,17 @@ class SessionRunner:
         if name in ("WebSearch", "WebFetch"):  # left the Mac for a search engine or web site
             target = str(safe_args.get("query") or safe_args.get("url") or "")
             self.session.audit(name, [target], len(target), 0)
-            self.session.outbox.append({
+            entry = {
                 "label": "Suchbegriff an die Suchmaschine" if name == "WebSearch" else "Webseite abgerufen",
                 "text": target,
                 "replaced": 0,
-            })
+            }
+            lock = getattr(self.session, "_lock", None)
+            if lock:
+                with lock:
+                    self.session.outbox.append(entry)
+            else:
+                self.session.outbox.append(entry)
         q = self._sink["q"]
         if q is not None:
             q.put({"type": "tool", "name": name, "input": safe_args, "shown": shown})
@@ -387,9 +395,18 @@ class SessionRunner:
                     "items": [[t, val_map[t], found.get(t, ""), t in sent_turn or t in sent_all] for t in tokens],
                 })
             try:  # what this turn wrote to the audit log: the record of everything that left the Mac
+                entries = []
+                cur_size = app.AUDIT_PATH.stat().st_size
+                if cur_size < audit_at:  # rotated to audit.jsonl.1 mid-turn
+                    prev = app.AUDIT_PATH.with_name(app.AUDIT_PATH.name + ".1")
+                    if prev.is_file() and prev.stat().st_size > audit_at:
+                        with prev.open() as pf:
+                            pf.seek(audit_at)
+                            entries.extend(json.loads(line) for line in pf if line.strip())
+                    audit_at = 0
                 with app.AUDIT_PATH.open() as f:
                     f.seek(audit_at)
-                    entries = [json.loads(line) for line in f if line.strip()]
+                    entries.extend(json.loads(line) for line in f if line.strip())
                 q.put({"type": "audit", "path": str(app.AUDIT_PATH), "entries": entries})
             except (OSError, ValueError):
                 pass

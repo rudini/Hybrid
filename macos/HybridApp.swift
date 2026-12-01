@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
     private func setupWindow() {
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
         config.preferences.setValue(true, forKey: "developerExtrasEnabled")
         let contentController = WKUserContentController()
         contentController.add(RetryHandler { [weak self] in self?.restartBackend() }, name: "hybridRetry")
@@ -280,7 +281,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                     let lineData = buffer.subdata(in: 0..<nl)
                     buffer.removeSubrange(0...nl)
                     if let line = String(data: lineData, encoding: .utf8) {
-                        self.handleBackendLine(line)
+                        DispatchQueue.main.async {
+                            self.handleBackendLine(line)
+                        }
                     }
                 }
             }
@@ -320,19 +323,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         if backendURL == nil, line.hasPrefix("hybrid UI: ") {
             let urlStr = String(line.dropFirst("hybrid UI: ".count)).trimmingCharacters(in: .whitespaces)
             if let url = URL(string: urlStr), url.scheme == "http", url.host == "127.0.0.1", url.port != nil {
-                DispatchQueue.main.async {
-                    self.backendURL = url
-                    self.backendPort = url.port
-                    self.webView.load(URLRequest(url: url))
-                }
+                self.backendURL = url
+                self.backendPort = url.port
+                self.webView.load(URLRequest(url: url))
                 return
             }
         }
 
         if backendURL == nil {
-            DispatchQueue.main.async {
-                self.updateLoadingStatus(line)
-            }
+            self.updateLoadingStatus(line)
         }
     }
 
@@ -501,7 +500,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             decisionHandler(.allow)
             return
         }
-        if (url.host == "127.0.0.1" || url.host == "localhost") && url.port == backendPort {
+        if let port = backendPort, scheme == "http",
+           (url.host == "127.0.0.1" || url.host == "localhost"), url.port == port {
             decisionHandler(.allow)
             return
         }

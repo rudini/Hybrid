@@ -693,20 +693,33 @@ def read_xlsx(p: Path) -> str:
 
     ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
     text = lambda el: "".join(t.text or "" for t in el.iter(f"{{{ns['m']}}}t"))
+    max_xlsx_bytes = 200_000_000
+    read_total = [0]
+
+    def _read_entry(zf: zipfile.ZipFile, member: str) -> bytes:
+        chunks = []
+        with zf.open(member, "r") as src:
+            while chunk := src.read(65536):
+                read_total[0] += len(chunk)
+                if read_total[0] > max_xlsx_bytes:
+                    raise ValueError(f"{p.name}: workbook too large")
+                chunks.append(chunk)
+        return b"".join(chunks)
+
     try:
         with zipfile.ZipFile(p) as z:
-            if sum(i.file_size for i in z.infolist()) > 200_000_000:  # a zip bomb, not a spreadsheet
+            if sum(i.file_size for i in z.infolist()) > max_xlsx_bytes:  # a zip bomb, not a spreadsheet
                 raise ValueError(f"{p.name}: workbook too large")
             names = z.namelist()
-            shared = [text(si) for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall("m:si", ns)] \
+            shared = [text(si) for si in ET.fromstring(_read_entry(z, "xl/sharedStrings.xml")).findall("m:si", ns)] \
                 if "xl/sharedStrings.xml" in names else []
-            titles = [s.get("name") for s in ET.fromstring(z.read("xl/workbook.xml")).iter(f"{{{ns['m']}}}sheet")]
+            titles = [s.get("name") for s in ET.fromstring(_read_entry(z, "xl/workbook.xml")).iter(f"{{{ns['m']}}}sheet")]
             sheets = sorted((n for n in names if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)),
                             key=lambda n: int(re.search(r"\d+", n.rsplit("/", 1)[1]).group()))
             out = []
             for i, name in enumerate(sheets):
                 out.append(f"## {titles[i] if i < len(titles) else name}")
-                for row in ET.fromstring(z.read(name)).iter(f"{{{ns['m']}}}row"):
+                for row in ET.fromstring(_read_entry(z, name)).iter(f"{{{ns['m']}}}row"):
                     cells = []
                     for c in row.findall("m:c", ns):
                         v, kind = c.find("m:v", ns), c.get("t")
@@ -782,6 +795,7 @@ class Session:
         self.pseudo = Pseudonyms()
         self._scans: dict[tuple[str, float], tuple[str, int, bool]] = {}
         self.found_in: dict[str, str] = {}  # placeholder -> where the gate first saw its value
+        self._blocked_tokens: set[str] = set()  # [FILE_n] tokens for always_local files (never restored for remote host)
         self.sent: set[str] = set()  # placeholders that actually went to the cloud
         self.sent_this_turn: set[str] = set()  # placeholders that went to the cloud in the active turn
         # Once file contents went to the cloud in a conversation, WebFetch could carry them to any URL: this file
@@ -935,7 +949,11 @@ class Session:
             except Exception:  # unreadable or the gate failed: the file would be refused, so is its name
                 sensitive = True
         if sensitive:
-            self.found_in.setdefault(self.pseudo.register("file", stem_nfc), "Dateiname")
+            with self._lock:
+                tok = self.pseudo.register("file", stem_nfc)
+                self.found_in.setdefault(tok, "Dateiname")
+                if on_blocklist:
+                    self._blocked_tokens.add(tok)
 
     def list_files(self, pattern: str = "**/*") -> str:
         restored = self._expand_alias(self.pseudo.restore(pattern))
@@ -994,10 +1012,12 @@ class Session:
 
     def read_file(self, path: str) -> str:
         p = resolve(self._expand_alias(self.pseudo.restore(path)), self.roots)
+        host = remote_host(self.cfg["local_url"])
         if matches(p, self.cfg["always_local"]):  # before reading: a file on the list is not even parsed
             say(f"bleibt lokal (Sperrliste): {p.name}")
+            if host:
+                return f"{path}: blocked by always_local; must stay on this Mac (cannot be sent to remote local model)."
             return REFUSED.format(path=path)
-        host = remote_host(self.cfg["local_url"])
         if is_image(p):  # images cannot be text-scanned by the gate; inspect via the local vision model
             say(f"bleibt lokal (Bild): {p.name}")
             return (REFUSED_IMAGE_REMOTE if host else REFUSED_IMAGE).format(path=path)
@@ -1029,9 +1049,22 @@ class Session:
 
     def ask_local(self, task: str, paths: list[str] = ()) -> str:
         files = [resolve(self._expand_alias(self.pseudo.restore(a)), self.roots) for a in paths]
-        if remote_host(self.cfg["local_url"]):  # names on the block list are personal data too
-            files = [p for p in files if not matches(p, self.cfg["always_local"])]
-        prompt = f"Task: {self.pseudo.restore(task)}"
+        host = remote_host(self.cfg["local_url"])
+        if host:  # names on the block list are personal data too
+            allowed_files = [p for p in files if not matches(p, self.cfg["always_local"])]
+            if files and not allowed_files:
+                return "error: all requested files are on always_local and must stay on this Mac; this local model runs on another device."
+            files = allowed_files
+            with self._lock:
+                blocked = set(self._blocked_tokens)
+            restored_task = re.sub(
+                r"\[[A-Z]+_\d+\]",
+                lambda m: m.group() if m.group() in blocked else self.pseudo.value_of.get(m.group(), m.group()),
+                task,
+            )
+        else:
+            restored_task = self.pseudo.restore(task)
+        prompt = f"Task: {restored_task}"
         if files:
             prompt += "\nStart with: " + ", ".join(str(p) for p in files)
         answer = self.local_agent([{"role": "system", "content": LOCAL_BRIEF + LOCAL_GUARD},
@@ -1218,11 +1251,14 @@ class Session:
                     ep = Path(ename.replace("\\", "/"))
                     stem_nfc = unicodedata.normalize("NFC", ep.stem)
                     words = re.split(r"[\W_]+", stem_nfc)
-                    if stem_nfc not in self.pseudo.token_of and (
-                        matches(ep, self.cfg["always_local"])
-                        or any(w[:1].isupper() and w.isalpha() and len(w) > 1 for w in words[1:])
-                    ):
-                        self.found_in.setdefault(self.pseudo.register("file", stem_nfc), "Dateiname")
+                    is_blk = matches(ep, self.cfg["always_local"])
+                    if is_blk or any(w[:1].isupper() and w.isalpha() and len(w) > 1 for w in words[1:]):
+                        with self._lock:
+                            if stem_nfc not in self.pseudo.token_of:
+                                tok = self.pseudo.register("file", stem_nfc)
+                                self.found_in.setdefault(tok, "Dateiname")
+                                if is_blk:
+                                    self._blocked_tokens.add(tok)
                 if self.gate:
                     try:
                         self._redact(listing, name_spans(self.gate, listing), "ZIP-Inhalt")
@@ -1493,7 +1529,7 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
         if strict:  # no same-turn hook: a search after a file read in one run could carry its content
             cmd += ["-c", 'web_search="disabled"']
         cmd += ["-m", model] if model else []
-        return cmd + [f"{CLOUD_BRIEF}\n\n{prompt}" if first else prompt]
+        return cmd + ["--", f"{CLOUD_BRIEF}\n\n{prompt}" if first else prompt]
     if cloud == "opencode":
         # OpenCode V1 config format: has no same-turn PreToolUse hook, so webfetch stays denied from Turn 1.
         config = {
@@ -1510,7 +1546,7 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
         _write_private_file(Path(workdir, "opencode.json"), json.dumps(config))
         cmd = ["opencode", "run", "--dir", workdir] + ([] if first else ["-c"])
         cmd += ["-m", model] if model else []
-        return cmd + [f"{CLOUD_BRIEF}\n\n{prompt}" if first else prompt]
+        return cmd + ["--", f"{CLOUD_BRIEF}\n\n{prompt}" if first else prompt]
     if cloud == "antigravity":
         return _agy_command(prompt, url, workdir, session_id, first, fetch_lock, model, strict=strict)
     raise SystemExit(f"unknown cloud '{cloud}': use {', '.join(CLOUD_BINARY)}")
@@ -1539,9 +1575,7 @@ def _agy_command(prompt, url, workdir, session_id, first, fetch_lock, model, str
             "PreToolUse": [{"matcher": "", "hooks": [{"type": "command", "command": pre_cmd, "timeout": 10}]}]}},
     }
     for name, content in files.items():  # the token is in mcp_config.json: readable by this user only
-        path = agents / name
-        path.touch(mode=0o600)
-        path.write_text(json.dumps(content))
+        _write_private_file(agents / name, json.dumps(content))
     agy_settings = json.dumps({
         "permissions": {
             "allow": ["mcp(hybrid/list_files)", "mcp(hybrid/read_file)", "mcp(hybrid/ask_local)"]
@@ -1874,7 +1908,7 @@ def main() -> None:
 
         threading.Thread(target=watch_parent, daemon=True).start()
     session_id, first = str(uuid.uuid4()), True
-    session.fetch_lock = Path(tempfile.mkdtemp()) / "nofetch"
+    session.fetch_lock = Path(workdir) / "nofetch"
     try:
         if args.ui:
             from .ui import run_ui

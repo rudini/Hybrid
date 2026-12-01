@@ -393,6 +393,42 @@ with tempfile.TemporaryDirectory() as tmp:
         assert "BLEIBT LOKAL" in t_remote_blk.plain
         t_remote_view = _format_log_line("lokales Modell betrachtet: shot.png (Seite 1/2)", lang="en", remote_host="mac-mini.tail1.ts.net")
         assert "local model viewing:" in t_remote_view.plain and "(page 1/2)" in t_remote_view.plain and "(on mac-mini)" in t_remote_view.plain
+
+        # 15) Review fixes: check_local_url scheme guard, codex/opencode -- separator, always_local remote ask_local guard
+        from hybrid.core import check_local_url
+
+        for bad_url in ("file://localhost/etc/passwd", "ftp://localhost/models", "javascript:alert(1)"):
+            try:
+                check_local_url(bad_url)
+                assert False, f"{bad_url} should be rejected"
+            except ValueError:
+                pass
+
+        for cloud_name in ("codex", "opencode"):
+            cfg_c = _cfg()
+            cfg_c["cloud"] = cloud_name
+            cmd = app.cloud_command(cfg_c, "--yolo", "http://127.0.0.1:9", str(root), "sid-1", first=False)
+            assert cmd[-2:] == ["--", "--yolo"], (cloud_name, cmd)
+
+        # always_local file on remote host: read_file does not suggest ask_local; ask_local refuses and keeps token masked
+        blk_txt = root / "Geheim_Akte.txt"
+        blk_txt.write_text("Geheim", encoding="utf-8")
+        rem_blk_sess = app.Session(
+            _cfg(local_url="https://mac-mini.tail1.ts.net/v1", always_local=["*Geheim*"]),
+            [root],
+            RegexOnlyGate(),
+        )
+        rem_listing = rem_blk_sess.list_files("**/*")
+        blk_tok = rem_blk_sess.pseudo.token_of["Geheim_Akte"]
+        rf_out = rem_blk_sess.read_file(f"{blk_tok}.txt")
+        assert "blocked by always_local" in rf_out and "ask_local" not in rf_out, rf_out
+        al_out = rem_blk_sess.ask_local(f"Lies {blk_tok}.txt", [f"{blk_tok}.txt"])
+        assert "always_local" in al_out, al_out
+        # Even without paths, blocked [FILE_n] token must not be restored into task sent to remote host
+        captured_task = []
+        app.local_chat = lambda c, m: captured_task.append(m[-1]["content"]) or {"role": "assistant", "content": "ok"}
+        rem_blk_sess.ask_local(f"Prüfe {blk_tok}.txt")
+        assert captured_task and "Geheim_Akte" not in captured_task[0] and blk_tok in captured_task[0], captured_task
     finally:
         app.local_chat = orig_local_chat
 

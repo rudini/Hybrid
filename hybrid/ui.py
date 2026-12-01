@@ -176,6 +176,11 @@ def apply_settings(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> bool
     return changed
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError(f"unexpected HTTP redirect ({code}) from local_url")
+
+
 def test_local(cfg: dict, data: dict) -> dict:
     """Ask the local server for its models, with the URL and key from the form (or the saved key)."""
     url = str(data.get("local_url") or cfg["local_url"]).strip()
@@ -184,7 +189,8 @@ def test_local(cfg: dict, data: dict) -> dict:
     try:
         core.check_local_url(url, cfg["allow_insecure_http"])
         req = urllib.request.Request(url.rstrip("/") + "/models", headers={"Authorization": f"Bearer {key}"} if key else {})
-        with urllib.request.urlopen(req, timeout=5) as r:
+        opener = urllib.request.build_opener(_NoRedirect)
+        with opener.open(req, timeout=5) as r:
             models = [m.get("id", "") for m in json.load(r).get("data", [])]
         return {"ok": True, "models": [m for m in models if m]}
     except (ValueError, OSError) as exc:
@@ -257,7 +263,11 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
             if not self._authorized():
                 return
             if path == "/history":
-                return self._json({"conversations": history.list_conversations(), "dir": str(history.history_dir())})
+                return self._json({
+                    "conversations": history.list_conversations(max_age_days=cfg.get("history_days") or None),
+                    "dir": str(history.history_dir()),
+                    "save_history": bool(cfg.get("save_history", True)),
+                })
             if is_hist_item:
                 conv_id = path.removeprefix("/history/")
                 data = history.load_conversation(conv_id)
@@ -290,7 +300,8 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                                    "local_host": core.remote_host(cfg["local_url"]),
                                    # standing rules the user must see before a file goes out, not after
                                    "strict": bool(cfg.get("strict_privacy")),
-                                   "upload_anyway": len(cfg.get("upload_anyway") or [])})
+                                   "upload_anyway": len(cfg.get("upload_anyway") or []),
+                                   "save_history": bool(cfg.get("save_history", True))})
             nonce = secrets.token_urlsafe(16)
             lang = i18n.normalize_lang(cfg.get("language"))
             body = (PAGE.replace("__TOKEN__", token).replace("__NONCE__", nonce)
@@ -299,7 +310,8 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Security-Policy", f"default-src 'none'; script-src 'nonce-{nonce}'; "
-                             "style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'")
+                             "style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; "
+                             "frame-ancestors 'none'")
             self.send_header("Referrer-Policy", "no-referrer")  # the token is in the URL; links must not carry it out
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
@@ -332,40 +344,48 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
             if not self._authorized():
                 return
             if path == "/history/delete":
-                if runner.busy.locked():  # the running turn would save the conversation again
-                    return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
                 try:
                     data = self._body()
                 except ValueError:
                     return self.send_error(400)
-                if data.get("all") is True:
-                    n = history.clear_history()
-                    return self._json({"ok": True, "deleted": n})
-                cid = str(data.get("id") or "")
-                if not cid:
-                    return self.send_error(400)
-                removed = history.delete_conversation(cid)
-                runner.convs.pop(cid, None)
-                return self._json({"ok": removed})
+                if not runner.busy.acquire(blocking=False):  # atomic guard: the running turn would save again
+                    return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
+                try:
+                    if data.get("all") is True:
+                        n = history.clear_history()
+                        return self._json({"ok": True, "deleted": n})
+                    cid = str(data.get("id") or "")
+                    if not cid:
+                        return self.send_error(400)
+                    removed = history.delete_conversation(cid)
+                    runner.convs.pop(cid, None)
+                    return self._json({"ok": removed})
+                finally:
+                    runner.busy.release()
             if path == "/upload":
                 return self._upload()
             if path == "/new":  # a new conversation starts clean: no pseudonyms, sessions or attachments of the last one
-                if runner.busy.locked():
-                    return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
                 try:
                     old = str(self._body().get("conv") or "")
                 except ValueError:
                     return self.send_error(400)
-                runner.reset_session()
-                if CONV_RE.fullmatch(old):
-                    shutil.rmtree(uploads / old, ignore_errors=True)
-                return self._json({"ok": True})
-            if path in ("/folders", "/folders/choose"):
-                if runner.busy.locked():
+                if not runner.busy.acquire(blocking=False):
                     return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
                 try:
-                    if path == "/folders/choose":  # the native macOS picker, shown on this Mac by the user's own click
-                        r = subprocess.run(["osascript", "-e", 'POSIX path of (choose folder with prompt "Ordner für hybrid verbinden")'],
+                    runner.reset_session()
+                    if CONV_RE.fullmatch(old):
+                        shutil.rmtree(uploads / old, ignore_errors=True)
+                    return self._json({"ok": True})
+                finally:
+                    runner.busy.release()
+            if path in ("/folders", "/folders/choose"):
+                try:
+                    if path == "/folders/choose":  # run native picker before taking runner.busy lock
+                        if runner.busy.locked():
+                            return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
+                        lang = i18n.normalize_lang(cfg.get("language"))
+                        pick_prompt = "Connect folder to hybrid" if lang == "en" else "Ordner für hybrid verbinden"
+                        r = subprocess.run(["osascript", "-e", f'POSIX path of (choose folder with prompt "{pick_prompt}")'],
                                            capture_output=True, text=True, timeout=600)
                         if r.returncode:
                             return self._json({"cancelled": True})
@@ -373,23 +393,25 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                     else:
                         data = self._body()
                         connect = data.get("connect") is True
-                    if not connect:  # disconnecting needs no release, only that it is connected
-                        p = Path(str(data["path"])).expanduser().resolve()
-                        if p not in session.roots:
-                            raise ValueError("Dieser Ordner ist nicht verbunden.")
-                    else:
-                        p = Path(str(data["path"])).expanduser().resolve()
-                        if p not in started_with:  # a launch folder was chosen at start; others are checked
-                            p = folder_ok(p)
+                    p = Path(str(data["path"])).expanduser().resolve()
+                    if connect and p not in started_with:  # a launch folder was chosen at start; others are checked
+                        p = folder_ok(p)
                 except (ValueError, KeyError, subprocess.TimeoutExpired) as exc:
                     return self._json({"error": str(exc) or "Ungültiger Ordner."}, 400)
-                if connect and p not in session.roots:
-                    session.roots.append(p)
-                    app.say(f"Ordner verbunden: {p.name}")
-                elif not connect and p in session.roots:
-                    session.roots.remove(p)
-                    app.say(f"Ordner getrennt: {p.name}")
-                return self._json({"ok": True, "name": p.name})
+                if not runner.busy.acquire(blocking=False):
+                    return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
+                try:
+                    if not connect:
+                        if p not in session.roots:
+                            return self._json({"error": "Dieser Ordner ist nicht verbunden."}, 400)
+                        session.roots.remove(p)
+                        app.say(f"Ordner getrennt: {p.name}")
+                    elif p not in session.roots:
+                        session.roots.append(p)
+                        app.say(f"Ordner verbunden: {p.name}")
+                    return self._json({"ok": True, "name": p.name})
+                finally:
+                    runner.busy.release()
             if path in ("/settings", "/settings/test"):
                 try:
                     data = self._body()
@@ -397,13 +419,15 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                     return self.send_error(400)
                 if path == "/settings/test":
                     return self._json(test_local(cfg, data))
-                if runner.busy.locked():
+                if not runner.busy.acquire(blocking=False):
                     return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
                 try:
                     if apply_settings(cfg, data):
                         runner.reset_session()  # another agent cannot resume these sessions, and gets fresh placeholders
                 except ValueError as exc:
                     return self._json({"error": str(exc)}, 400)
+                finally:
+                    runner.busy.release()
                 app.say(f"Einstellungen gespeichert ({cfg['cloud']}, lokales Modell {cfg['local_model']})")
                 return self._json(public_settings(cfg))
             if path == "/stop":

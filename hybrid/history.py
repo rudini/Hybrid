@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -45,6 +46,10 @@ def _ensure_dir() -> Path:
     d = history_dir()
     d.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     d.mkdir(mode=0o700, exist_ok=True)
+    try:
+        os.chmod(d, 0o700)
+    except OSError:
+        pass
     return d
 
 
@@ -136,12 +141,14 @@ def load_conversation(conv_id: str) -> dict | None:
         return data
 
 
-def list_conversations(limit: int = MAX_CONVERSATIONS) -> list[dict]:
-    """Return metadata for saved conversations, newest first."""
+def list_conversations(limit: int = MAX_CONVERSATIONS, max_age_days: int | None = None) -> list[dict]:
+    """Return metadata for saved conversations, newest first (pruning expired conversations if max_age_days is set)."""
     with _LOCK:
         d = history_dir()
         if not d.is_dir():
             return []
+        if max_age_days:
+            _prune_old(max_age_days)
         items: list[dict] = []
         for p in sorted(d.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
             if not _valid_id(p.stem):
