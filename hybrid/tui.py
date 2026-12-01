@@ -276,15 +276,28 @@ def _format_tool_header(name: str, raw_args: dict, shown: dict) -> Text:
     return t
 
 
-def _format_log_line(msg: str, lang: str = "de") -> Text | None:
+def _format_log_line(msg: str, lang: str = "de", remote_host: str | None = None) -> Text | None:
     clean = _safe(msg)
     if clean.endswith(" arbeitet …"):
         return None  # spinner covers this
     t = Text("  ⎿  ", style="dim")
     if clean.startswith("bleibt lokal"):
         rest = clean.removeprefix("bleibt lokal").strip()
-        t.append(i18n.tr(lang, "badge_stays_local"), style="bold #5FD497 on #14301F")
-        t.append(f" {rest}", style="dim")
+        is_blocklist = "(Sperrliste):" in rest
+        if lang == "en":
+            rest = (rest.replace("(Bild):", "(image):")
+                        .replace("(Scan-PDF):", "(scanned PDF):")
+                        .replace("(ZIP-Archiv):", "(ZIP archive):")
+                        .replace("(Sperrliste):", "(blocklist):")
+                        .replace("(sensibel):", "(sensitive):"))
+        if remote_host and not is_blocklist:
+            badge = " 🛡 NOT SENT TO CLOUD " if lang == "en" else " 🛡 NICHT AN CLOUD "
+            host_note = f" → {remote_host.split('.')[0]}"
+            t.append(badge, style="bold #FFE84D on #3A3410")
+            t.append(f" {rest}{host_note}", style="dim")
+        else:
+            t.append(i18n.tr(lang, "badge_stays_local"), style="bold #5FD497 on #14301F")
+            t.append(f" {rest}", style="dim")
         return t
     if clean.startswith("an Cloud, ungeprüft"):
         rest = clean.removeprefix("an Cloud, ungeprüft").strip()
@@ -313,8 +326,30 @@ def _format_log_line(msg: str, lang: str = "de") -> Text | None:
         t.append(i18n.tr(lang, "badge_private"), style="bold #5FD497 on #14301F")
         t.append(i18n.tr(lang, "log_private_desc"), style="dim")
         return t
+    if clean.startswith("lokales Modell unterstützt keine Bilder"):
+        badge = " ⚠ VISION " if lang == "en" else " ⚠ BILDER "
+        msg_txt = "local model does not support images (select a vision-capable model)" if lang == "en" else clean
+        t.append(badge, style="bold #FFE84D on #3A3410")
+        t.append(f" {msg_txt}", style="dim")
+        return t
     if clean.startswith("lokales Modell "):
-        t.append(clean, style="dim")
+        txt = clean
+        if lang == "en":
+            txt = (txt.replace("lokales Modell betrachtet:", "local model viewing:", 1)
+                      .replace("lokales Modell liest:", "local model reading:", 1)
+                      .replace("lokales Modell sucht:", "local model searching:", 1)
+                      .replace("(Seite ", "(page ")
+                      .replace("(ab Zeichen ", "(from char "))
+        if remote_host:
+            short_h = remote_host.split(".")[0]
+            txt += f" (on {short_h})" if lang == "en" else f" (auf {short_h})"
+        t.append(txt, style="dim")
+        return t
+    if clean.startswith("Hinweis:"):
+        rest = clean.removeprefix("Hinweis:").strip()
+        badge = " ℹ NOTE " if lang == "en" else " ℹ HINWEIS "
+        t.append(badge, style="bold #FFE84D on #3A3410")
+        t.append(f" {rest}", style="dim")
         return t
     if "local model not reachable" in clean:
         t.append(i18n.tr(lang, "badge_local_offline"), style="bold #FF9478 on #3A1A12")
@@ -638,7 +673,7 @@ class TuiApp:
                         raw_msg = str(ev.get("msg") or "")
                         if raw_msg.startswith("an Cloud, ungeprüft"):
                             had_unchecked = True
-                        line = _format_log_line(raw_msg, lang=self.lang)
+                        line = _format_log_line(raw_msg, lang=self.lang, remote_host=self._remote_local_host())
                         if line is not None:
                             pause_status()
                             flush_live()
@@ -1018,12 +1053,14 @@ class TuiApp:
             for e in entries:
                 paths = _safe(", ".join(str(p) for p in (e.get("paths") or [])))[:70]
                 host = _safe(e.get("host") or "Cloud")
+                n_out = int(e.get("chars_out", 0))
+                size_str = (f"{round(n_out / 1024)} KB" if n_out >= 1024 else f"{n_out} B") if e.get("tool") == "local_image" else str(n_out)
                 tbl.add_row(
                     Text(_safe(e.get("ts", ""))),
                     Text(_safe(e.get("tool", ""))),
                     Text(paths),
                     Text(host),
-                    Text(str(e.get("chars_out", 0))),
+                    Text(size_str),
                     Text(str(e.get("redacted", 0))),
                 )
             sub = self.t("audit_bad_lines", n=bad_lines) if bad_lines else None
@@ -1262,25 +1299,48 @@ class TuiApp:
             event.current_buffer.insert_text("\n")
 
         def toolbar():
+            cols = shutil.get_terminal_size((120, 24)).columns
             if self.local_mode:
-                mode = f'<style bg="#14301F" fg="#5FD497"><b> {html.escape(self.t("tb_private"))} </b></style>'
+                mode_lbl = self.t("tb_private")
+                mode = f'<style bg="#14301F" fg="#5FD497"><b> {html.escape(mode_lbl)} </b></style>'
                 gate_dot = "<style fg='#8B8D98'>Gate: ○</style>"
             else:
-                mode = f'<style bg="#23232A" fg="#E5E7EB"><b> {html.escape(self.t("tb_hybrid"))} </b></style>'
+                mode_lbl = self.t("tb_hybrid")
+                mode = f'<style bg="#23232A" fg="#E5E7EB"><b> {html.escape(mode_lbl)} </b></style>'
                 gate_dot = "<style fg='#8B8D98'>Gate: </style><style fg='#5FD497'>●</style>"
-            cloud = html.escape(_safe(self.cfg.get("cloud", "claude")))
-            cloud_m = self._active_cloud_model()
-            cloud_tag = f"{cloud} ({html.escape(_safe(cloud_m))})" if cloud_m else cloud
-            local_m = html.escape(_safe(self.cfg.get("local_model", "")))
-            remote = self._remote_local_host()
-            local_tag = f"{local_m}@{html.escape(_safe(remote))}" if remote else local_m
-            folders_txt = html.escape(self.t("tb_folders", n=len(self.session.roots)))
+            cloud = _safe(self.cfg.get("cloud", "claude"))
+            cloud_m = _safe(self._active_cloud_model())
+            cloud_tag = f"{cloud} ({cloud_m})" if cloud_m else cloud
+            local_m = _safe(self.cfg.get("local_model", ""))
+            remote = _safe(self._remote_local_host() or "")
+            short_remote = remote.split(".")[0] if remote else ""
+            local_tag = f"{local_m}@{short_remote}" if short_remote else local_m
+            folders_txt = self.t("tb_folders", n=len(self.session.roots))
+            strict_plain = f" · {self.t('tb_strict')}" if self.cfg.get("strict_privacy") else ""
             strict_tag = f" · <style fg='#5FD497'>{html.escape(self.t('tb_strict'))}</style>" if self.cfg.get("strict_privacy") else ""
-            keys_txt = html.escape(self.t("tb_keys"))
+            keys_txt = self.t("tb_keys")
+
+            # Fit to terminal width so the toolbar never wraps or clips on narrow terminals.
+            def _plain_len(c_tag: str, l_tag: str, k_txt: str) -> int:
+                tail = f"   |   {k_txt}" if k_txt else ""
+                return len(f"  {mode_lbl}   {c_tag} · {l_tag} · {folders_txt} · Gate: ●{strict_plain}{tail}")
+
+            if _plain_len(cloud_tag, local_tag, keys_txt) > cols and len(local_m) > 24:
+                local_m_short = local_m.rsplit("/", 1)[-1]
+                if len(local_m_short) > 24:
+                    local_m_short = local_m_short[:23] + "…"
+                local_tag = f"{local_m_short}@{short_remote}" if short_remote else local_m_short
+            if _plain_len(cloud_tag, local_tag, keys_txt) > cols:
+                keys_txt = "Shift+Tab · /help"
+            if _plain_len(cloud_tag, local_tag, keys_txt) > cols:
+                keys_txt = ""
+            if _plain_len(cloud_tag, local_tag, keys_txt) > cols:
+                cloud_tag = cloud
+
+            tail_html = f"<style fg='#8B8D98'>   |   {html.escape(keys_txt)}</style>" if keys_txt else ""
             return HTML(
-                f" {mode}  <style fg='#8B8D98'>{cloud_tag} · {local_tag} · {folders_txt} · </style>"
-                f"{gate_dot}{strict_tag}"
-                f"<style fg='#8B8D98'>   |   {keys_txt}</style>"
+                f" {mode}  <style fg='#8B8D98'>{html.escape(cloud_tag)} · {html.escape(local_tag)} · {html.escape(folders_txt)} · </style>"
+                f"{gate_dot}{strict_tag}{tail_html}"
             )
 
         style = PtStyle.from_dict({
@@ -1288,7 +1348,7 @@ class TuiApp:
             "prompt-local": "bold ansigreen",
             "bottom-toolbar": "bg:#18181C #D1D5DB",
         })
-        return PromptSession(
+        ps = PromptSession(
             history=history,
             completer=completer,
             complete_while_typing=True,
@@ -1296,6 +1356,21 @@ class TuiApp:
             bottom_toolbar=toolbar,
             style=style,
         )
+        # prompt_toolkit hides bottom_toolbar when renderer_height_is_known is False — which happens
+        # whenever the cursor sits on the bottom row of the terminal (_min_available_height == 0) or
+        # when CPR is slow/unsupported. Keep it visible whenever the prompt is active (~is_done).
+        from prompt_toolkit.filters import Condition, is_done
+        from prompt_toolkit.layout.containers import ConditionalContainer
+
+        def _fix_toolbar_filter(container) -> None:
+            if isinstance(container, ConditionalContainer) and getattr(container.content, "style", None) == "class:bottom-toolbar":
+                container.filter = Condition(lambda: ps.bottom_toolbar is not None) & ~is_done
+                return
+            for child in getattr(container, "get_children", lambda: [])():
+                _fix_toolbar_filter(child)
+
+        _fix_toolbar_filter(ps.layout.container)
+        return ps
 
     def _is_slash_command(self, line: str) -> bool:
         """Treat `/cmd ...` as a command, but allow prompts starting with file paths like `/Users/...`."""

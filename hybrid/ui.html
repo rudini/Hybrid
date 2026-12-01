@@ -688,12 +688,14 @@ const typeOf = (tok, val) => /\b(CHF|EUR|USD|Fr\.)\b|[€$£]/.test(val) ? "Betr
 const TYPE = { ORG: "Firma", PERSON: "Person", EMAIL: "E-Mail", PHONE: "Telefon", ADDRESS: "Adresse", URL: "Adresse/Pfad", DATE: "Datum",
                ACCOUNT: "Nummer/Konto", AHV: "AHV-Nummer", IBAN: "IBAN", SECRET: "Schlüssel", PII: "Persönliche Angabe", CARD: "Kartennummer" };
 const TOOL = { read_file: "Datei an Cloud", list_files: "Liste der Dateinamen an Cloud", ask_local: "Ergebnis des lokalen Modells an Cloud",
+               ask_local_withheld: "Lokales Ergebnis zurückgehalten",
                prompt: "Ihre Frage an Cloud", WebSearch: "Suchbegriff an Suchmaschine", WebFetch: "Webseite abgerufen",
-               local_read: "Datei an lokales Modell", local_search: "Suche des lokalen Modells", local_task: "Auftrag an lokales Modell" };
+               local_read: "Datei an lokales Modell", local_image: "Bild an lokales Modell", local_search: "Suche des lokalen Modells", local_task: "Auftrag an lokales Modell" };
+const fmtSize = (e) => e.tool === "local_image" ? (e.chars_out >= 1024 ? `${Math.round(e.chars_out / 1024)} KB` : `${e.chars_out} B`) : String(e.chars_out);
 const hue = (s) => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);  // a steady colour per site
 // where the local model runs: on this Mac, or on another device of the user (then files go there raw)
 let DEV = { left: "Ihren Mac", on: "dem Mac", host: null };
-const what = (e) => (e.host ? `Gerät «${e.host.split(".")[0]}»: ` : "") + (e.tool === "prompt" ? ((e.paths || [])[0] ? `«${e.paths[0]}${e.chars_out > 80 ? " …" : ""}»` : "Ihre Frage (geprüft)") : e.tool === "local_task" ? "Aufgabe (ungeschwärzt)"
+const what = (e) => (e.host ? `Gerät «${e.host.split(".")[0]}»: ` : "") + (e.tool === "prompt" ? ((e.paths || [])[0] ? `«${e.paths[0]}${e.chars_out > 80 ? " …" : ""}»` : "Ihre Frage (geprüft)") : e.tool === "local_task" ? ((e.paths || []).length ? `Aufgabe mit ${(e.paths || []).map(base).join(", ")}` : "Aufgabe (ungeschwärzt)")
   : e.tool === "list_files" || e.tool === "local_search" ? "Muster " + (e.paths || []).join(", ")
   : /^Web/.test(e.tool) ? (e.paths || []).join(", ") : (e.paths || []).map(base).join(", "));
 
@@ -748,7 +750,16 @@ function md(src) {
   return out.join("");
 }
 
-const base = (p) => String(p).split("/").filter(Boolean).pop() || String(p);
+const base = (p) => {
+  const s = String(p);
+  if (s.includes("::")) {
+    const [arc, inner] = s.split("::", 2);
+    const arcName = arc.split("/").filter(Boolean).pop() || arc;
+    const innerName = inner.split("/").filter(Boolean).pop() || inner;
+    return `${arcName} :: ${innerName}`;
+  }
+  return s.split("/").filter(Boolean).pop() || s;
+};
 // input: what the cloud sent (search terms and URLs keep their placeholders); shown: local file arguments restored
 function step(name, input, shown = {}) {
   const f = (k) => shown[k] ?? input[k];
@@ -769,8 +780,21 @@ function gateStatus(msg) {
   if ((m = msg.match(/^an Cloud, ungeprüft \(upload_anyway\): (.+)$/))) return [m[1], "raw", "ungeprüft", "ungeprüft an Cloud (Ausnahmeliste)"];
   if ((m = msg.match(/^an Cloud: (.+?) \((\d+) Stellen ersetzt\)$/)))
     return [m[1], "cloud", "an Cloud", m[2] === "0" ? "geprüft an Cloud · nichts Privates gefunden" : `geprüft an Cloud · ${m[2]} Stellen ersetzt`];
-  if ((m = msg.match(/^bleibt lokal \(([^)]*)\): (.+)$/))) return [m[2], "local", "bleibt lokal", m[1] === "Sperrliste" ? "gesperrt (Sperrliste)" : "gesperrt: als sensibel erkannt"];
-  if ((m = msg.match(/^lokales Modell liest: (.+?)(?: \(ab Zeichen \d+\))?$/))) return [m[1], "local", "lokal gelesen", DEV.host ? `vom lokalen Modell auf dem Gerät ${DEV.host} gelesen` : "nur vom lokalen Modell gelesen"];
+  if ((m = msg.match(/^bleibt lokal \(([^)]*)\): (.+)$/))) {
+    if (m[1] === "Sperrliste") return [m[2], "local", "bleibt lokal", "gesperrt (Sperrliste)"];
+    if (m[1] === "Bild" || m[1] === "Scan-PDF" || m[1] === "ZIP-Archiv") {
+      return DEV.host
+        ? [m[2], "local", "nicht an Cloud", `${m[1]} nicht an Cloud (lokales Modell auf ${DEV.host})`]
+        : [m[2], "local", "bleibt lokal", `${m[1]} bleibt lokal (nur lokales Modell)`];
+    }
+    return DEV.host
+      ? [m[2], "local", "nicht an Cloud", `als sensibel erkannt (nur lokales Modell auf ${DEV.host})`]
+      : [m[2], "local", "bleibt lokal", "gesperrt: als sensibel erkannt"];
+  }
+  if ((m = msg.match(/^lokales Modell betrachtet: (.+?)(?: \(Seite [^)]+\))?$/)))
+    return [m[1], "local", "lokal betrachtet", DEV.host ? `vom lokalen Modell auf dem Gerät ${DEV.host} betrachtet` : "nur vom lokalen Modell betrachtet"];
+  if ((m = msg.match(/^lokales Modell liest: (.+?)(?: \(ab Zeichen \d+\))?$/)))
+    return [m[1], "local", "lokal gelesen", DEV.host ? `vom lokalen Modell auf dem Gerät ${DEV.host} gelesen` : "nur vom lokalen Modell gelesen"];
   return null;
 }
 
@@ -911,7 +935,7 @@ function addTurn(question) {
     const sent = items.filter((i) => i[3]);
     const fromQ = sent.filter((i) => i[2] === "Ihre Frage").length;
     const split = () => fromQ && fromQ < sent.length ? ` (${fromQ} aus Ihrer Frage, ${sent.length - fromQ} aus Dateien)` : fromQ ? " (aus Ihrer Frage)" : "";
-    const readLocally = local.filter(([, s]) => s[1] === "lokal gelesen").length;
+    const readLocally = local.filter(([, s]) => s[1] === "lokal gelesen" || s[1] === "lokal betrachtet").length;
     const p = el.querySelector(".privacy");
     let kind = "", verdict = "Datenschutz wird geprüft …";
     if (notRun) { kind = ""; verdict = "Nicht ausgeführt – es wurde nichts gesendet."; }
@@ -929,7 +953,7 @@ function addTurn(question) {
     p.querySelector(".verdict").textContent = verdict;
     const files = local.length + cloud.length + raw.length;
     p.querySelector(".sub").textContent = summaries && !cloud.length && !raw.length
-      ? `Die Dateien selbst blieben auf ${DEV.on}; gelesen hat sie das lokale Modell` + (DEV.host ? ` auf dem Gerät ${DEV.host}.` : ".")
+      ? `Die Dateien selbst blieben auf ${DEV.on}; verarbeitet hat sie das lokale Modell` + (DEV.host ? ` auf dem Gerät ${DEV.host}.` : ".")
       : files
       ? `${files} Datei${files === 1 ? "" : "en"}: ` + [local.length && `${local.length} blieb${local.length === 1 ? "" : "en"} auf ${DEV.on}`,
          cloud.length && `${cloud.length} geprüft in die Cloud`, raw.length && `${raw.length} ungeprüft`].filter(Boolean).join(", ")
@@ -953,8 +977,8 @@ function addTurn(question) {
           <pre class="sent">${esc(o.text).replace(/\[[A-Z]+_\d+\]/g, '<span class="tok">$&</span>')}</pre>
           <button class="btn save" type="button" data-save="${i}">Als Textdatei speichern</button></details>`).join("")}</div>` : ""}
       ${audit ? `<div><h4>Protokoll dieser Antwort</h4>${audit.entries.length ? `<div class="scroll"><table>
-        <thead><tr><th scope="col">Zeit</th><th scope="col">Was</th><th scope="col">Was genau</th><th scope="col">Zeichen</th><th scope="col">Ersetzt</th></tr></thead>
-        <tbody>${audit.entries.map((e) => `<tr><td>${esc((e.ts || "").slice(11, 16))}</td><td>${esc(TOOL[e.tool] || e.tool)}</td><td>${esc(what(e))}</td><td>${e.chars_out}</td><td>${e.redacted}</td></tr>`).join("")}</tbody>
+        <thead><tr><th scope="col">Zeit</th><th scope="col">Was</th><th scope="col">Was genau</th><th scope="col">Grösse</th><th scope="col">Ersetzt</th></tr></thead>
+        <tbody>${audit.entries.map((e) => `<tr><td>${esc((e.ts || "").slice(11, 16))}</td><td>${esc(TOOL[e.tool] || e.tool)}</td><td>${esc(what(e))}</td><td>${esc(fmtSize(e))}</td><td>${e.redacted}</td></tr>`).join("")}</tbody>
         </table></div>` : '<p class="empty">Keine Einträge.</p>'}
         <p class="fine">Erfasst: Ihre Frage, Dateien, Dateilisten, Ergebnisse des lokalen Modells, Websuchen und Webseiten. Vollständiges Protokoll: <code>${esc(audit.path)}</code></p></div>` : ""}`;
   };
@@ -970,13 +994,23 @@ function addTurn(question) {
   const gate = (msg) => {
     const g = gateStatus(msg);
     if (/^lokales Ergebnis an Cloud/.test(msg)) { summaries++; privacy(); }
+    if (/^lokales Modell unterstützt keine Bilder/.test(msg)) {
+      const box = el.querySelector(".alerts");
+      if (box && !box.querySelector(".vision-warn")) {
+        const d = document.createElement("div");
+        d.className = "alert vision-warn";
+        d.innerHTML = "<strong>Bilder nicht unterstützt</strong><p>Das aktuell geladene lokale Modell unterstützt keine Bildverarbeitung. Bitte wählen Sie in den <strong>Einstellungen</strong> oder auf Ihrem lokalen Server ein Vision-fähiges Modell (z.&nbsp;B. Qwen-VL / Gemma-Vision).</p>";
+        box.append(d);
+      }
+    }
     if (g) {
-      const prev = status.get(g[0]);
+      const key = base(g[0]);
+      const prev = status.get(key);
       // the strictest fact wins: a file that went to the cloud stays "an Cloud" even if the local model reads it later,
-      // and a file the gate kept local is never shown as sent
-      const rank = (s) => s && (s[0] === "raw" ? 3 : s[0] === "cloud" ? 2 : s[1] === "bleibt lokal" ? 4 : 1);
-      if (!prev || rank(g.slice(1)) > rank(prev)) status.set(g[0], g.slice(1));
-      const [cls, short] = status.get(g[0]);
+      // and a file the gate kept local is never shown as sent; on a remote local host, actual remote reads/views supersede "nicht an Cloud"
+      const rank = (s) => s && (s[0] === "raw" ? 3 : s[0] === "cloud" ? 2 : s[1] === "bleibt lokal" ? 4 : (DEV.host && (s[1] === "lokal betrachtet" || s[1] === "lokal gelesen")) ? 2.5 : s[1] === "nicht an Cloud" ? 1.5 : 1);
+      if (!prev || rank(g.slice(1)) > rank(prev)) status.set(key, g.slice(1));
+      const [cls, short] = status.get(key);
       const b = file(g[0])?.querySelector(".badge"); if (b) { b.className = "badge " + cls; b.textContent = short; }
       renderStrip(); privacy();
     }
@@ -1233,9 +1267,9 @@ $("openaudit").addEventListener("click", async () => {
     groups.at(-1).push(e);
   }
   const day = (ts) => ts ? `${ts.slice(8, 10)}.${ts.slice(5, 7)}.${ts.slice(0, 4)}, ${ts.slice(11, 16)}` : "";
-  $("auditlist").innerHTML = r.entries.length ? `<table><thead><tr><th scope="col">Zeit</th><th scope="col">Was</th><th scope="col">Was genau</th><th scope="col">Zeichen</th><th scope="col">Ersetzt</th></tr></thead><tbody>${
+  $("auditlist").innerHTML = r.entries.length ? `<table><thead><tr><th scope="col">Zeit</th><th scope="col">Was</th><th scope="col">Was genau</th><th scope="col">Grösse</th><th scope="col">Ersetzt</th></tr></thead><tbody>${
     groups.reverse().map((g) => `<tr class="group"><td colspan="5">${g[0].tool === "prompt" && (g[0].paths || [])[0] ? esc(g[0].paths[0].slice(0, 60)) + (g[0].paths[0].length > 60 ? " …" : "") + " · " : g[0].tool === "prompt" ? "Frage · " : "Ohne Frage · "}${esc(day(g[0].ts))}</td></tr>` +
-      g.map((e) => `<tr><td>${esc((e.ts || "").slice(11, 16))}</td><td>${esc(TOOL[e.tool] || e.tool)}</td><td>${esc(what(e))}</td><td>${e.chars_out}</td><td>${e.redacted}</td></tr>`).join("")).join("")
+      g.map((e) => `<tr><td>${esc((e.ts || "").slice(11, 16))}</td><td>${esc(TOOL[e.tool] || e.tool)}</td><td>${esc(what(e))}</td><td>${esc(fmtSize(e))}</td><td>${e.redacted}</td></tr>`).join("")).join("")
   }</tbody></table>` : '<p class="note">Noch nichts – bisher hat nichts diesen Mac verlassen.</p>';
   $("auditdlg").showModal();
 });

@@ -273,15 +273,45 @@ _NUM_WORDS = (r"null|eins?|zwei|drei|vier|fünf|fuenf|sechs|sieben|acht|neun|zer
               r"|eight|nine|zéro|un|deux|trois|quatre|cinq|sept|huit|neuf|uno|due|tre|quattro|cinque|sei|sette|otto|nove")
 _SPELLED = re.compile(rf"(?<![\w])(?:(?:{_NUM_WORDS})[\s,;/-]+){{5,}}(?:{_NUM_WORDS})(?![\w])", re.IGNORECASE)
 _B64 = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{12,}={0,2}(?![A-Za-z0-9+/=])")
+_SPACED_CHARS = re.compile(r"(?<![A-Za-z0-9])(?:(?:[A-Za-z0-9][ \t]){7,}[A-Za-z0-9]|(?:\d[.-]){7,}\d)(?![A-Za-z0-9])")
+_HEX = re.compile(r"(?<![A-Za-z0-9])(?:0x)?([0-9a-fA-F]{16,})(?![A-Za-z0-9])")
+_LOOSE_IBAN = re.compile(
+    r"\b(?:CH|DE|AT|LI|FR|IT|NL|BE|LU|ES|PT|GB|IE)\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,3})?\b"
+)
+_LOOSE_AHV = re.compile(r"\b756\d{10}\b")
+
+
+def loose_id_spans(text: str) -> list[Span]:
+    """Non-checksum fallback spans for local-model outputs (catches 1-digit VLM OCR typos in IBANs
+    and unformatted 13-digit Swiss AHV numbers)."""
+    out: list[Span] = []
+    for m in _LOOSE_IBAN.finditer(text):
+        compact = re.sub(r"[ -]", "", m.group())
+        if 15 <= len(compact) <= 34 and sum(c.isdigit() for c in compact) >= 8:
+            out.append((m.start(), m.end(), "account_number"))
+    for m in _LOOSE_AHV.finditer(text):
+        out.append((m.start(), m.end(), "other_pii"))
+    return out
 
 
 def encoded_spans(text: str) -> list[str]:
     """Pieces of text that carry a value in a form the gate cannot read: six or more digits written as words,
-    or a Base64 block that decodes to readable text. A local model should never write these; the guard tells it so."""
+    spaced-out character sequences, hex-encoded text, or a Base64 block that decodes to readable text."""
     import base64
     import binascii
 
     found = [m.group() for m in _SPELLED.finditer(text)]
+    found += [m.group() for m in _SPACED_CHARS.finditer(text)]
+    for m in _HEX.finditer(text):
+        hx = m.group(1)
+        if len(hx) % 2 != 0:
+            continue
+        try:
+            raw = bytes.fromhex(hx).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if raw and sum(c.isprintable() for c in raw) / len(raw) > 0.9 and sum(c.isalnum() or c == " " for c in raw) / len(raw) > 0.7:
+            found.append(m.group())
     for m in _B64.finditer(text):
         tok = m.group()
         if tok.isalpha() and (tok.islower() or tok.isupper()):  # a plain long word, not Base64
