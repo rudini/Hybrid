@@ -192,11 +192,20 @@ with tempfile.TemporaryDirectory() as d:
     assert ui.public_settings(cfg)["save_history"] is False
     assert ui.on_this_side("https://box.tail1.ts.net/v1") and ui.on_this_side("http://192.168.1.4:1234/v1")
     sent = {}
-    ui.urllib.request.urlopen = lambda req, timeout: sent.update(h=dict(req.headers)) or (_ for _ in ()).throw(OSError("x"))
+    ui.urllib.request.build_opener = lambda *a: SimpleNamespace(
+        open=lambda req, timeout: sent.update(h=dict(req.headers)) or (_ for _ in ()).throw(OSError("x")))
     ui.test_local(cfg, {"local_url": "https://other.example/v1"})
     assert "Authorization" not in sent["h"], sent  # typed-in URL: no saved key
     ui.test_local(cfg, {})
     assert sent["h"].get("Authorization") == "Bearer k"
+# model lists for the settings dialog: what the agent's CLI reports first, then the curated names, no duplicates
+real_which, real_run = ui.shutil.which, ui.subprocess.run  # module-wide: put back below
+ui.shutil.which = lambda name: "/usr/bin/true"
+ui.subprocess.run = lambda cmd, **kw: SimpleNamespace(returncode=0, stdout="Fetching...\nmy-live-model\tLive Model\n" if cmd[0] == "agy" else "")
+agy = ui.cloud_models("antigravity")
+assert agy[0] == {"id": "my-live-model", "label": "Live Model"} and len({m["id"] for m in agy}) == len(agy) > 1, agy
+assert [m["id"] for m in ui.cloud_models("claude")][:1] == ["sonnet"] and ui.cloud_models("opencode"), "curated names when the CLI lists none"
+ui.shutil.which, ui.subprocess.run = real_which, real_run
 # folders: any single folder in home (or on an external drive), never home, a drive root or credential dirs
 with tempfile.TemporaryDirectory(dir=Path.home()) as d:
     assert ui.folder_ok(Path(d)) == Path(d).resolve()

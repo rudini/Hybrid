@@ -181,6 +181,32 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ValueError(f"unexpected HTTP redirect ({code}) from local_url")
 
 
+_MODEL_CMD = {"antigravity": ["agy", "models"], "opencode": ["opencode", "models"]}
+_cloud_models: dict[str, list[dict]] = {}  # per run: asking a CLI takes seconds
+
+
+def cloud_models(cloud: str) -> list[dict]:
+    """Models to offer for a cloud agent: what its own CLI lists (agy, opencode), then the names the TUI suggests."""
+    from .tui import CLOUD_MODEL_HINTS, _parse_cli_models  # one list for both front ends
+
+    if cloud in _cloud_models:
+        return _cloud_models[cloud]
+    live, cmd = [], _MODEL_CMD.get(cloud)
+    if cmd and shutil.which(cmd[0]):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=8, stdin=subprocess.DEVNULL)
+            live = _parse_cli_models(cloud, r.stdout) if r.returncode == 0 else []
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    names: dict[str, str] = {}
+    for mid, label in [*live, *CLOUD_MODEL_HINTS.get(cloud, ())]:
+        names.setdefault(mid, label)
+    models = [{"id": mid, "label": label} for mid, label in names.items()]
+    if live or not cmd:  # a CLI that did not answer is asked again next time
+        _cloud_models[cloud] = models
+    return models
+
+
 def test_local(cfg: dict, data: dict) -> dict:
     """Ask the local server for its models, with the URL and key from the form (or the saved key)."""
     url = str(data.get("local_url") or cfg["local_url"]).strip()
@@ -258,7 +284,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
         def do_GET(self):
             path = urlparse(self.path).path
             is_hist_item = path.startswith("/history/") and len(path) > len("/history/")
-            if path not in ("/", "/settings", "/info", "/audit", "/folders", "/history") and not is_hist_item:
+            if path not in ("/", "/settings", "/settings/models", "/info", "/audit", "/folders", "/history") and not is_hist_item:
                 return self.send_error(404)
             if not self._authorized():
                 return
@@ -274,6 +300,11 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 if data is None:
                     return self.send_error(404)
                 return self._json(data)
+            if path == "/settings/models":  # for the model list in the settings dialog
+                cloud = (parse_qs(urlparse(self.path).query).get("cloud") or [""])[0]
+                if cloud not in CLOUDS:
+                    return self.send_error(400)
+                return self._json({"models": cloud_models(cloud)})
             if path == "/settings":
                 return self._json(public_settings(cfg))
             if path == "/folders":  # connected folders first, then the usual places not yet connected
