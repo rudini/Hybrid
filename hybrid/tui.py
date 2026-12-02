@@ -511,7 +511,7 @@ class TuiApp:
         gate_txt = f"[green]{self.t('gate_active')}[/]" if not self.local_mode else f"[dim]{self.t('gate_inactive')}[/]"
 
         lines = [
-            f"[bold]◈ hybrid[/]  [dim]v{_esc(_version())}[/]   Cloud: {cloud_desc}  ·  {self.t('banner_local')} {local_desc}",
+            f"[bold]◈ Veilo[/]  [dim]v{_esc(_version())}[/]   Cloud: {cloud_desc}  ·  {self.t('banner_local')} {local_desc}",
             f"[dim]{self.t('banner_folders')}[/] [bold]{_esc(folder_names)}[/] [dim]({count_txt})[/]  ·  "
             f"[dim]Privacy Gate:[/] {gate_txt}  ·  {mode_tag}",
         ]
@@ -1207,7 +1207,7 @@ class TuiApp:
             raw_path = arg
             if not raw_path:
                 if sys.platform == "darwin":
-                    prompt_txt = "Choose folder to connect to hybrid" if self.lang == "en" else "Ordner für hybrid verbinden"
+                    prompt_txt = "Choose folder to connect to Veilo" if self.lang == "en" else "Ordner für Veilo verbinden"
                     try:
                         r = subprocess.run(
                             ["osascript", "-e", f'POSIX path of (choose folder with prompt "{prompt_txt}")'],

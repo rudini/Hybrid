@@ -1,7 +1,7 @@
 import Cocoa
 import WebKit
 
-/// Native macOS wrapper for Hybrid: runs `hybrid --ui --no-open` in the background and renders
+/// Native macOS wrapper for Veilo (command and package are still `hybrid`): runs `hybrid --ui --no-open` in the background and renders
 /// its local UI (`hybrid/ui.html`) inside a native WKWebView window.
 final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate, NSWindowDelegate {
     private var window: NSWindow!
@@ -19,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMenus()
         setupWindow()
-        showLoadingScreen(status: "Hybrid startet …")
+        showLoadingScreen(status: "Veilo startet …")
         startBackend()
     }
 
@@ -72,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             backing: .buffered,
             defer: false
         )
-        window.title = "Hybrid"
+        window.title = "Veilo"
         window.titleVisibility = .hidden            // the page shows the name; the sidebar runs to the top edge
         window.titlebarAppearsTransparent = true
         window.minSize = NSSize(width: 900, height: 600)  // above the page's 860px single-column breakpoint
@@ -91,19 +91,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         // App menu
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Über Hybrid", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "Über Veilo", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Einstellungen …", action: #selector(openSettings), keyEquivalent: ",")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Neu laden", action: #selector(reloadPage), keyEquivalent: "r")
         appMenu.addItem(withTitle: "Backend neu starten", action: #selector(restartBackend), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hybrid ausblenden", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Veilo ausblenden", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = appMenu.addItem(withTitle: "Andere ausblenden", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
         hideOthers.keyEquivalentModifierMask = [.command, .option]
         appMenu.addItem(withTitle: "Alle einblenden", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hybrid beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Veilo beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
 
@@ -157,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         backendURL = nil
         backendPort = nil
         startupLogs.removeAll()
-        showLoadingScreen(status: "Hybrid startet neu …")
+        showLoadingScreen(status: "Veilo startet neu …")
         startBackend()
     }
 
@@ -238,7 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             guard let exe = self.findHybridExecutable(in: shellPath) else {
                 DispatchQueue.main.async {
                     self.showErrorScreen(
-                        title: "Hybrid-Backend nicht gefunden",
+                        title: "Veilo-Backend nicht gefunden",
                         detail: "Konnte `.venv/bin/hybrid` weder im App-Bundle noch im konfigurierten Projektordner finden. Bitte `macos/build_app.sh` im Projektordner ausführen."
                     )
                 }
@@ -294,7 +294,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                     if self.backendURL == nil {
                         let tail = self.startupLogs.suffix(12).joined(separator: "\n")
                         self.showErrorScreen(
-                            title: "Hybrid konnte nicht gestartet werden (Code \(terminated.terminationStatus))",
+                            title: "Veilo konnte nicht gestartet werden (Code \(terminated.terminationStatus))",
                             detail: tail.isEmpty ? "Keine Fehlerausgabe erhalten." : tail
                         )
                     }
@@ -375,7 +375,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
               <circle cx="18.5" cy="11" r="1.9" fill="currentColor"/>
               <path d="M7 23.5h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
             </svg>
-            <div class="brand">hybrid</div>
+            <div class="brand">Veilo</div>
             <div class="status"><span class="dot"></span><span id="st">\(safe)</span></div>
           </div>
         </body></html>
@@ -464,7 +464,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         completionHandler: @escaping () -> Void
     ) {
         let alert = NSAlert()
-        alert.messageText = "Hybrid"
+        alert.messageText = "Veilo"
         alert.informativeText = message
         alert.addButton(withTitle: "OK")
         alert.beginSheetModal(for: window) { _ in completionHandler() }
@@ -477,7 +477,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         completionHandler: @escaping (Bool) -> Void
     ) {
         let alert = NSAlert()
-        alert.messageText = "Hybrid"
+        alert.messageText = "Veilo"
         alert.informativeText = message
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Abbrechen")

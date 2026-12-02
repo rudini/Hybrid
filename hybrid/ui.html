@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>hybrid</title>
+<title>Veilo</title>
 <style>
   /* hybrid design system
      Quiet and precise: system type, cool neutrals, hairlines, one soft shadow under the composer.
@@ -504,7 +504,7 @@
 </head>
 <body class="home">
 <header class="topbar">
-  <div class="brand"><svg class="eyes face" viewBox="0 0 30 26" aria-hidden="true"><rect class="scr" x="3" y="3" width="24" height="16" rx="4.5"/><g class="lid"><circle class="pupil" cx="11.5" cy="11" r="1.9"/><circle class="pupil" cx="18.5" cy="11" r="1.9"/></g><path class="stand" d="M7 23.5h16"/></svg>hybrid</div>
+  <div class="brand"><svg class="eyes face" viewBox="0 0 30 26" aria-hidden="true"><rect class="scr" x="3" y="3" width="24" height="16" rx="4.5"/><g class="lid"><circle class="pupil" cx="11.5" cy="11" r="1.9"/><circle class="pupil" cx="18.5" cy="11" r="1.9"/></g><path class="stand" d="M7 23.5h16"/></svg>Veilo</div>
   <span class="gate"><span class="dot"></span>Prüfung aktiv</span>
   <button class="newbtn" type="button" data-new>Neues Gespräch</button>
   <button class="gear" type="button" data-settings aria-label="Einstellungen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
@@ -512,7 +512,7 @@
 <aside aria-label="Seitenleiste">
   <div class="brand">
     <svg class="eyes face" viewBox="0 0 30 26" aria-hidden="true"><rect class="scr" x="3" y="3" width="24" height="16" rx="4.5"/><g class="lid"><circle class="pupil" cx="11.5" cy="11" r="1.9"/><circle class="pupil" cx="18.5" cy="11" r="1.9"/></g><path class="stand" d="M7 23.5h16"/></svg>
-    hybrid
+    Veilo
   </div>
   <button class="newbtn" id="new" type="button" data-new>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Neues Gespräch<kbd aria-hidden="true">⌘K</kbd>
@@ -545,7 +545,7 @@
         </div>
         <input type="file" id="file" class="sr" multiple tabindex="-1" aria-hidden="true">
         <div class="tools" role="toolbar" aria-label="Werkzeuge">
-          <button class="tool" type="button" id="foldersbtn" data-l="Ordner" aria-expanded="false" aria-controls="folderpanel" title="Ordner verbinden – hybrid liest nur verbundene Ordner" aria-label="Ordner">
+          <button class="tool" type="button" id="foldersbtn" data-l="Ordner" aria-expanded="false" aria-controls="folderpanel" title="Ordner verbinden – Veilo liest nur verbundene Ordner" aria-label="Ordner">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg></button>
           <button class="tool" type="button" id="sumtool" data-q="Fassen Sie die hochgeladene Datei zusammen." data-l="Zusammenfassen" title="Ordner oder Datei zusammenfassen" aria-label="Zusammenfassen">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h7l4 4v11a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM15 4v4h4M10 12h6M10 15.5h6"/><path d="M4 8v12a1 1 0 0 0 1 1h9"/></svg></button>
@@ -709,11 +709,11 @@ const I18N = {
     localReady: "Lokales Modell bereit", localOffline: "Lokales Modell offline", localChecking: "Lokales Modell wird geprüft …",
     saved: "Einstellungen gespeichert.",
     sidebar: "Seitenleiste", clear: "Leeren", foldersWait: "Ordner …", qLabel: "Frage", toolbar: "Werkzeuge",
-    toolTitles: ["Ordner verbinden – hybrid liest nur verbundene Ordner", "Ordner oder Datei zusammenfassen", null,
+    toolTitles: ["Ordner verbinden – Veilo liest nur verbundene Ordner", "Ordner oder Datei zusammenfassen", null,
                  "Privat-Modus: nur das lokale Modell antwortet, nichts geht in die Cloud", "Datei nur für dieses Gespräch hinzufügen (oder in die Seite ziehen)"],
     toolAria: ["Ordner", "Zusammenfassen", "Im Web suchen", "Privat-Modus", "Datei hinzufügen"],
     sumQ: "Fassen Sie die hochgeladene Datei zusammen.", webQ: "Was gibt es Neues zu ",
-    chooseTitle: "Einen beliebigen Ordner verbinden", howAria: "So schützt hybrid Ihre Daten",
+    chooseTitle: "Einen beliebigen Ordner verbinden", howAria: "So schützt Veilo Ihre Daten",
     discloseTitle: "Frage und Dateiinhalte werden vor dem Senden automatisch geprüft; erkannte private Werte gehen nur als Platzhalter in die Cloud. Was die Prüfung nicht erkennt, geht so raus. Sensible Dateien liest nur das lokale Modell.",
     drop: "Datei hier ablegen – sie wird nur auf diesem Mac gespeichert",
     auditNote: "Jeder Eintrag ist ein Text, der an die Online-KI, eine Suchmaschine oder eine Webseite ging – mit Zeichenzahl und Anzahl ersetzter privater Werte. Läuft Ihr lokales Modell auf einem anderen Gerät, steht auch jede Datei darin, die es gelesen hat – auch im Privat-Modus.",
@@ -743,11 +743,11 @@ const I18N = {
     localReady: "Local model ready", localOffline: "Local model offline", localChecking: "Checking local model …",
     saved: "Settings saved.",
     sidebar: "Sidebar", clear: "Clear", foldersWait: "Folders …", qLabel: "Question", toolbar: "Tools",
-    toolTitles: ["Connect folders – hybrid only reads connected folders", "Summarize a folder or file", null,
+    toolTitles: ["Connect folders – Veilo only reads connected folders", "Summarize a folder or file", null,
                  "Private mode: only the local model answers, nothing goes to the cloud", "Add a file to this conversation only (or drop it on the page)"],
     toolAria: ["Folders", "Summarize", "Search the web", "Private mode", "Add a file"],
     sumQ: "Summarize the uploaded file.", webQ: "What is new about ",
-    chooseTitle: "Connect any folder", howAria: "How hybrid protects your data",
+    chooseTitle: "Connect any folder", howAria: "How Veilo protects your data",
     discloseTitle: "Your question and file contents are checked automatically before sending; detected private values only go to the cloud as placeholders. What the check does not detect goes out as it is. Sensitive files are read by the local model only.",
     drop: "Drop the file here – it is stored on this Mac only",
     auditNote: "Each entry is a text that went to the cloud AI, a search engine or a web page – with its character count and the number of private values replaced. If your local model runs on another device, every file it read is listed too – also in Private mode.",
@@ -804,7 +804,7 @@ function applyLang(lang) {
   $("demo-sent").innerHTML = L("Lohnausweis für <span class='tok'>[PERSON_1]</span>, Konto <span class='tok'>[IBAN_1]</span>", "Salary statement for <span class='tok'>[PERSON_1]</span>, account <span class='tok'>[IBAN_1]</span>");
   $("howlocal").textContent = t.how1; $("demo-note").textContent = t.how2;
   $("fr-title").textContent = L("Noch kein Ordner verbunden", "No folder connected yet");
-  $("fr-text").textContent = L("hybrid sieht keine Ihrer Dateien, bis Sie einen Ordner verbinden. Fragen ans Web gehen schon jetzt.", "hybrid sees none of your files until you connect a folder. Web questions already work.");
+  $("fr-text").textContent = L("Veilo sieht keine Ihrer Dateien, bis Sie einen Ordner verbinden. Fragen ans Web gehen schon jetzt.", "Veilo sees none of your files until you connect a folder. Web questions already work.");
   $("fr-btn").textContent = L("Ordner verbinden", "Connect a folder");
   const pn = document.querySelector(".privnote");
   if (pn) pn.innerHTML = t.privnote;
@@ -1429,11 +1429,11 @@ async function ask(question, note = "") {
   } catch (err) {
     how = "Fehler."; t.failed();
     if (busyElsewhere) t.alert(L("Gerade läuft schon eine Frage", "A question is already running"),
-      L("hybrid beantwortet eine Frage nach der anderen, vielleicht in einem anderen Fenster. Warten Sie kurz und fragen Sie dann nochmals.",
-        "hybrid answers one question at a time, perhaps in another window. Wait a moment, then ask again."), null, true, "notice");
-    else t.alert(L("Verbindung zum hybrid-Server unterbrochen", "Connection to the hybrid server lost"),
-      L("In der hybrid-App: Menü «Hybrid» › «Backend neu starten» startet hybrid neu. Im Browser: hybrid neu starten und diese Seite neu laden.",
-        "In the hybrid app: menu “Hybrid” › “Backend neu starten”. In the browser: restart hybrid and reload this page."),
+      L("Veilo beantwortet eine Frage nach der anderen, vielleicht in einem anderen Fenster. Warten Sie kurz und fragen Sie dann nochmals.",
+        "Veilo answers one question at a time, perhaps in another window. Wait a moment, then ask again."), null, true, "notice");
+    else t.alert(L("Verbindung zum Veilo-Server unterbrochen", "Connection to the Veilo server lost"),
+      L("In der Veilo-App: Menü «Veilo» › «Backend neu starten» startet Veilo neu. Im Browser: Veilo neu starten und diese Seite neu laden.",
+        "In the Veilo app: menu “Veilo” › “Backend neu starten”. In the browser: restart Veilo and reload this page."),
       `${err.message} – ${L("im Terminal", "in the terminal")}: hybrid --ui`, false);
     if (!busyElsewhere) checkLocal();
   } finally {
@@ -1698,9 +1698,9 @@ async function loadFolders() {
   }));
   const on = r.folders.filter((f) => f.connected).length;
   $("fmsg").className = "fmsg";
-  $("fmsg").textContent = on ? L(`hybrid liest nur ${on === 1 ? "den grünen Ordner" : "die " + on + " grünen Ordner"} – nichts sonst auf Ihrem Mac. Anhänge gelten nur für ein Gespräch.`,
-                                 `hybrid only reads ${on === 1 ? "the green folder" : "the " + on + " green folders"} – nothing else on your Mac. Attachments belong to one conversation only.`)
-                            : L("Kein Ordner verbunden – hybrid sieht keine Dateien.", "No folder connected – hybrid sees no files.");
+  $("fmsg").textContent = on ? L(`Veilo liest nur ${on === 1 ? "den grünen Ordner" : "die " + on + " grünen Ordner"} – nichts sonst auf Ihrem Mac. Anhänge gelten nur für ein Gespräch.`,
+                                 `Veilo only reads ${on === 1 ? "the green folder" : "the " + on + " green folders"} – nothing else on your Mac. Attachments belong to one conversation only.`)
+                            : L("Kein Ordner verbunden – Veilo sieht keine Dateien.", "No folder connected – Veilo sees no files.");
   connectedFolders = r.folders.filter((f) => f.connected).map((f) => f.name);
   return connectedFolders;
 }
@@ -1759,7 +1759,7 @@ async function checkLocal() {
     const r = await (await api("/settings/test", {})).json();
     $("localdot").className = "dot" + (r.ok ? "" : " bad");
     $("localtxt").textContent = (r.ok ? t.localReady : t.localOffline) + (DEV.host ? ` – ${DEV.host}` : "");
-  } catch { $("localdot").className = "dot bad"; $("localtxt").textContent = L("hybrid-Server offline", "hybrid server offline"); }
+  } catch { $("localdot").className = "dot bad"; $("localtxt").textContent = L("Veilo-Server offline", "Veilo server offline"); }
 }
 async function loadInfo() {
   try {

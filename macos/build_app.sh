@@ -3,10 +3,10 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 MACOS_DIR="$ROOT_DIR/macos"
-OUT_APP="${1:-$ROOT_DIR/dist/Hybrid.app}"
+OUT_APP="${1:-$ROOT_DIR/dist/Veilo.app}"
 CONTENTS="$OUT_APP/Contents"
 
-echo "Building Hybrid.app -> $OUT_APP"
+echo "Building Veilo.app -> $OUT_APP"
 rm -rf "$OUT_APP"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 
@@ -17,7 +17,7 @@ swiftc -O \
   -framework Cocoa \
   -framework WebKit \
   "$MACOS_DIR/HybridApp.swift" \
-  -o "$CONTENTS/MacOS/Hybrid"
+  -o "$CONTENTS/MacOS/Veilo"
 
 # 2. Generate AppIcon.icns from macos/icon.svg (when rsvg-convert + iconutil are available)
 ICON_TAG=""
@@ -42,11 +42,11 @@ cat > "$CONTENTS/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>de</string>
-  <key>CFBundleDisplayName</key><string>Hybrid</string>
-  <key>CFBundleExecutable</key><string>Hybrid</string>
+  <key>CFBundleDisplayName</key><string>Veilo</string>
+  <key>CFBundleExecutable</key><string>Veilo</string>
   <key>CFBundleIdentifier</key><string>local.hybrid.app</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>Hybrid</string>
+  <key>CFBundleName</key><string>Veilo</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleVersion</key><string>1</string>

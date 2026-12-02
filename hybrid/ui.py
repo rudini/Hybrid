@@ -384,7 +384,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                         if runner.busy.locked():
                             return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
                         lang = i18n.normalize_lang(cfg.get("language"))
-                        pick_prompt = "Connect folder to hybrid" if lang == "en" else "Ordner für hybrid verbinden"
+                        pick_prompt = "Connect folder to Veilo" if lang == "en" else "Ordner für Veilo verbinden"
                         r = subprocess.run(["osascript", "-e", f'POSIX path of (choose folder with prompt "{pick_prompt}")'],
                                            capture_output=True, text=True, timeout=600)
                         if r.returncode:
