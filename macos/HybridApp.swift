@@ -3,6 +3,17 @@ import WebKit
 
 /// Native macOS wrapper for Veilo (command and package are still `hybrid`): runs `hybrid --ui --no-open` in the background and renders
 /// its local UI (`hybrid/ui.html`) inside a native WKWebView window.
+/// Title-bar behaviour for the transparent title bar: drag moves the window, a double click zooms it.
+final class DragStrip: NSView {
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 {
+            window?.performZoom(nil)
+        } else {
+            window?.performDrag(with: event)
+        }
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate, NSWindowDelegate {
     private var window: NSWindow!
     private var webView: WKWebView!
@@ -79,6 +90,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         window.center()
         window.setFrameAutosaveName("HybridMainWindow")
         window.contentView = webView
+        // The web view fills the window and takes every click, also where the title bar used to be:
+        // a clear strip on top of it gives the window back its handle.
+        let strip = DragStrip()
+        strip.translatesAutoresizingMaskIntoConstraints = false
+        webView.addSubview(strip)
+        NSLayoutConstraint.activate([
+            strip.topAnchor.constraint(equalTo: webView.topAnchor),
+            strip.leadingAnchor.constraint(equalTo: webView.leadingAnchor),
+            strip.trailingAnchor.constraint(equalTo: webView.trailingAnchor),
+            strip.heightAnchor.constraint(equalToConstant: 28),  // the page keeps this much free (.macapp in ui.html)
+        ])
         window.delegate = self
         window.isReleasedWhenClosed = false
         window.makeKeyAndOrderFront(nil)
