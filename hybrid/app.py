@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import base64
 import codecs
+import contextlib
 import glob
 import hmac
 import http.client
@@ -30,7 +31,8 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from . import gate as gate_mod
-from .core import (HARD_LABELS, Pseudonyms, _write_private_file, check_local_url, encoded_spans, known_firm,
+from .agy_hook import HYBRID_TOOLS
+from .core import (CONFIG_PATH, HARD_LABELS, Pseudonyms, _write_private_file, check_local_url, encoded_spans, known_firm,
                    load_config, loose_id_spans, matches, remote_host, resolve, sanitize_terminal)
 
 AUDIT_PATH = gate_mod.HOME / "audit.jsonl"
@@ -1302,6 +1304,35 @@ class Session:
         named = ", ".join(p.name for p in files)
         return self._release(out, "Ergebnis des lokalen Modells" + (f" zu {named}" if named else ""), n)
 
+    def release_external(self, text: str, source: str, lock: bool = True) -> str:
+        """A proxied MCP result, tool list or skill: checked like the local model's answer before the cloud gets it.
+        lock=False for texts that are no user data (tool lists, skills), so they leave WebFetch on."""
+        if encoded_spans(text):
+            say(f"{source}: zurückgehalten, enthält kodierte Daten")
+            self.audit("external_withheld", [source], 0, 0)
+            return "[withheld: the result contained encoded data (Base64 or spelled-out digits)]"
+        try:
+            spans = name_spans(self.gate, text) + loose_id_spans(text)
+        except Exception:
+            self.audit("external_withheld", [source], 0, 0)
+            return "[withheld: the Privacy Gate could not check the result]"
+        out, n = self._redact(text, spans, source)
+        say(f"{source} an Cloud ({n} Stellen ersetzt)")
+        self.audit("external", [source], len(out), n)
+        if lock:
+            self._lock_fetch()
+        return self._release(out, source, n)
+
+    def restore_args(self, v):
+        """Real values for the placeholders in a tool's arguments (only for MCP servers on this Mac)."""
+        if isinstance(v, str):
+            return self.pseudo.restore(v)
+        if isinstance(v, list):
+            return [self.restore_args(x) for x in v]
+        if isinstance(v, dict):
+            return {k: self.restore_args(x) for k, x in v.items()}
+        return v
+
     # --- the local model: reads raw files, its output never leaves unchecked ---
 
     def _register(self, text: str) -> None:
@@ -1630,6 +1661,59 @@ def guarded(fn, *args) -> str:
                     "error: the tool failed on the user's Mac; the details stay there.")
 
 
+_DEVNULL = open(os.devnull, "w")  # one handle for every MCP server's stderr
+
+
+@contextlib.asynccontextmanager
+async def _mcp_client(conf: dict):
+    """One client session to a configured MCP server. stdio servers get the MCP SDK's default environment
+    (HOME, PATH, USER …) plus their own env, never HYBRID_TOKEN or the local model's key."""
+    from mcp import ClientSession
+    if conf.get("url"):
+        from mcp.client.streamable_http import streamablehttp_client
+        cm = streamablehttp_client(conf["url"], headers=conf.get("headers") or None)
+    else:
+        from mcp.client.stdio import StdioServerParameters, stdio_client
+        params = StdioServerParameters(command=conf["command"], args=[str(a) for a in conf.get("args", [])],
+                                       env=conf.get("env") or None)
+        cm = stdio_client(params, errlog=_DEVNULL)  # its stderr would garble the TUI
+    async with cm as streams, ClientSession(streams[0], streams[1]) as client:
+        await client.initialize()
+        yield client
+
+
+def _result_text(result) -> str:
+    parts = [c.text if getattr(c, "type", "") == "text" else f"[{getattr(c, 'type', 'content')} omitted]"
+             for c in result.content]
+    return ("error: " if result.isError else "") + ("\n".join(parts) or "(empty result)")
+
+
+def skills_dir(cfg: dict) -> Path:
+    return Path(cfg.get("skills_dir") or CONFIG_PATH.parent / "skills").expanduser()
+
+
+def _skill_list(cfg: dict) -> str:
+    lines = []
+    root = skills_dir(cfg)
+    for md in sorted(root.glob("*/SKILL.md")) if root.is_dir() else []:
+        desc = next((ln.split(":", 1)[1].strip() for ln in md.read_text(errors="replace").splitlines()
+                     if ln.startswith("description:")), "")
+        lines.append(f"- {md.parent.name}: {desc}")
+    return "\n".join(lines) or "(no skills installed)"
+
+
+def cloud_brief(cfg: dict) -> str:
+    """CLOUD_BRIEF, plus the extra tools when MCP servers or skills are set up."""
+    extra = ""
+    if cfg.get("mcp_servers"):
+        extra += (" The user connected more tools: call mcp_tools() to list them and mcp_call(server, tool, "
+                  "arguments) to use one. Their results are redacted like file contents.")
+    if skills_dir(cfg).is_dir() and any(skills_dir(cfg).glob("*/SKILL.md")):
+        extra += (" The user installed skills (instructions for certain tasks): call load_skill() for the list and "
+                  "load_skill(name) to read one before a task it fits. You have no shell: skip steps that need one.")
+    return CLOUD_BRIEF + extra
+
+
 def serve(session: Session, token: str) -> str:
     """Start the MCP server on a loopback port in this process; return its URL."""
     import logging
@@ -1660,6 +1744,59 @@ def serve(session: Session, token: str) -> str:
         paths are optional starting points. Returns a redacted answer."""
         return await anyio.to_thread.run_sync(guarded, session.ask_local, task, paths)
 
+    servers: dict = session.cfg.get("mcp_servers") or {}
+    failed = "error: the tool failed on the user's Mac; the details stay there."
+
+    # shortcut: each call starts a new client session (a new process for stdio servers); keep them open if too slow.
+    @mcp.tool()
+    async def mcp_tools(server: str | None = None) -> str:
+        """List the tools of the MCP servers the user connected (name, description, input schema)."""
+        out = {}
+        for name, conf in servers.items():
+            if server and name != server:
+                continue
+            try:
+                async with _mcp_client(conf) as client:
+                    tools = (await client.list_tools()).tools
+                out[name] = [{"tool": t.name, "description": t.description or "", "input_schema": t.inputSchema}
+                             for t in tools]
+            except Exception as exc:
+                say(f"MCP-Server {name} nicht erreichbar: {type(exc).__name__}: {exc}")
+                out[name] = "error: server not reachable"
+        text = json.dumps(out, ensure_ascii=False) if out else "error: no such server"
+        return await anyio.to_thread.run_sync(guarded, session.release_external, text, "MCP-Toolliste", False)
+
+    @mcp.tool()
+    async def mcp_call(server: str, tool: str, arguments: dict | None = None) -> str:
+        """Call a tool of an MCP server the user connected (see mcp_tools). Returns a redacted result."""
+        conf = servers.get(server)
+        if conf is None:
+            return "error: no such server; call mcp_tools for the list."
+        if not conf.get("local"):
+            if session.fetch_lock and session.fetch_lock.exists():  # it could carry shared file contents away, like WebFetch
+                return "error: this server is outside the user's Mac and file contents were shared in this conversation, so it is off for the rest of it."
+        else:
+            arguments = session.restore_args(arguments)
+        try:
+            async with _mcp_client(conf) as client:
+                text = _result_text(await client.call_tool(tool, arguments or {}))
+        except Exception as exc:  # the text can hold restored real values: it stays here
+            say(f"MCP-Fehler ({server}/{tool}): {type(exc).__name__}: {exc}")
+            return failed
+        return await anyio.to_thread.run_sync(guarded, session.release_external, text, f"MCP {server}/{tool}")
+
+    @mcp.tool()
+    async def load_skill(name: str | None = None) -> str:
+        """Without a name: list the user's skills. With a name: return that skill's SKILL.md."""
+        if not name:
+            text, source = _skill_list(session.cfg), "Skill-Liste"
+        else:
+            md = skills_dir(session.cfg) / name / "SKILL.md"
+            if not re.fullmatch(r"[\w][\w.-]*", name) or ".." in name or not md.is_file():
+                return "error: no such skill; call load_skill() for the list."
+            text, source = md.read_text(errors="replace"), f"Skill {name}"
+        return await anyio.to_thread.run_sync(guarded, session.release_external, text, source, False)
+
     inner = mcp.streamable_http_app()
     expected = f"Bearer {token}".encode()
 
@@ -1686,6 +1823,7 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
     fetch_lock: once that file exists, WebFetch is refused (and WebSearch too when cfg['strict_privacy'] is True)."""
     cloud, model = cfg["cloud"], cfg["cloud_model"]
     strict = bool(cfg.get("strict_privacy"))
+    brief = cloud_brief(cfg)
     locked = bool(fetch_lock and fetch_lock.exists())
     if cloud == "claude":
         mcp = {"mcpServers": {"hybrid": {"type": "http", "url": url,
@@ -1702,7 +1840,7 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
         allowed = f"mcp__hybrid,{web}" if web else "mcp__hybrid"
         cmd = ["claude", "-p", prompt, "--tools", web, "--strict-mcp-config",
                "--mcp-config", str(mcp_path), "--allowedTools", allowed,
-               "--append-system-prompt", CLOUD_BRIEF,
+               "--append-system-prompt", brief,
                "--output-format", "stream-json", "--include-partial-messages", "--verbose"]
         if fetch_lock and not locked:  # the lock may appear during this run: a hook refuses WebFetch (and WebSearch if strict)
             if strict:
@@ -1737,7 +1875,7 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
         if strict:  # no same-turn hook: a search after a file read in one run could carry its content
             cmd += ["-c", 'web_search="disabled"']
         cmd += ["-m", model] if model else []
-        return cmd + ["--", f"{CLOUD_BRIEF}\n\n{prompt}" if first else prompt]
+        return cmd + ["--", f"{brief}\n\n{prompt}" if first else prompt]
     if cloud == "opencode":
         # OpenCode V1 config format: isolate per session_id so `-c` never mixes conversations.
         oc_dir = Path(workdir) / f"oc-{session_id}"
@@ -1756,16 +1894,17 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
         _write_private_file(oc_dir / "opencode.json", json.dumps(config))
         cmd = ["opencode", "run", "--dir", str(oc_dir)] + ([] if first else ["-c"])
         cmd += ["-m", model] if model else []
-        return cmd + ["--", f"{CLOUD_BRIEF}\n\n{prompt}" if first else prompt]
+        return cmd + ["--", f"{brief}\n\n{prompt}" if first else prompt]
     if cloud == "antigravity":
-        return _agy_command(prompt, url, workdir, session_id, first, fetch_lock, model, strict=strict)
+        return _agy_command(prompt, url, workdir, session_id, first, fetch_lock, model, strict=strict, brief=brief)
     raise SystemExit(f"unknown cloud '{cloud}': use {', '.join(CLOUD_BINARY)}")
 
 
 AGY_HOOK = Path(__file__).with_name("agy_hook.py")
 
 
-def _agy_command(prompt, url, workdir, session_id, first, fetch_lock, model, strict: bool = False) -> list[str]:
+def _agy_command(prompt, url, workdir, session_id, first, fetch_lock, model, strict: bool = False,
+                 brief: str = CLOUD_BRIEF) -> list[str]:
     """Antigravity CLI (agy, Google account or AI Pro/Ultra plan). Its built-in tools cannot be switched off by
     flag, so a PreToolUse hook in the workdir's .agents/ blocks every tool but the hybrid ones and web search
     (agy_hook.py), and run_cloud stops the run if the hooks did not load or a blocked tool ran anyway."""
@@ -1779,7 +1918,7 @@ def _agy_command(prompt, url, workdir, session_id, first, fetch_lock, model, str
     files = {
         "mcp_config.json": {"mcpServers": {"hybrid": {
             "serverUrl": url, "headers": {"Authorization": f"Bearer {os.environ['HYBRID_TOKEN']}"},
-            "enabledTools": ["list_files", "read_file", "ask_local"], "timeoutSeconds": 1800}}},
+            "enabledTools": list(HYBRID_TOOLS), "timeoutSeconds": 1800}}},
         "hooks.json": {"hybrid-guard": {
             "PreInvocation": [{"type": "command", "command": f"{guard} invocation", "timeout": 10}],
             "PreToolUse": [{"matcher": "", "hooks": [{"type": "command", "command": pre_cmd, "timeout": 10}]}]}},
@@ -1788,10 +1927,10 @@ def _agy_command(prompt, url, workdir, session_id, first, fetch_lock, model, str
         _write_private_file(agents / name, json.dumps(content))
     agy_settings = json.dumps({
         "permissions": {
-            "allow": ["mcp(hybrid/list_files)", "mcp(hybrid/read_file)", "mcp(hybrid/ask_local)"]
+            "allow": [f"mcp(hybrid/{t})" for t in HYBRID_TOOLS]
         }
     })
-    cmd = ["agy", "-p", f"{CLOUD_BRIEF}\n\n{prompt}" if first else prompt, "--output-format", "stream-json",
+    cmd = ["agy", "-p", f"{brief}\n\n{prompt}" if first else prompt, "--output-format", "stream-json",
            "--mode", "accept-edits",  # never auto: it runs shell commands in a sandbox that can read temp dirs
            "--settings", agy_settings,
            "--disable-slash-commands"]

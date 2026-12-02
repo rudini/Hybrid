@@ -1037,6 +1037,9 @@ function step(name, input, shown = {}) {
     case "mcp__hybrid__list_files": return [ICON.file, L("Dateiliste anfordern", "Request the file list"), null];
     case "mcp__hybrid__read_file": return [ICON.file, L("Datei anfordern: ", "Request file: ") + base(f("path") || ""), { file: f("path") }];
     case "mcp__hybrid__ask_local": return [ICON.chip, L("Auftrag ans lokale Modell: ", "Task for the local model: ") + (f("task") || ""), { files: f("paths") || [] }];
+    case "mcp__hybrid__mcp_tools": return [ICON.dot, L("Verbundene Tools auflisten", "List connected tools"), null];
+    case "mcp__hybrid__mcp_call": return [ICON.dot, `MCP ${input.server || ""}/${input.tool || ""}`, null];
+    case "mcp__hybrid__load_skill": return [ICON.dot, input.name ? `Skill: ${input.name}` : L("Skills auflisten", "List skills"), null];
     default: return [ICON.dot, name, null];
   }
 }

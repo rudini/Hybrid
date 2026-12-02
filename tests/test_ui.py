@@ -17,6 +17,9 @@ from hybrid.core import Pseudonyms
 assert ui.allowed("127.0.0.1:5000", 5000, "tok", "tok")
 assert not ui.allowed("evil.example:5000", 5000, "tok", "tok")  # DNS rebinding
 assert not ui.allowed("127.0.0.1:5000", 5000, "", "tok")
+# mcp_servers survives a settings save: written as an inline table, read back the same
+_servers = {"fs": {"command": "npx", "args": ["-y", "a b"], "local": True, "env": {"K": "v\"q"}}}
+assert __import__("tomllib").loads(f"mcp_servers = {ui._toml(_servers)}")["mcp_servers"] == _servers
 
 
 class FakeGate:

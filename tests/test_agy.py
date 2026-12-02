@@ -17,6 +17,12 @@ dec, _, ov = agy_hook.decide("call_mcp_tool", False, {"ServerName": "hybrid", "T
 assert dec == "allow" and ov == ["mcp(hybrid/list_files)"], (dec, ov)
 assert agy_hook.decide("call_mcp_tool", False, {"ServerName": "other", "ToolName": "list_files"})[0] == "deny"
 assert agy_hook.decide("call_mcp_tool", False, {"ServerName": "hybrid", "ToolName": "evil"})[0] == "deny"
+# the proxy tools for the user's MCP servers and skills: only as hybrid's tools, never by a bare name
+for tool in ("mcp_tools", "mcp_call", "load_skill"):
+    assert agy_hook.decide("call_mcp_tool", False, {"ServerName": "hybrid", "ToolName": tool})[0] == "allow", tool
+    assert agy_hook.decide("call_mcp_tool", False, {"ServerName": "other", "ToolName": tool})[0] == "deny", tool
+    assert agy_hook.decide(f"mcp_hybrid_{tool}", False)[0] == "allow", tool
+    assert agy_hook.decide(tool, False)[0] == "deny", tool
 # built-in read_file is blocked for arbitrary files, allowed ONLY for agy's hybrid MCP schema files
 assert agy_hook.decide("read_file", False, {"Path": "/etc/passwd"})[0] == "deny"
 assert agy_hook.decide("read_file", False, {"Path": str(Path.home() / "Documents/lohn.pdf")})[0] == "deny"

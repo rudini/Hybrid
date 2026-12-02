@@ -78,6 +78,8 @@ def _toml(v) -> str:
         return str(v)
     if isinstance(v, list):
         return "[" + ", ".join(json.dumps(str(x), ensure_ascii=False) for x in v) + "]"
+    if isinstance(v, dict):  # inline table (mcp_servers)
+        return "{" + ", ".join(f"{json.dumps(str(k), ensure_ascii=False)} = {_toml(x)}" for k, x in v.items()) + "}"
     return json.dumps(str(v), ensure_ascii=False)  # JSON string escapes are valid TOML basic-string escapes
 
 

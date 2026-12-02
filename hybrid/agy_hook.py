@@ -15,7 +15,7 @@ import re
 import sys
 from pathlib import Path
 
-HYBRID_TOOLS = ("list_files", "read_file", "ask_local")
+HYBRID_TOOLS = ("list_files", "read_file", "ask_local", "mcp_tools", "mcp_call", "load_skill")
 # Direct / prefixed MCP tool names. Bare "read_file" is intentionally excluded because agy's own built-in
 # local file reader is also named "read_file" and must never read arbitrary user files.
 _HYBRID_PREFIXED = re.compile(r"(?:mcp[_:./-]+)?hybrid[_:./-]+(" + "|".join(HYBRID_TOOLS) + r")")

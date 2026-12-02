@@ -64,6 +64,13 @@ DEFAULTS = {
     "save_private_history": False,  # Private-mode conversations are kept only when the user asks for it
     "save_history": False,  # opt-in (Privacy by Default): keep hybrid conversations in ~/.hybrid/conversations
     "history_days": 90,  # saved conversations older than this are removed
+    # MCP servers the cloud may use through hybrid (results pass the gate, not read_file's refusal of sensitive files), e.g.
+    # mcp_servers = {notes = {command = "uvx", args = ["some-mcp-server"], env = {KEY = "…"}}}
+    # or {url = "https://…/mcp", headers = {Authorization = "Bearer …"}}. Set local = true only for a server that keeps
+    # data on this Mac and has no network access (a local DB, not a stdio server for GitHub or mail): it gets real values
+    # for placeholders and stays usable after file contents were shared; any other server gets neither.
+    "mcp_servers": {},
+    "skills_dir": "",  # folders with a SKILL.md each; "" = skills/ next to config.toml
 }
 
 
