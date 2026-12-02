@@ -5,6 +5,7 @@ description = "Cloud agent plans, a local model reads private files, a local pri
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "mcp>=1.12,<2",  # shortcut: v1 FastMCP API; port to mcp 2.x MCPServer when v1 stops getting fixes
+    "mlx-vlm>=0.8 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
     "prompt-toolkit>=3.0",
     "pypdf>=5",
     "python-docx>=1.1",

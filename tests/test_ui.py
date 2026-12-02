@@ -175,7 +175,7 @@ with tempfile.TemporaryDirectory() as d:
         raise RuntimeError("local model not reachable at https://secret-host.ts.net/v1")
     assert "secret-host" not in app.guarded(down)
 
-# settings: a server outside this Mac/tailnet/LAN needs an explicit yes; the saved key only goes to the saved URL
+# settings: a model on any other device needs an explicit yes (LAN and tailnet too); the saved key stays with its server
 with tempfile.TemporaryDirectory() as d:
     cfgp = Path(d) / "c.toml"
     cfg = dict(core.DEFAULTS) | {"local_api_key": "k"}
@@ -184,13 +184,25 @@ with tempfile.TemporaryDirectory() as d:
         raise AssertionError("remote URL accepted without confirmation")
     except ValueError as e:
         assert str(e).startswith("REMOTE: ")
+    for other_device in ("https://192.168.1.5/v1", "https://box.tail1.ts.net/v1"):  # "private address" is not "mine"
+        try:
+            ui.apply_settings(cfg, {"local_url": other_device}, cfgp)
+            raise AssertionError(f"{other_device} accepted without confirmation")
+        except ValueError as e:
+            assert str(e).startswith("REMOTE: ")
+    assert cfg["local_api_key"] == "k"  # a refused save changes nothing
     ui.apply_settings(cfg, {"local_url": "https://api.example.com/v1", "confirm_remote": True}, cfgp)
+    assert cfg["local_api_key"] == "" and core.read_env(cfgp.parent / ".env").get(core.ENV_KEY, "") == "", "the key must not follow the address"
+    assert ui.public_settings(cfg)["local_host"] == "api.example.com"
+    ui.apply_settings(cfg, {"local_api_key": "k"}, cfgp)  # typed for this server: kept from now on
+    ui.apply_settings(cfg, {"local_url": "https://api.example.com/v1/"}, cfgp)  # same server, other path: key stays
+    assert cfg["local_api_key"] == "k"
     # the history switch and the retention period survive a save as bool and int, not as strings
     ui.apply_settings(cfg, {"save_history": False}, cfgp)
     saved_cfg = ui.tomllib.loads(cfgp.read_text())
     assert cfg["save_history"] is False and saved_cfg["save_history"] is False and saved_cfg["history_days"] == 90, saved_cfg
     assert ui.public_settings(cfg)["save_history"] is False
-    assert ui.on_this_side("https://box.tail1.ts.net/v1") and ui.on_this_side("http://192.168.1.4:1234/v1")
+    assert ui.test_local(cfg, {"local_url": "http://192.168.1.4:1234/v1"}) == {"ok": False, "error": "INSECURE"}  # no raw text
     sent = {}
     ui.urllib.request.build_opener = lambda *a: SimpleNamespace(
         open=lambda req, timeout: sent.update(h=dict(req.headers)) or (_ for _ in ()).throw(OSError("x")))
@@ -198,6 +210,33 @@ with tempfile.TemporaryDirectory() as d:
     assert "Authorization" not in sent["h"], sent  # typed-in URL: no saved key
     ui.test_local(cfg, {})
     assert sent["h"].get("Authorization") == "Bearer k"
+    # built-in model: the largest that fits memory and disk; saving it keeps the network address and key, never the loopback ones
+    from hybrid import localmodel as lm
+    names = lambda *a: (lambda r: r and (r[0]["name"], r[1]))(lm.pick(*a))
+    assert names(36, 144) == ("Qwen3.6 35B-A3B", 32_768) and names(12, 100) == ("Qwen3.5 2B", 32_768), (names(36, 144), names(12, 100))
+    assert names(16, 100) == ("Qwen3.5 9B", 16_384) and names(36, 10) == ("Qwen3.5 9B", 32_768) and names(8, 100) is None  # 8 GB: nothing fits beside macOS and the gate
+    assert names(36, 1, frozenset({"mlx-community/Qwen3.6-35B-A3B-4bit"}))[0] == "Qwen3.6 35B-A3B"  # on disk: needs no free disk
+    assert [t["name"] for t, _ in lm.fitting(36, 144)] == ["Qwen3.6 35B-A3B", "Qwen3.8 27B", "Qwen3.5 9B", "Qwen3.5 2B"]
+    real_start, real_state, real_stop = lm.start, lm._state, lm.stop
+    stopped, started = [], []
+    lm.start, lm.stop = (lambda repo="": started.append(repo)), (lambda: stopped.append(1))
+    lm._state = lambda: {"port": 5, "key": "LOOPKEY", "repo": lm.TIERS[0]["repo"]}
+    before = (cfg["local_url"], cfg["local_model"], cfg["local_api_key"])
+    ui.apply_settings(cfg, {"local_mode": "builtin"}, cfgp)
+    assert cfg["local_url"] == "http://127.0.0.1:5/v1" and cfg["local_api_key"] == "LOOPKEY" and cfg["local_label"] == "Qwen3.5 2B"
+    pub = ui.public_settings(cfg)
+    assert pub["local_mode"] == "builtin" and pub["local_url"] == before[0] and pub["local_host"] is None, pub
+    ui.apply_settings(cfg, {"save_history": True}, cfgp)  # any later save while built-in is active
+    disk = cfgp.read_text() + (cfgp.parent / ".env").read_text()
+    assert "LOOPKEY" not in disk and "127.0.0.1:5" not in disk and 'local_mode = "builtin"' in disk, disk
+    small = lm.TIERS[1]["repo"]  # a smaller model than the recommended one, chosen by the user; unknown names fall back
+    ui.apply_settings(cfg, {"local_builtin": small}, cfgp)
+    assert started[-1] == small and ui.public_settings(cfg)["local_builtin"] == small and small in cfgp.read_text()
+    ui.apply_settings(cfg, {"local_builtin": "evil/repo"}, cfgp)
+    assert started[-1] == "" and cfg["local_builtin"] == ""
+    ui.apply_settings(cfg, {"local_mode": "network"}, cfgp)
+    assert (cfg["local_url"], cfg["local_model"], cfg["local_api_key"]) == before and stopped and "local_label" not in cfg
+    lm.start, lm._state, lm.stop = real_start, real_state, real_stop
 # model lists for the settings dialog: what the agent's CLI reports first, then the curated names, no duplicates
 real_which, real_run = ui.shutil.which, ui.subprocess.run  # module-wide: put back below
 ui.shutil.which = lambda name: "/usr/bin/true"
@@ -309,6 +348,24 @@ pdf = Path(tempfile.mkdtemp()) / "form.pdf"
 with pdf.open("wb") as fh:
     w.write(fh)
 assert "Name: Hans Muster" in fresh.read_text(pdf), fresh.read_text(pdf)
+print("ok")
+
+# a released name ("Tom Cruise" for web research) goes out as typed from the user's own question only
+class TomGate:
+    def scan(self, text):
+        return [(i, i + 3, "private_person") for i in range(len(text)) if text.startswith("Tom", i)], False
+pd = Path(tempfile.mkdtemp()).resolve()
+(pd / "notiz.txt").write_text("Tom ruft an")
+rel = {"always_local": [], "upload_anyway": [], "public_names": [], "local_url": "http://localhost:1/v1"}
+ps = app.Session(rel, [pd], TomGate())
+assert ps.redact_prompt("Filme von Tom Criuse") == "Filme von [PERSON_1] Criuse"
+rel["public_names"] = ["tom"]  # released; compared without case and extra spaces
+assert ps.redact_prompt("Filme von Tom Criuse") == "Filme von Tom Criuse"
+assert ps.read_file("notiz.txt") == "[PERSON_1] ruft an", "in a file the name is still replaced"
+with tempfile.TemporaryDirectory() as d:
+    c2 = dict(core.DEFAULTS)
+    ui.apply_settings(c2, {"public_names": [" Tom   Cruise ", "Tom Cruise", ""]}, Path(d) / "c.toml")
+    assert c2["public_names"] == ["Tom Cruise"] and ui.tomllib.loads((Path(d) / "c.toml").read_text())["public_names"] == ["Tom Cruise"]
 print("ok")
 
 # names of sensitive files go out as [FILE_n] in the listing and in the question; harmless ones stay readable

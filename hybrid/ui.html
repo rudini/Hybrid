@@ -69,7 +69,7 @@
   button { font: inherit; color: inherit; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; pointer-events: none; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   [hidden] { display: none !important; }
 
   /* ---------- primitives ---------- */
@@ -182,6 +182,14 @@
 
   /* ---------- main + hero ---------- */
   main { min-width: 0; padding: 0 var(--s-6); }
+  /* the built-in model is still downloading or loading: nothing can be asked yet. The sidebar stays usable (settings). */
+  .modelwait { position: fixed; inset: 0 0 0 var(--side-w); z-index: 5; display: grid; place-items: center; padding: var(--s-6);
+    background: rgb(var(--shadow) / .4); backdrop-filter: blur(2px); }
+  .modelwait[hidden] { display: none; }
+  .modelwait > div { display: grid; gap: var(--s-4); width: min(460px, 100%); padding: var(--s-6); border-radius: var(--r-l); background: var(--panel); box-shadow: var(--e-2); }
+  .modelwait h2 { margin: 0; font-size: var(--t-l); }
+  .modelwait p { margin: 0; }
+  .modelwait progress { width: 100%; height: 8px; accent-color: var(--safe); }
   .hero { min-height: 100vh; max-width: var(--measure); margin: 0 auto; padding: var(--s-7) 0 12vh;
           display: flex; flex-direction: column; justify-content: center; }
   /* flush left: the buddy, the question, the instrument */
@@ -362,6 +370,7 @@
   @keyframes seal { 0% { transform: scale(1.4) rotate(-12deg); opacity: 0; } 60% { transform: scale(.94); } 100% { transform: none; opacity: 1; } }
   .sent { margin: 0; max-height: 320px; overflow: auto; padding: var(--s-3); border-radius: var(--r-s); background: var(--panel);
           box-shadow: var(--e-1); font: 13.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+  .btn.release { min-height: 26px; margin-left: var(--s-2); padding: 0 var(--s-2); font-size: var(--t-xs); vertical-align: baseline; }
   .sent .tok { padding: 0 3px; border-radius: 3px; background: var(--text); color: var(--bg); font-size: 1em; }
   .outbox details { border-top: 1px solid var(--line); padding: var(--s-2) 0; }
   .outbox summary { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: baseline; font-weight: var(--w-ui); }
@@ -436,26 +445,31 @@
   .turn:has(.answer.busy) .actions { visibility: hidden; }
 
   /* ---------- dialogs: settings, protocol ---------- */
-  dialog { width: min(660px, calc(100vw - var(--s-6))); padding: 0; border: 0; border-radius: var(--r-l); background: var(--panel); color: var(--text);
+  dialog { width: min(820px, calc(100vw - var(--s-6))); padding: 0; border: 0; border-radius: var(--r-l); background: var(--panel); color: var(--text);
            box-shadow: var(--e-4); }
   #auditdlg { width: min(960px, calc(100vw - var(--s-6))); }
   dialog::backdrop { background: rgb(var(--shadow) / .4); backdrop-filter: blur(2px); }
-  .dlg { display: grid; gap: var(--s-5); padding: var(--s-6) var(--s-6) var(--s-5); max-height: calc(100vh - 48px); overflow: auto; }
+  .dlg { display: grid; gap: var(--s-5); padding: var(--s-6) var(--s-7) var(--s-5); max-height: calc(100vh - 48px); overflow: auto; }
   .dlg .foot { position: sticky; bottom: calc(-1 * var(--s-5)); background: var(--panel); margin-inline: -4px; padding: var(--s-3) 4px var(--s-5); border-top: 1px solid var(--line); }
   .dlg h2 { font-size: var(--t-xl); line-height: 1.3; letter-spacing: -.022em; }
-  .dlg fieldset { display: grid; gap: var(--s-3); min-width: 0; margin: 0; padding: 0; border: 0; }
-  .dlg legend { margin-bottom: var(--s-3); padding: 0; font-size: var(--t-m); letter-spacing: -.01em; }
-  .field { display: grid; gap: var(--s-1); font-size: var(--t-s); }
+  /* settings: one row per section, the title on the left, the controls on the right; a hairline between rows */
+  .dlg .set { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--s-4) var(--s-6); align-items: start; min-width: 0;
+              padding: var(--s-5) 0 var(--s-2); border-top: 1px solid var(--line); }
+  .dlg .set > h3 { grid-column: 1; font-size: var(--t-m); line-height: 1.35; letter-spacing: -.01em; }
+  .dlg .set > h3 small { display: block; margin-top: var(--s-1); font-size: var(--t-xs); font-weight: 400; letter-spacing: 0; color: var(--muted); }
+  .dlg .set > :not(h3) { grid-column: 2; }
+  .dlg .stack { display: grid; gap: var(--s-4); }
+  .dlg .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-4); align-items: start; }
+  .field { display: grid; gap: 6px; align-content: start; font-size: var(--t-s); }
+  .field small { line-height: 1.5; }
+  .dlg .field select { width: 100%; min-width: 0; text-overflow: ellipsis; -webkit-appearance: none; appearance: none; padding-right: 36px;
+                  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+                  background-position: calc(100% - 19px) 50%, calc(100% - 14px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
   .field > span { font-weight: var(--w-ui); }
   .field :is(input, select) { min-height: var(--h-m); padding: 0 var(--s-3); border: 0; border-radius: var(--r-s); background: var(--bg); color: var(--text); font: var(--t-m) var(--font);
                  box-shadow: inset 0 0 0 1px var(--field); }
   .field :is(input, select):focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
-  .choices { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--s-2); }
-  .choice { display: flex; align-items: center; gap: var(--s-2); min-height: var(--h-m); padding: var(--s-2) var(--s-3); border-radius: var(--r-s); box-shadow: inset 0 0 0 1px var(--field);
-            font-size: var(--t-s); line-height: 1.3; font-weight: var(--w-ui); cursor: pointer; transition: background var(--fast); }
-  .choice:hover { background: var(--tint); }
-  .choice:has(input:checked) { background: var(--tint); box-shadow: inset 0 0 0 1.5px var(--accent); }
-  .check { display: flex; gap: var(--s-2); align-items: center; font-size: var(--t-s); color: var(--muted); }
+  .check { display: flex; gap: var(--s-3); align-items: baseline; line-height: 1.5; font-size: var(--t-s); color: var(--muted); }
   .dlg .row { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; }
   .foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s-2); }
   .foot .msg { flex: 1 0 100%; }
@@ -484,7 +498,9 @@
     body:not(.home) .disclose { display: none; }
     .turn h2 { font-size: var(--t-l); }
     .pbody { padding-left: var(--s-4); }
-    .choices, .demo { grid-template-columns: 1fr; }
+    .demo, .dlg .set, .dlg .pair { grid-template-columns: minmax(0, 1fr); }
+    .dlg .set > :not(h3) { grid-column: 1; }
+    .dlg { padding-inline: var(--s-5); }
     .demo .there { border-left: 0; border-top: 1px dashed var(--line-2); border-radius: 0 0 var(--r-m) var(--r-m); }
     .firstrun { flex-wrap: wrap; }
     .strip { flex-wrap: wrap; } .strip > .card { flex-basis: 40%; }
@@ -528,6 +544,13 @@
     <div class="cloudrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6-1.5A4.5 4.5 0 0 1 17.5 18z"/></svg><span class="cloudname"></span><span id="cloudoff" hidden>Online-KI aus (Privat-Modus)</span></div>
   </div>
 </aside>
+<div class="modelwait" id="modelwait" hidden><div>
+  <h2 id="mw-title"></h2>
+  <p id="mw-state" role="status"></p>
+  <progress id="mw-bar" max="1"></progress>
+  <p class="fine" id="mw-note"></p>
+  <div><button class="btn" type="button" id="mw-settings"></button></div>
+</div></div>
 <main>
   <section class="hero" id="hero">
     <h1>Was möchten Sie wissen?</h1>
@@ -592,39 +615,57 @@
 <dialog id="settings" aria-labelledby="set-title">
   <form class="dlg" id="setform" novalidate>
     <h2 id="set-title">Einstellungen</h2>
-    <fieldset>
-      <legend id="lang-legend">Sprache / Language</legend>
-      <div class="choices">
-        <label class="choice"><input type="radio" name="language" value="de">Deutsch</label>
-        <label class="choice"><input type="radio" name="language" value="en">English</label>
+    <div class="set" role="group" aria-labelledby="lang-legend">
+      <h3 id="lang-legend">Sprache / Language</h3>
+      <div class="field"><select name="language" aria-labelledby="lang-legend">
+        <option value="de">Deutsch</option><option value="en">English</option></select></div>
+    </div>
+    <div class="set" role="group" aria-labelledby="cloud-legend">
+      <h3 id="cloud-legend">Online-KI (plant und sucht im Web)</h3>
+      <div class="pair">
+        <label class="field"><span id="agent-label">Dienst</span><select name="cloud">
+          <option value="claude">Claude (empfohlen)</option><option value="codex">Codex</option>
+          <option value="opencode">OpenCode</option><option value="antigravity">Antigravity</option></select></label>
+        <label class="field"><span>Modell (optional)</span><select id="cloudpick"></select><input type="text" name="cloud_model" autocomplete="off" spellcheck="false" hidden></label>
       </div>
-    </fieldset>
-    <fieldset>
-      <legend id="cloud-legend">Online-KI (plant und sucht im Web)</legend>
-      <div class="choices">
-        <label class="choice"><input type="radio" name="cloud" value="claude">Claude (empfohlen)</label>
-        <label class="choice"><input type="radio" name="cloud" value="codex">Codex</label>
-        <label class="choice"><input type="radio" name="cloud" value="opencode">OpenCode</label>
-        <label class="choice"><input type="radio" name="cloud" value="antigravity">Antigravity</label>
+      <p class="fine" id="cloudhelp">Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text – ausser Dateien auf Ihrer Ausnahmeliste (siehe «Weitere Regeln»). Sobald Dateiinhalte im Gespräch sind, öffnen Claude und Antigravity keine Webseiten mehr; OpenCode öffnet nie Webseiten; Codex hat keine solche Sperre. Codex, OpenCode und Antigravity sind experimentell. «Standardmodell» überlässt die Wahl dem Dienst; ein eigener Modellname lautet bei OpenCode anbieter/modell. Ein Wechsel von Dienst oder Modell beginnt ein neues Gespräch.</p>
+    </div>
+    <div class="set" role="group" aria-labelledby="local-legend">
+      <h3 id="local-legend">Lokales Modell (liest Ihre Dateien)</h3>
+      <label class="field"><span id="mode-label">Wo es läuft</span><select name="local_mode">
+        <option value="builtin"></option><option value="network"></option></select></label>
+      <div class="stack" id="builtinbox" hidden>
+        <label class="field"><span id="builtin-label">Modell</span><select name="local_builtin"></select></label>
+        <p class="msg" id="builtin-state" role="status"></p>
+        <p class="fine" id="builtin-note"></p>
       </div>
-      <label class="field"><span>Modell (optional)</span><select id="cloudpick"></select><input type="text" name="cloud_model" autocomplete="off" spellcheck="false" hidden>
-        <small>Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text. Die Sperre für Webseiten nach Dateizugriff wirkt voll nur mit Claude; Codex, OpenCode und Antigravity sind experimentell. Modell leer lassen für das Standardmodell. Bei OpenCode: anbieter/modell. Ein Wechsel beginnt ein neues Gespräch.</small></label>
-    </fieldset>
-    <fieldset>
-      <legend>Lokales Modell (liest Ihre Dateien)</legend>
+      <div class="stack" id="netfields">
       <label class="field"><span>Server-Adresse</span><input type="url" name="local_url" autocomplete="off" spellcheck="false" required>
         <small>Zum Beispiel http://localhost:1234/v1 (LM Studio) oder http://localhost:11434/v1 (Ollama). Unverschlüsseltes HTTP nur auf diesem Mac oder über Tailscale.</small></label>
-      <label class="check" id="remote" hidden><input type="checkbox" name="confirm_remote">Ich vertraue diesem Server; er darf meine Dateien ungeschwärzt lesen.</label>
+      <p class="fine" id="devicenote" hidden></p>
+      <label class="check" id="remote" hidden><input type="checkbox" name="confirm_remote">Ich vertraue diesem Gerät; es darf meine Dateien ungeschwärzt lesen.</label>
       <label class="field"><span>API-Key</span><input type="password" name="local_api_key" autocomplete="new-password" spellcheck="false">
         <small id="keyhint">Nur nötig, wenn der Server einen verlangt.</small></label>
       <label class="check" id="clearkey" hidden><input type="checkbox" name="clear_api_key">Gespeicherten Key löschen</label>
       <label class="field"><span>Modellname</span><select id="localpick"></select><input type="text" name="local_model" autocomplete="off" spellcheck="false" required hidden></label>
       <div class="row"><button class="btn" type="button" id="test">Verbindung testen</button><p class="msg" id="testmsg" role="status"></p></div>
-    </fieldset>
-    <fieldset>
-      <legend id="hist-legend">Verlauf</legend>
+      </div>
+    </div>
+    <div class="set" role="group" aria-labelledby="hist-legend">
+      <h3 id="hist-legend">Verlauf</h3>
       <label class="check"><input type="checkbox" name="save_history"><span id="hist-check"></span></label>
-    </fieldset>
+      <label class="check"><input type="checkbox" name="save_private_history"><span id="hist-private"></span></label>
+      <p class="fine" id="hist-note"></p>
+    </div>
+    <div class="set" role="group" aria-labelledby="public-legend">
+      <h3 id="public-legend"></h3>
+      <div class="attached" id="publiclist"></div>
+      <p class="fine" id="publicnote"></p>
+    </div>
+    <div class="set" role="group" aria-labelledby="rules-legend">
+      <h3 id="rules-legend"></h3>
+      <p class="fine" id="rulesnote"></p>
+    </div>
     <p class="note" id="setnote">Gespeichert in <code id="cfgpath"></code>, der API-Key separat in <code id="envpath"></code> (Variable <code>HYBRID_LOCAL_API_KEY</code>). Beide nur für Ihr Benutzerkonto lesbar; der Key wird nie an diese Seite zurückgegeben.</p>
     <div class="foot"><p class="msg" id="savemsg" role="status"></p>
       <button class="btn" type="button" id="cancel">Abbrechen</button><button class="btn primary" type="submit" id="save">Speichern</button></div>
@@ -675,7 +716,9 @@ const SRV = [
   [/^Versteckte Ordner, die Library und Ordner mit Zugangsdaten bleiben immer gesperrt\.$/, "Hidden folders, the Library and folders with credentials always stay locked."],
   [/^(\S+) ist auf diesem Mac nicht installiert$/, "$1 is not installed on this Mac"],
   [/^URL und Name des lokalen Modells sind nötig$/, "URL and name of the local model are required"],
-  [/^Diese Adresse liegt weder auf diesem Mac.*$/, "This address is neither on this Mac nor in your Tailscale or home network. The model there reads your files unredacted. Save only if you trust this server."],
+  [/^Das Modell läuft dann auf einem anderen Gerät \((.*)\) und liest.*$/, "The model then runs on another device ($1) and reads your files unredacted. Save only if you trust this device."],
+  [/^Online-KI: claude, codex, opencode oder antigravity$/, "Cloud AI: claude, codex, opencode or antigravity"],
+  [/^Sprache \/ Language: de oder en$/, "Language: de or en"],
   [/^Diese Adresse ist unverschlüsseltes HTTP im Netzwerk.*$/, "This address is unencrypted HTTP on the network: your files would go there unprotected. Use https, a Tailscale address or localhost."],
   [/^Ihre Frage$/, "Your question"],
   [/^Liste der Dateinamen$/, "List of file names"],
@@ -692,14 +735,14 @@ const srv = (s) => { if (LANG === "en") for (const [re, en] of SRV) if (re.test(
 const I18N = {
   de: {
     gate: "Prüfung aktiv", newChat: "Neues Gespräch", settings: "Einstellungen", audit: "Protokoll",
-    history: "Verlauf", noSave: "Auf diesem Mac gespeichert, mit echten Werten – auch Privat-Gespräche. Abschalten in den Einstellungen.", hero: "Was möchten Sie wissen?",
+    history: "Verlauf", noSave: "Auf diesem Mac gespeichert, mit echten Werten. Abschalten in den Einstellungen.", hero: "Was möchten Sie wissen?",
     placeholder: "Frage stellen …", cloudOff: "Online-KI aus (Privat-Modus)",
     tools: ["Ordner", "Zusammenfassen", "Web", "Privat", "Anhang"],
     chooseFolder: "Ordner wählen …",
     how1b: "Lokal gelesen", how1: "Ihr eigenes Modell liest die Dateien.",
     how2b: "Geprüft", how2: "Erkannte Namen, Nummern und Adressen werden ersetzt – automatisch, nicht lückenlos.",
     how3b: "Nur Platzhalter", how3: "Die Cloud sieht <span class='tok'>[PERSON_1]</span> statt Namen.",
-    disclose: "Erkannte private Werte gehen nur als Platzhalter in die Cloud – ausser Firmennamen, die Sie selbst tippen",
+    disclose: "Erkannte private Werte gehen nur als Platzhalter in die Cloud – ausser Firmennamen, die Sie selbst tippen, und Namen, die Sie freigegeben haben",
     privnote: "Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: <b>Nur lokal</b> einschalten – dann geht nichts in die Cloud. Oder «Mandant A» statt des Firmennamens schreiben.",
     auditTitle: "Protokoll: was diesen Mac verlassen hat", close: "Schliessen",
     setTitle: "Einstellungen", cloudLegend: "Online-KI (plant und sucht im Web)",
@@ -717,23 +760,23 @@ const I18N = {
     drop: "Datei hier ablegen – sie wird nur auf diesem Mac gespeichert",
     auditNote: "Jeder Eintrag ist ein Text, der an die Online-KI, eine Suchmaschine oder eine Webseite ging – mit Zeichenzahl und Anzahl ersetzter privater Werte. Läuft Ihr lokales Modell auf einem anderen Gerät, steht auch jede Datei darin, die es gelesen hat – auch im Privat-Modus.",
     recommended: "Claude (empfohlen)", modelOpt: "Modell (optional)",
-    cloudHelp: "Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text. Die Sperre für Webseiten nach Dateizugriff wirkt voll nur mit Claude; Codex, OpenCode und Antigravity sind experimentell. Modell leer lassen für das Standardmodell. Bei OpenCode: anbieter/modell. Ein Wechsel beginnt ein neues Gespräch.",
+    cloudHelp: "Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text – ausser Dateien auf Ihrer Ausnahmeliste (siehe «Weitere Regeln»). Sobald Dateiinhalte im Gespräch sind, öffnen Claude und Antigravity keine Webseiten mehr; OpenCode öffnet nie Webseiten; Codex hat keine solche Sperre. Codex, OpenCode und Antigravity sind experimentell. «Standardmodell» überlässt die Wahl dem Dienst; ein eigener Modellname lautet bei OpenCode anbieter/modell. Ein Wechsel von Dienst oder Modell beginnt ein neues Gespräch.",
     serverAddr: "Server-Adresse",
     urlHelp: "Zum Beispiel http://localhost:1234/v1 (LM Studio) oder http://localhost:11434/v1 (Ollama). Unverschlüsseltes HTTP nur auf diesem Mac oder über Tailscale.",
-    trust: "Ich vertraue diesem Server; er darf meine Dateien ungeschwärzt lesen.",
+    trust: "Ich vertraue diesem Gerät; es darf meine Dateien ungeschwärzt lesen.",
     keyHint: "Nur nötig, wenn der Server einen verlangt.", clearKey: "Gespeicherten Key löschen", modelName: "Modellname",
     setNote: 'Gespeichert in <code id="cfgpath"></code>, der API-Key separat in <code id="envpath"></code> (Variable <code>HYBRID_LOCAL_API_KEY</code>). Beide nur für Ihr Benutzerkonto lesbar; der Key wird nie an diese Seite zurückgegeben.',
   },
   en: {
     gate: "Privacy gate on", newChat: "New chat", settings: "Settings", audit: "Audit log",
-    history: "History", noSave: "Saved on this Mac with real values – Private conversations too. Turn off in Settings.", hero: "What would you like to know?",
+    history: "History", noSave: "Saved on this Mac with real values. Turn off in Settings.", hero: "What would you like to know?",
     placeholder: "Ask a question …", cloudOff: "Cloud AI off (Private mode)",
     tools: ["Folders", "Summarize", "Web", "Private", "Attach"],
     chooseFolder: "Choose folder …",
     how1b: "Read locally", how1: "Your own local model reads your files.",
     how2b: "Checked", how2: "Detected names, numbers, and addresses are replaced automatically (best-effort).",
     how3b: "Placeholders only", how3: "The cloud only sees <span class='tok'>[PERSON_1]</span> instead of names.",
-    disclose: "Detected private values only go to the cloud as placeholders – except company names you type yourself",
+    disclose: "Detected private values only go to the cloud as placeholders – except company names you type yourself and names you released",
     privnote: "For payroll, health and tax data or client names: turn on <b>Local only</b> – then nothing goes to the cloud. Or write “Client A” instead of the company name.",
     auditTitle: "Audit log: what left this Mac", close: "Close",
     setTitle: "Settings", cloudLegend: "Cloud AI (plans and searches the web)",
@@ -751,10 +794,10 @@ const I18N = {
     drop: "Drop the file here – it is stored on this Mac only",
     auditNote: "Each entry is a text that went to the cloud AI, a search engine or a web page – with its character count and the number of private values replaced. If your local model runs on another device, every file it read is listed too – also in Private mode.",
     recommended: "Claude (recommended)", modelOpt: "Model (optional)",
-    cloudHelp: "Claude is made by Anthropic, Codex by OpenAI, Antigravity by Google (Google account or Google AI subscription); OpenCode connects other providers. All of them only get checked text. The web page lock after file access is fully effective only with Claude; Codex, OpenCode and Antigravity are experimental. Leave the model empty for the default model. For OpenCode: provider/model. Switching starts a new chat.",
+    cloudHelp: "Claude is made by Anthropic, Codex by OpenAI, Antigravity by Google (Google account or Google AI subscription); OpenCode connects other providers. All of them only get checked text – except files on your exception list (see “More rules”). Once file contents are in the conversation, Claude and Antigravity open no more web pages; OpenCode never opens web pages; Codex has no such lock. Codex, OpenCode and Antigravity are experimental. “Default model” leaves the choice to the service; your own model name for OpenCode is provider/model. Changing the service or the model starts a new conversation.",
     serverAddr: "Server address",
     urlHelp: "For example http://localhost:1234/v1 (LM Studio) or http://localhost:11434/v1 (Ollama). Unencrypted HTTP only on this Mac or over Tailscale.",
-    trust: "I trust this server; it may read my files unredacted.",
+    trust: "I trust this device; it may read my files unredacted.",
     keyHint: "Only needed if the server requires one.", clearKey: "Delete the saved key", modelName: "Model name",
     setNote: 'Saved in <code id="cfgpath"></code>, the API key separately in <code id="envpath"></code> (variable <code>HYBRID_LOCAL_API_KEY</code>). Both are readable by your user account only; the key is never returned to this page.',
   },
@@ -810,9 +853,11 @@ function applyLang(lang) {
   if ($("audit-title")) $("audit-title").textContent = t.auditTitle;
   if ($("closeaudit")) $("closeaudit").textContent = t.close;
   if ($("set-title")) $("set-title").textContent = t.setTitle;
-  if ($("cloud-legend")) $("cloud-legend").textContent = t.cloudLegend;
-  const legends = document.querySelectorAll("#setform legend");
-  if (legends.length >= 3) legends[2].textContent = t.localLegend;
+  // "Online-KI (plant und sucht im Web)" -> title plus a second, quiet line
+  const title = (el, text) => { const [, main, sub] = text.match(/^(.*?)(?: \((.*)\))?$/); el.textContent = main; if (sub) { const sm = document.createElement("small"); sm.textContent = sub; el.append(sm); } };
+  title($("cloud-legend"), t.cloudLegend); $("agent-label").textContent = L("Dienst", "Service");
+  const legends = document.querySelectorAll("#setform .set > h3");
+  if (legends.length >= 3) title(legends[2], t.localLegend);
   if ($("test")) $("test").textContent = t.testBtn;
   if ($("cancel")) $("cancel").textContent = t.cancel;
   if ($("save")) $("save").textContent = t.save;
@@ -828,15 +873,23 @@ function applyLang(lang) {
   document.querySelector(".disclose").title = t.discloseTitle;
   document.body.dataset.drop = t.drop;
   $("auditnote").textContent = t.auditNote;
-  sf.querySelector('[name="cloud"][value="claude"]').parentNode.lastChild.textContent = t.recommended;
-  sf.cloud_model.closest("label").querySelector("span").textContent = t.modelOpt; sf.cloud_model.nextElementSibling.textContent = t.cloudHelp;
+  sf.cloud.options[0].textContent = t.recommended;
+  sf.cloud_model.closest("label").querySelector("span").textContent = t.modelOpt; $("cloudhelp").textContent = t.cloudHelp;
   sf.local_url.previousElementSibling.textContent = t.serverAddr; sf.local_url.nextElementSibling.textContent = t.urlHelp;
   $("remote").lastChild.textContent = t.trust; $("keyhint").textContent = t.keyHint; $("clearkey").lastChild.textContent = t.clearKey;
   sf.local_model.closest("label").querySelector("span").textContent = t.modelName;
   const paths = [$("cfgpath").textContent, $("envpath").textContent];  // the note is rebuilt: keep the paths it showed
   $("setnote").innerHTML = t.setNote; $("cfgpath").textContent = paths[0]; $("envpath").textContent = paths[1];
-  syncState();  $("hist-legend").textContent = t.history;
-  $("hist-check").textContent = L("Gespräche auf diesem Mac speichern (mit echten Werten, auch aus dem Privat-Modus; nach 90 Tagen gelöscht)", "Save conversations on this Mac (with real values, Private mode too; removed after 90 days)");
+  syncState();  title($("hist-legend"), L("Verlauf (gespeicherte Gespräche)", "History (saved conversations)")); title($("lang-legend"), L("Sprache (Language)", "Language (Sprache)"));
+  histText();
+  $("hist-private").textContent = L("Auch Gespräche aus dem Privat-Modus speichern", "Also save Private mode conversations");
+  $("hist-note").textContent = L("Gilt nur für diesen Verlauf. Das Protokoll (was den Mac verlassen hat) wird immer geführt, und der Online-Dienst behält seine eigenen Sitzungsdaten.",
+                                 "Applies to this history only. The audit log (what left the Mac) is always kept, and the cloud service keeps its own session data.");
+  $("mode-label").textContent = L("Wo es läuft", "Where it runs");
+  sf.local_mode.options[0].textContent = L("Auf diesem Mac (eingebaut)", "On this Mac (built in)");
+  sf.local_mode.options[1].textContent = L("Eigener Server (LM Studio, Ollama, Netzwerk)", "Your own server (LM Studio, Ollama, network)");
+  title($("public-legend"), L("Freigegebene Namen (werden nicht ersetzt)", "Released names (not replaced)"));
+  title($("rules-legend"), L("Weitere Regeln (nur in config.toml änderbar)", "More rules (change them in config.toml)"));
   for (const turn of turns) turn.relang();
   loadHistory(); if (!$("folderpanel").hidden) loadFolders();
 }
@@ -911,10 +964,10 @@ let linkless = false;  // private mode: the answer has no placeholders, so a lin
 // inside a link target a marked value (it may hold spaces or brackets) becomes its placeholder before the link is cut out
 const safeLinks = (s) => s.replace(/\]\(<?https?:\/\/(?:[^]*|[^\s)])*/g, tokens);
 function inline(s) {
-  if (linkless) return marks(esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>"));
+  if (linkless) return marks(esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*(?!\s)(.+?)\*\*(?!\*)/g, "<strong>$1</strong>").replace(/(^|[^*\w])\*(?![\s*])([^*]+?)\*(?![*\w])/g, "$1<em>$2</em>"));
   return marks(esc(safeLinks(s))
     .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*\*(?!\s)(.+?)\*\*(?!\*)/g, "<strong>$1</strong>").replace(/(^|[^*\w])\*(?![\s*])([^*]+?)\*(?![*\w])/g, "$1<em>$2</em>")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => `<a class="cite" href="${tokens(u)}" target="_blank" rel="noopener noreferrer">${t}</a>`));
 }
 
@@ -1011,6 +1064,9 @@ function gateStatus(msg) {
 }
 
 let running = false;
+let PUBLIC = [];  // names the user released: they go to the cloud as typed, from the user's own questions only
+const norm = (v) => String(v).toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+const isPublic = (v) => PUBLIC.some((p) => norm(p) === norm(v));
 const turns = [];  // the turns on screen, to refresh their verdict when the language changes
 function addTurn(question) {
   document.body.classList.remove("home");
@@ -1070,7 +1126,10 @@ function addTurn(question) {
   const web = (url, title) => {
     let u; try { u = new URL(url); } catch { return; }
     if (!/^https?:$/.test(u.protocol)) return;
-    const host = u.hostname.replace(/^www\./, "");
+    // Google's search hands out redirect links (vertexaisearch…/grounding-api-redirect/…) and names the real site as
+    // the link text: show that site, or every source would look like the same Google page
+    const via = /grounding-api-redirect/.test(u.pathname) && /^[\w-]+(\.[\w-]+)+$/.test(title || "");
+    const host = via ? title.replace(/^www\./, "") : u.hostname.replace(/^www\./, "");
     // one card per page: http/https, www, a trailing slash or a #fragment are the same source
     const key = "web:" + host + u.pathname.replace(/\/+$/, "") + u.search;
     let a = cards.get(key);
@@ -1226,7 +1285,9 @@ function addTurn(question) {
       <div><h4>${L("Erkannte private Werte", "Detected private values")}</h4>${items.length ? `<div class="scroll"><table>
         <thead><tr><th scope="col">${L("Echter Wert (nur hier)", "Real value (only here)")}</th><th scope="col">${L("Erkannt als", "Detected as")}</th><th scope="col">${L("Gefunden in", "Found in")}</th><th scope="col">${L("An die Cloud", "To the cloud")}</th></tr></thead>
         <tbody>${items.map(([tok, val, src, sent]) => `<tr><td>${esc(val)}</td><td>${esc(typeOf(tok, val))}</td><td>${esc(lbl(src) || "–")}</td><td>${sent
-          ? `${L("nur als Platzhalter", "only as placeholder")} <span class="tok">${esc(tok)}</span>` : L("nicht gesendet", "not sent")}</td></tr>`).join("")}</tbody>
+          ? `${L("nur als Platzhalter", "only as placeholder")} <span class="tok">${esc(tok)}</span>` + (src === "Ihre Frage" && !replay
+              ? ` <button class="btn release" type="button" data-release="${esc(val)}" title="${L("Für Web-Recherchen zu öffentlichen Personen: Dieser Name geht künftig aus Ihren Fragen unverändert an die Cloud. In den Einstellungen widerrufbar.", "For web research on public figures: from now on this name goes from your questions to the cloud as typed. You can take this back in Settings.")}">${L("Nicht ersetzen", "Do not replace")}</button>` : "")
+          : isPublic(val) ? L("im Klartext (von Ihnen freigegeben)", "as typed (released by you)") : L("nicht gesendet", "not sent")}</td></tr>`).join("")}</tbody>
         </table></div>` : `<p class="empty">${L("In dieser Antwort keine neuen Werte.", "No new values in this answer.")}</p>`}
         <p class="fine">${en
           ? "Detection runs automatically on this Mac and can miss values or classify them wrongly. In the answer, values that this Mac put back in are <mark>marked like this</mark>. Unmarked values do not come from the replacement, for example from web sources or from text the check did not detect."
@@ -1246,7 +1307,17 @@ function addTurn(question) {
                            "Recorded: your question, files, file lists, results of the local model, web searches and web pages. Full audit log:")} <code>${esc(audit.path)}</code></p></div>` : ""}`;
   };
   privacy();
-  el.querySelector(".pbody").addEventListener("click", (e) => {  // save one sent text as a file, on this Mac only
+  el.querySelector(".pbody").addEventListener("click", async (e) => {
+    const rel = e.target.closest("[data-release]");
+    if (rel) {  // release the name, then ask again: this time it goes out as typed
+      if (running) return;
+      const res = await api("/public-names", { add: rel.dataset.release });
+      if (!res.ok) return;
+      PUBLIC = (await res.json()).public_names || [];
+      say(L(`«${rel.dataset.release}» wird in Ihren Fragen nicht mehr ersetzt. Die Frage wird nochmals gestellt.`, `“${rel.dataset.release}” is no longer replaced in your questions. Asking again.`));
+      return submit(question);
+    }
+    // save one sent text as a file, on this Mac only
     const b = e.target.closest("[data-save]"); if (!b || !outbox) return;
     const o = outbox[+b.dataset.save];
     const a = document.createElement("a");
@@ -1539,12 +1610,14 @@ async function loadHistory() {
     if (!res.ok) return;
     const r = await res.json();
     const sn = document.querySelector(".history .sidenote");
+    const list = r.conversations || [];
     if (sn) {
       sn.textContent = r.save_history === false
-        ? L("Verlauf deaktiviert (Gespräche werden nicht gespeichert).", "History off (conversations are not saved).")
+        ? (list.length ? L(`Verlauf ist aus: Neues wird nicht gespeichert. ${list.length} ${pl(list.length, "älteres Gespräch ist", "ältere Gespräche sind")} noch auf diesem Mac – «Leeren» löscht ${pl(list.length, "es", "sie")}.`,
+                         `History is off: nothing new is saved. ${list.length} older ${pl(list.length, "conversation is", "conversations are")} still on this Mac – “Clear” deletes ${pl(list.length, "it", "them")}.`)
+                     : L("Verlauf ist aus: Gespräche werden nicht gespeichert.", "History is off: conversations are not saved."))
         : I18N[LANG].noSave;
     }
-    const list = r.conversations || [];
     const nav = $("history");
     nav.innerHTML = "";
     $("clearhist").hidden = list.length === 0;
@@ -1568,9 +1641,15 @@ async function loadHistory() {
       del.addEventListener("click", async (e) => {
         e.stopPropagation();
         if (running || !confirm(L(`«${c.title || c.id}» löschen?`, `Delete “${c.title || c.id}”?`))) return;
-        await api("/history/delete", { id: c.id });
-        if (c.id === conv) { await leave(); resetView(); }
-        loadHistory();
+        const res = await api("/history/delete", { id: c.id });
+        const ok = res.ok && (await res.json()).ok;
+        if (ok && c.id === conv) { await leave(); resetView(); }
+        await loadHistory();
+        if (!ok) {  // otherwise the entry just stays, with no reason given
+          const sn = document.querySelector(".history .sidenote");
+          sn.textContent = res.status === 409 ? L("Nicht gelöscht: Es läuft noch eine Frage. Bitte danach nochmals versuchen.", "Not deleted: a question is still running. Try again afterwards.")
+                                              : L("Dieses Gespräch liess sich nicht löschen.", "This conversation could not be deleted.");
+        }
       });
       row.append(btn, del);
       nav.append(row);
@@ -1668,16 +1747,88 @@ async function loadLocalModels() {
     return r;
   } catch { return { ok: false, error: "" }; }
 }
-for (const r of sf.cloud) r.addEventListener("change", () => { sf.cloud_model.value = ""; loadCloudModels(); });  // names differ per agent
-sf.local_url.addEventListener("change", loadLocalModels);
+sf.cloud.addEventListener("change", () => { sf.cloud_model.value = ""; loadCloudModels(); });  // names differ per agent
+sf.local_url.addEventListener("change", () => {
+  sf.confirm_remote.checked = false; $("remote").hidden = true;  // consent was for the old address
+  const host = (u) => { try { return new URL(u).host; } catch { return u; } };
+  const moved = host(sf.local_url.value) !== host(savedUrl);
+  sf.local_api_key.placeholder = moved && savedKey ? L("neuer Server: der gespeicherte Key wird nicht übernommen", "new server: the saved key is not carried over")
+    : savedKey ? L("gespeichert – leer lassen, um ihn zu behalten", "saved – leave empty to keep it") : L("kein Key gespeichert", "no key saved");
+});
+function showPublic(names) {
+  PUBLIC = names;
+  $("publiclist").replaceChildren(...names.map((n) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "filechip"; b.textContent = n + "  ×";
+    b.title = L("Freigabe zurücknehmen: wird wieder ersetzt", "Take the release back: replaced again");
+    b.setAttribute("aria-label", L(`Freigabe für ${n} zurücknehmen`, `Take back the release for ${n}`));
+    b.onclick = async () => { const res = await api("/public-names", { remove: n }); if (res.ok) showPublic((await res.json()).public_names || []); };
+    return b;
+  }));
+  $("publicnote").textContent = names.length
+    ? L("Diese Namen gehen aus Ihren eigenen Fragen unverändert an die Cloud. In Dateien werden sie weiterhin ersetzt. Ein Klick nimmt die Freigabe zurück.",
+        "These names go from your own questions to the cloud as typed. In files they are still replaced. Click one to take the release back.")
+    : L("Keine. Im Datenschutz-Kasten einer Antwort können Sie einen Namen aus Ihrer Frage freigeben («Nicht ersetzen»), etwa für die Web-Recherche zu einer öffentlichen Person.",
+        "None. In an answer's privacy box you can release a name from your question (“Do not replace”), for example for web research on a public figure.");
+}
+// The built-in model: which one fits this Mac, and how far download and load are. Polled while the dialog shows it.
+let builtinTimer = null;
+const builtinText = (r) => r.state === "unsupported" ? L("Das eingebaute Modell braucht einen Mac mit Apple-Chip.", "The built-in model needs a Mac with an Apple chip.")
+  : r.state === "none" ? L(`Kein Modell passt auf diesen Mac (${r.ram_gb} GB Arbeitsspeicher, ${r.disk_gb} GB frei).`, `No model fits this Mac (${r.ram_gb} GB memory, ${r.disk_gb} GB free).`)
+  : r.state === "ready" ? L("Läuft auf diesem Mac.", "Running on this Mac.")
+  : r.state === "loading" ? L("Wird in den Arbeitsspeicher geladen …", "Loading into memory …")
+  : r.state === "downloading" ? L(`Wird heruntergeladen: ${r.done_gb} von ${r.size_gb} GB`, `Downloading: ${r.done_gb} of ${r.size_gb} GB`)
+  : r.done_gb >= r.size_gb * 0.98 ? L("Bereits auf diesem Mac. Startet beim Speichern.", "Already on this Mac. Starts when you save.")
+  : L(`Beim Speichern lädt Veilo ${r.size_gb} GB von Hugging Face und startet das Modell.`, `When you save, Veilo downloads ${r.size_gb} GB from Hugging Face and starts the model.`);
+async function showBuiltin() {
+  clearTimeout(builtinTimer);
+  const builtin = sf.local_mode.value === "builtin";
+  $("builtinbox").hidden = !builtin; $("netfields").hidden = builtin;
+  sf.local_url.required = sf.local_model.required = !builtin;  // hidden fields must not block saving
+  if (!builtin || !dlg.open) return;
+  try {
+    const pickEl = sf.local_builtin;
+    const r = await (await fetch(`/local/status?t=${encodeURIComponent(TOKEN)}&model=${encodeURIComponent(pickEl.options.length ? pickEl.value : pickEl.dataset.saved || "")}`)).json();
+    const models = r.models || [];
+    pickEl.closest("label").hidden = !models.length;
+    $("builtin-label").textContent = L(`Modell (dieser Mac: ${r.ram_gb} GB Arbeitsspeicher)`, `Model (this Mac: ${r.ram_gb} GB memory)`);
+    // the first one is the largest that fits: recommended, saved as "" so a Mac with more memory later gets a larger one
+    pickEl.replaceChildren(...models.map((m, i) => new Option(`${m.name} · ${m.size_gb} GB` + (i ? "" : L(" (empfohlen)", " (recommended)")), i ? m.repo : "")));
+    pickEl.value = models.findIndex((m) => m.repo === r.repo) > 0 ? r.repo : "";
+    $("builtin-state").className = "msg" + (r.state === "ready" ? " ok" : r.state === "unsupported" || r.state === "none" ? " bad" : "");
+    $("builtin-state").textContent = builtinText(r);
+    $("builtin-note").textContent = r.model ? L(
+      `Braucht rund ${r.need_gb} GB Arbeitsspeicher (Modell ${r.size_gb} GB, Kontext ${Math.round(r.ctx / 1024)}k Token). Empfohlen ist das grösste Modell, das auf diesen Mac passt; ein kleineres antwortet schneller, liest aber weniger genau. Veilo beendet das Modell mit der App. Ihre Dateien bleiben auf diesem Mac.`,
+      `Needs about ${r.need_gb} GB of memory (model ${r.size_gb} GB, context ${Math.round(r.ctx / 1024)}k tokens). Recommended is the largest model that fits this Mac; a smaller one answers faster but reads less accurately. Veilo stops the model with the app. Your files stay on this Mac.`) : "";
+    if (r.state === "downloading" || r.state === "loading") builtinTimer = setTimeout(showBuiltin, 3000);
+  } catch {}
+}
+sf.local_mode.addEventListener("change", showBuiltin);
+sf.local_builtin.addEventListener("change", showBuiltin);
+$("mw-settings").addEventListener("click", () => document.querySelector("[data-settings]").click());
+let historyWasOn = true;  // as saved when the dialog opened
+let savedUrl = "", savedKey = false;
+let historyDays = 90;      // history_days from the config
+const histText = () => { $("hist-check").textContent = L("Gespräche auf diesem Mac speichern (mit echten Werten; nach ${historyDays} Tagen gelöscht)", "Save conversations on this Mac (with real values; removed after ${historyDays} days)").replace("${historyDays}", historyDays)
+  .replace(/; nach 0 Tagen gelöscht|; removed after 0 days/, L("; ohne Ablauf", "; never removed")); };
 const fill = (c) => {
-  for (const r of sf.language) r.checked = r.value === (c.language || LANG);
-  for (const r of sf.cloud) r.checked = r.value === c.cloud;
+  sf.language.value = c.language || LANG; sf.cloud.value = c.cloud; sf.local_mode.value = c.local_mode || "network";
+  sf.local_builtin.replaceChildren(); sf.local_builtin.dataset.saved = c.local_builtin || "";
   sf.cloud_model.value = c.cloud_model; sf.local_url.value = c.local_url; sf.local_model.value = c.local_model;
-  sf.local_api_key.value = ""; sf.clear_api_key.checked = false; sf.save_history.checked = c.save_history !== false;
+  sf.local_api_key.value = ""; sf.clear_api_key.checked = false; sf.save_history.checked = historyWasOn = c.save_history !== false; historyDays = c.history_days || 0; histText();
   sf.local_api_key.placeholder = c.local_api_key_set ? L("gespeichert – leer lassen, um ihn zu behalten", "saved – leave empty to keep it") : L("kein Key gespeichert", "no key saved");
-  $("clearkey").hidden = !c.local_api_key_set;
+  $("clearkey").hidden = !c.local_api_key_set || c.local_api_key_env;
+  $("keyhint").textContent = c.local_api_key_env ? L("Der Key kommt aus der Umgebungsvariable HYBRID_LOCAL_API_KEY; ändern oder löschen Sie ihn dort.", "The key comes from the environment variable HYBRID_LOCAL_API_KEY; change or remove it there.") : I18N[LANG].keyHint;
   $("remote").hidden = true; sf.confirm_remote.checked = false;
+  savedUrl = c.local_url; savedKey = c.local_api_key_set;
+  // the model runs on another device: say so where the address is set, not only in the sidebar
+  $("devicenote").hidden = !c.local_host;
+  $("devicenote").textContent = c.local_host ? L(`Läuft auf einem anderen Gerät (${c.local_host}): Es bekommt Ihre Dateien ungeschwärzt.`, `Runs on another device (${c.local_host}): it gets your files unredacted.`) : "";
+  sf.save_private_history.checked = c.save_private_history === true;
+  showPublic(c.public_names || []);
+  const R = c.rules || {}, yn = (b) => (b ? L("an", "on") : L("aus", "off"));
+  $("rulesnote").textContent = L(
+    `Strikter Modus (keine Websuche nach Dateizugriff): ${yn(R.strict)}. Ausnahmeliste, Dateien gehen ungeprüft an die Cloud: ${R.upload_anyway || 0} Muster. Sperrliste, Dateien bleiben immer lokal: ${R.always_local || 0} Muster. Unverschlüsseltes HTTP im Netzwerk erlaubt: ${yn(R.insecure_http)}. Aufbewahrung des Verlaufs: ${c.history_days ? c.history_days + " Tage" : "ohne Ablauf"}.`,
+    `Strict mode (no web search after file access): ${yn(R.strict)}. Exception list, files go to the cloud unchecked: ${R.upload_anyway || 0} patterns. Block list, files always stay local: ${R.always_local || 0} patterns. Unencrypted HTTP on the network allowed: ${yn(R.insecure_http)}. History is kept: ${c.history_days ? c.history_days + " days" : "without limit"}.`);
   $("cfgpath").textContent = c.config_path; $("envpath").textContent = c.env_path;
   loadCloudModels(); loadLocalModels();
 };
@@ -1687,7 +1838,8 @@ async function openSettings() {
   const res = await api("/settings");
   if (!res.ok) return;
   fill(await res.json());
-  dlg.showModal(); sf.local_url.focus();
+  dlg.showModal();
+  showBuiltin();
 }
 for (const b of document.querySelectorAll("[data-settings], [data-settings-row]")) b.addEventListener("click", openSettings);
 $("openaudit").addEventListener("click", async () => {
@@ -1789,6 +1941,19 @@ async function checkLocal() {
     const r = await (await api("/settings/test", {})).json();
     $("localdot").className = "dot" + (r.ok ? "" : " bad");
     $("localtxt").textContent = (r.ok ? t.localReady : t.localOffline) + (DEV.host ? ` – ${DEV.host}` : "");
+    const b = r.ok ? {} : await (await api("/local/status")).json();
+    const waiting = !!b.active && (b.state === "downloading" || b.state === "loading");
+    $("modelwait").hidden = !waiting; document.querySelector("main").inert = waiting;  // no questions until the model is there
+    if (waiting) {
+      $("localdot").className = "dot wait"; $("localtxt").textContent = builtinText(b);
+      $("mw-title").textContent = L(`${b.model} wird eingerichtet`, `Setting up ${b.model}`);
+      $("mw-state").textContent = builtinText(b);
+      b.state === "downloading" ? $("mw-bar").value = b.done_gb / b.size_gb : $("mw-bar").removeAttribute("value");
+      $("mw-note").textContent = L("Einmaliger Download. Veilo ist bereit, sobald das Modell geladen ist. Sie können das Fenster offen lassen.",
+                                   "One-time download. Veilo is ready as soon as the model has loaded. You can leave the window open.");
+      $("mw-settings").textContent = L("Anderes Modell wählen …", "Choose another model …");
+      clearTimeout(checkLocal.timer); checkLocal.timer = setTimeout(checkLocal, 3000);
+    }
   } catch { $("localdot").className = "dot bad"; $("localtxt").textContent = L("Veilo-Server offline", "Veilo server offline"); }
 }
 async function loadInfo() {
@@ -1802,6 +1967,7 @@ async function loadInfo() {
       : (LANG === "en" ? "No folder connected" : "Kein Ordner verbunden");
     $("folderrow").title = r.folders.map((f) => f.path).join("\n");
     $("firstrun").hidden = connectedFolders.length > 0;
+    PUBLIC = r.public_names || [];
     const dev = r.local_host && `«${r.local_host.split(".")[0]}»`;  // rogers-mac-mini.tail….ts.net -> «rogers-mac-mini»
     DEV = dev ? { left: L(`diesen Mac und das Gerät ${dev}`, `this Mac and the device ${dev}`), on: L(`diesem Mac und dem Gerät ${dev}`, `this Mac and the device ${dev}`), host: dev, full: r.local_host }
               : { left: L("Ihren Mac", "your Mac"), on: L("dem Mac", "your Mac"), host: null, full: null };
@@ -1865,6 +2031,7 @@ $("test").addEventListener("click", async () => {
     m.textContent = /refused|timed out|nodename|not known/i.test(r.error)
       ? L("Unter dieser Adresse läuft kein Server. Ist LM Studio bzw. Ollama gestartet?", "No server is running at this address. Is LM Studio or Ollama started?")
       : /401|403|Unauthorized|Forbidden/i.test(r.error) ? L("Der Server lehnt ab: API-Key fehlt oder ist falsch.", "The server refuses: the API key is missing or wrong.")
+      : r.error === "INSECURE" ? srv("Diese Adresse ist unverschlüsseltes HTTP im Netzwerk: Ihre Dateien gingen ungeschützt dorthin. Nutzen Sie https, eine Tailscale-Adresse oder localhost.")
       : L("Keine Verbindung: ", "No connection: ") + r.error;
   }
 });
@@ -1872,9 +2039,12 @@ sf.addEventListener("submit", async (e) => {
   e.preventDefault();
   const m = $("savemsg"); m.className = "msg"; m.textContent = L("Speichere …", "Saving …");
   const before = CLOUD;
-  const res = await api("/settings", { language: sf.language.value, cloud: sf.cloud.value, cloud_model: sf.cloud_model.value, local_url: sf.local_url.value,
-    local_model: sf.local_model.value, local_api_key: sf.local_api_key.value, clear_api_key: sf.clear_api_key.checked, save_history: sf.save_history.checked,
-    confirm_remote: sf.confirm_remote.checked });
+  const builtin = sf.local_mode.value === "builtin";
+  const res = await api("/settings", { language: sf.language.value, cloud: sf.cloud.value, cloud_model: sf.cloud_model.value, local_mode: sf.local_mode.value,
+    ...(builtin ? { local_builtin: sf.local_builtin.value } : {}),
+    ...(builtin ? {} : { local_url: sf.local_url.value, local_model: sf.local_model.value, local_api_key: sf.local_api_key.value,
+                         clear_api_key: sf.clear_api_key.checked, confirm_remote: sf.confirm_remote.checked }),
+    save_history: sf.save_history.checked, save_private_history: sf.save_private_history.checked });
   const r = await res.json();
   if (!res.ok) {
     const remote = (r.error || "").startsWith("REMOTE: ");
@@ -1885,8 +2055,15 @@ sf.addEventListener("submit", async (e) => {
   applyLang(r.language || sf.language.value);
   CLOUD = CLOUDS[r.cloud] || r.cloud; showCloud();
   dlg.close();
-  if (CLOUD !== before && $("thread").children.length) { await leave(); resetView(); say(L(`Gespeichert. Neues Gespräch mit ${CLOUD}.`, `Saved. New chat with ${CLOUD}.`)); }
+  if (r.reset && $("thread").children.length) { await leave(); resetView(); say(L(`Gespeichert. Neues Gespräch mit ${CLOUD}.`, `Saved. New chat with ${CLOUD}.`)); }
   else say(I18N[LANG].saved);
+  if (historyWasOn && r.save_history === false) {
+    const n = ((await (await api("/history")).json()).conversations || []).length;
+    if (n && confirm(L(`Der Verlauf ist jetzt aus. Auch ${n === 1 ? "das gespeicherte Gespräch" : `die ${n} gespeicherten Gespräche`} löschen? Das Protokoll und die Sitzungsdaten des Online-Dienstes bleiben.`,
+                       `History is now off. Also delete the ${n === 1 ? "saved conversation" : `${n} saved conversations`}? The audit log and the cloud service's own session data stay.`))) {
+      await api("/history/delete", { all: true }); await leave(); resetView();
+    }
+  }
   checkLocal(); loadInfo(); loadHistory();
 });
 for (const b of document.querySelectorAll("[data-new]")) b.addEventListener("click", newThread);

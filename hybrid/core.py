@@ -57,6 +57,10 @@ DEFAULTS = {
     "allowed_folders": [],  # extra folders the UI suggests as tiles (Desktop, Documents, Downloads always)
     "strict_privacy": False,  # when True, also block WebSearch once file contents entered the conversation
     "language": "de",  # UI/TUI language: "de" (Deutsch) | "en" (English)
+    "local_builtin": "",  # repo of a smaller built-in model the user chose; "" = the recommended (largest that fits)
+    "local_mode": "network",  # "network": the server at local_url | "builtin": an MLX model hybrid downloads and runs here
+    "public_names": [],  # names the user released: in the user's own question they go to the cloud as typed (web research)
+    "save_private_history": False,  # Private-mode conversations are kept only when the user asks for it
     "save_history": True,  # keep conversations in ~/.hybrid/conversations (real values, private mode too)
     "history_days": 90,  # saved conversations older than this are removed
 }

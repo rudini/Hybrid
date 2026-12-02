@@ -51,6 +51,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # 4) SessionRunner auto-saves local turn and resumes context after restart (new SessionRunner)
         cfg = load_config()
+        cfg["save_history"] = cfg["save_private_history"] = True  # the user's own settings must not decide this test
+        cfg["cloud_model"] = ""
         cfg["local_url"] = "http://127.0.0.1:1234/v1"
         cfg["local_model"] = "qwen-test"
         sess = app.Session(cfg, [tmp_path], RegexOnlyGate())
@@ -139,6 +141,20 @@ with tempfile.TemporaryDirectory() as tmp:
                     while q6.get() is not None:
                         pass
                 assert history.load_conversation("session-nosave01") is None
+                # 8) Private-mode turns are kept only on request; context goes back only to the same service AND model
+                r7 = SessionRunner(cfg | {"save_private_history": False}, sess, RegexOnlyGate(), "http://127.0.0.1:9", str(tmp_path))
+                with r7:
+                    q7 = r7.start_turn("Privat, nicht speichern", "session-private1", local=True)
+                    while q7.get() is not None:
+                        pass
+                assert history.load_conversation("session-private1") is None
+                history.save_turn("session-model001", "Frage an Anbieter A", "ANTWORT-ANBIETER-A", cloud=cfg["cloud"], model="providerA/x")
+                r8 = SessionRunner(cfg | {"cloud_model": "providerB/y"}, blind, BlindGate(), "http://127.0.0.1:9", str(tmp_path))
+                with r8:
+                    q8 = r8.start_turn("Weiter bei Anbieter B", "session-model001")
+                    while q8.get() is not None:
+                        pass
+                assert "ANTWORT-ANBIETER-A" not in sent[-1][0], sent[-1][0]
             finally:
                 app.cloud_command, app.AUDIT_PATH = orig_cmd, orig_audit
         finally:

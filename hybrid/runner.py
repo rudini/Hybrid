@@ -121,7 +121,7 @@ class SessionRunner:
 
     def _save(self, conv_key: str, question: str, answer: str, **kw) -> None:
         """Keep the turn on this Mac, unless the user turned that off or it holds a secret the cloud must never get."""
-        if not self.cfg.get("save_history", True):
+        if not self.cfg.get("save_history", True) or (kw.get("local_only") and not self.cfg.get("save_private_history")):
             return
         try:
             if self.gate is not None and app.hard_secrets(self.gate, f"{question}\n{answer}"):
@@ -310,7 +310,8 @@ class SessionRunner:
                     session.pseudo.register(_LABEL_OF.get(str(short), "other_pii"), str(value))
                 # Private-mode turns never go to a cloud, and neither does what an earlier turn sent to another cloud.
                 shareable = [t for t in saved.get("turns", [])
-                             if not t.get("local_only") and t.get("cloud") == self.cfg.get("cloud")]
+                             if not t.get("local_only") and t.get("cloud") == self.cfg.get("cloud")
+                             and t.get("model", "") == str(self.cfg.get("cloud_model") or "")]
                 if shareable:
                     c["locked"] = True  # the saved answers may hold file contents: no WebFetch from here on
                     recap = session.redact_recap(
@@ -343,7 +344,8 @@ class SessionRunner:
                     on_tool=self._on_tool, on_start=self._on_start,
                 )
             c["locked"] = c.get("locked") or session.fetch_lock.exists()
-            q.put({"type": "fetchlock", "on": c["locked"]})
+            # Codex has no web page lock (app.cloud_command): do not show one
+            q.put({"type": "fetchlock", "on": bool(c["locked"]) and self.cfg.get("cloud") != "codex"})
             if self.state["stopped"]:
                 q.put({"type": "stopped"})
                 if c["first"]:  # a killed first run may leave a half-made session behind
@@ -374,6 +376,7 @@ class SessionRunner:
                     | set(getattr(session, "sent_this_turn", ()))
                 values = dict(session.pseudo.value_of)
                 self._save(conv_key, display_prompt, answer, local_only=False, cloud=str(self.cfg.get("cloud", "")),
+                           model=str(self.cfg.get("cloud_model") or ""),
                            known=[[t[1:].split("_")[0], values[t]] for t in sorted(used) if t in values])
         except Exception as exc:  # shown in the UI; the session keeps running
             q.put({"type": "error", "msg": f"{type(exc).__name__}: {exc}"})

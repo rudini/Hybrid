@@ -73,6 +73,7 @@ def save_turn(
     *,
     local_only: bool = False,
     cloud: str = "",
+    model: str = "",
     known: list[list[str]] | None = None,
     max_age_days: int | None = None,
 ) -> dict | None:
@@ -114,6 +115,7 @@ def save_turn(
             "answer": a_clean,
             "local_only": bool(local_only),
             "cloud": cloud,
+            "model": model,  # with OpenCode the model names the provider: context goes back only to the same one
         })
         # [label, value] of the private values this conversation used. The file holds them in the answers anyway;
         # listed, a resumed conversation can make them known to the gate again before anything goes to a cloud.
@@ -160,7 +162,7 @@ def list_conversations(limit: int = MAX_CONVERSATIONS, max_age_days: int | None 
             if not isinstance(data, dict) or not isinstance(data.get("turns"), list):
                 continue
             items.append({
-                "id": data.get("id") or p.stem,
+                "id": p.stem,  # the file name is what delete and open use; an "id" inside the file could disagree
                 "title": str(data.get("title") or p.stem)[:80],
                 "created_at": str(data.get("created_at") or ""),
                 "updated_at": str(data.get("updated_at") or ""),
@@ -191,6 +193,7 @@ def clear_history() -> int:
         d = history_dir()
         if not d.is_dir():
             return 0
+        (d.parent / "tui_history").unlink(missing_ok=True)  # prompts an older version kept; "delete all" means these too
         n = 0
         for p in d.glob("*.json"):
             try:

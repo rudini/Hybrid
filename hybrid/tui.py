@@ -501,7 +501,7 @@ class TuiApp:
         cloud = _esc(self.cfg.get("cloud", "claude"))
         cloud_m = self._active_cloud_model()
         cloud_desc = f"[bold]{cloud}[/] [dim]({_esc(cloud_m)})[/]" if cloud_m else f"[bold]{cloud}[/]"
-        local_model = _esc(self.cfg.get("local_model", ""))
+        local_model = _esc((self.cfg.get("local_label") or self.cfg.get("local_model", "")))
         remote = self._remote_local_host()
         if remote:
             local_desc = f"[bold #B45F06]{local_model}[/] [dim]({_esc(self.t('local_remote', host=remote))})[/]"
@@ -670,7 +670,7 @@ class TuiApp:
                                 where = self.t("on_host", host=_esc(remote)) if remote else ""
                                 self.console.print(
                                     f"[bold green]{self.t('local_ai_header')}[/] "
-                                    f"[dim]({_esc(self.cfg.get('local_model', ''))}{where})[/]"
+                                    f"[dim]({_esc((self.cfg.get('local_label') or self.cfg.get('local_model', '')))}{where})[/]"
                                 )
                             else:
                                 active_m = self._active_cloud_model()
@@ -699,7 +699,7 @@ class TuiApp:
                         else:
                             self.console.print(_format_tool_header(name, ev.get("input") or {}, ev.get("shown") or {}))
                         if name == "mcp__hybrid__ask_local":
-                            resume_status(self.t("working_local_named", model=self.cfg.get("local_model", "")))
+                            resume_status(self.t("working_local_named", model=(self.cfg.get("local_label") or self.cfg.get("local_model", ""))))
                         else:
                             resume_status(self.t("working_cloud", cloud=self.cfg.get("cloud", "cloud")))
 
@@ -958,11 +958,11 @@ class TuiApp:
             if res.get("ok"):
                 models = res.get("models") or []
                 avail = self.t("status_reachable_n", n=len(models)) if models else self.t("status_reachable")
-                tbl.add_row(Text(self.t("status_local")), Text(_safe(f"{self.cfg.get('local_model', '')} ({loc_where}) — {avail}"), style="green"))
+                tbl.add_row(Text(self.t("status_local")), Text(_safe(f"{(self.cfg.get('local_label') or self.cfg.get('local_model', ''))} ({loc_where}) — {avail}"), style="green"))
             else:
                 tbl.add_row(
                     Text(self.t("status_local")),
-                    Text(_safe(f"{self.cfg.get('local_model', '')} ({loc_where}) — {self.t('status_unreachable', err=res.get('error', ''))}"), style="red"),
+                    Text(_safe(f"{(self.cfg.get('local_label') or self.cfg.get('local_model', ''))} ({loc_where}) — {self.t('status_unreachable', err=res.get('error', ''))}"), style="red"),
                 )
             tbl.add_row(Text(self.t("status_folders")), Text(_safe(", ".join(str(r) for r in self.session.roots) or self.t("none_paren"))))
             tbl.add_row(Text(self.t("status_blocklist")), Text(_safe(", ".join(self.cfg.get("always_local") or []) or "—"), style="dim"))
@@ -1459,7 +1459,7 @@ class TuiApp:
             cloud = _safe(self.cfg.get("cloud", "claude"))
             cloud_m = _safe(self._active_cloud_model())
             cloud_tag = f"{cloud} ({cloud_m})" if cloud_m else cloud
-            local_m = _safe(self.cfg.get("local_model", ""))
+            local_m = _safe((self.cfg.get("local_label") or self.cfg.get("local_model", "")))
             local_tag = f"{local_m}@{short_remote}" if short_remote else local_m
             folders_txt = self.t("tb_folders", n=len(self.session.roots))
             strict_plain = f" · {self.t('tb_strict')}" if self.cfg.get("strict_privacy") else ""

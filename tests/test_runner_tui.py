@@ -13,6 +13,9 @@ from rich.console import Console
 
 from hybrid import agy_hook, app, core, runner, tui, ui
 
+# Never the user's real history: these tests run whole turns, and every finished turn is saved.
+tui.history.HISTORY_DIR = Path(tempfile.mkdtemp()) / "conversations"
+
 
 class FakeGate:
     def scan(self, text):

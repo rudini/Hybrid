@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hmac
-import ipaddress
 import html
 import json
 import os
@@ -57,9 +56,17 @@ CLOUDS = tuple(app.CLOUD_BINARY)
 
 def public_settings(cfg: dict) -> dict:
     """What the page may see: everything editable except the API key itself."""
-    return {"cloud": cfg["cloud"], "cloud_model": cfg["cloud_model"], "local_url": cfg["local_url"],
-            "local_model": cfg["local_model"], "local_api_key_set": bool(cfg["local_api_key"]),
-            "save_history": bool(cfg.get("save_history", True)),
+    net = cfg | cfg.get("_network", {})  # the saved network model, also while the built-in one is active
+    return {"cloud": cfg["cloud"], "cloud_model": cfg["cloud_model"], "local_url": net["local_url"],
+            "local_model": net["local_model"], "local_api_key_set": bool(net["local_api_key"]),
+            "local_mode": "builtin" if cfg.get("local_mode") == "builtin" else "network",
+            "local_builtin": cfg.get("local_builtin") or "",
+            "save_history": bool(cfg.get("save_history", True)), "history_days": cfg.get("history_days") or 0,
+            "save_private_history": bool(cfg.get("save_private_history")),
+            "local_host": core.remote_host(cfg["local_url"]), "local_api_key_env": bool(os.environ.get(core.ENV_KEY)),
+            "public_names": list(cfg.get("public_names") or []),
+            "rules": {"strict": bool(cfg.get("strict_privacy")), "upload_anyway": len(cfg.get("upload_anyway") or []),
+                      "always_local": len(cfg.get("always_local") or []), "insecure_http": bool(cfg.get("allow_insecure_http"))},
             "language": i18n.normalize_lang(cfg.get("language")),
             "config_path": str(core.CONFIG_PATH), "env_path": str(core.CONFIG_PATH.parent / ".env")}
 
@@ -123,43 +130,68 @@ def folder_card(p: Path, connected: bool, lang: str = "de") -> dict:
             "items": n, "connected": connected}
 
 
-def on_this_side(url: str) -> bool:
-    """This Mac, the user's tailnet (*.ts.net, 100.64/10) or a private LAN address."""
-    host = urlparse(url).hostname or ""
-    if host == "localhost" or host.endswith(".ts.net"):
-        return True
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return ip.is_loopback or ip.is_private or ip in ipaddress.ip_network("100.64.0.0/10")
-
-
 def apply_settings(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> bool:
-    """Validate, save to the config file and apply in memory; returns True when the cloud agent changed."""
+    """Validate, save to the config file and apply in memory; returns True when the cloud agent changed.
+    While the built-in model is active, cfg points at it in memory only: saving works on the network settings
+    (address, model, key) the user stored, and the built-in model is switched on or off afterwards."""
+    from . import localmodel
+
+    if "_network" in cfg:
+        cfg.update(cfg.pop("_network"))
+    cfg.pop("local_label", None)
+    was_builtin = cfg.get("local_mode") == "builtin"
+    try:
+        return _apply_settings(cfg, data, path)
+    finally:
+        try:
+            if cfg.get("local_mode") == "builtin":
+                localmodel.apply(cfg)
+            elif was_builtin:
+                localmodel.stop()
+        except RuntimeError as exc:
+            cfg["local_mode"] = "network"
+            raise ValueError(str(exc)) from None
+
+
+def _apply_settings(cfg: dict, data: dict, path: Path) -> bool:
     new = {k: str(data[k]).strip() for k in ("cloud", "cloud_model", "local_url", "local_model") if k in data}
-    if "save_history" in data:
-        new["save_history"] = data["save_history"] is True
+    if "local_mode" in data:
+        new["local_mode"] = "builtin" if data["local_mode"] == "builtin" else "network"
+    if "local_builtin" in data:  # "" = recommended; anything else must be one of the pinned models
+        from . import localmodel
+
+        want = str(data["local_builtin"])
+        new["local_builtin"] = want if any(t["repo"] == want for t in localmodel.TIERS) else ""
+    if "public_names" in data:  # released by the user, one click each; kept short and plain
+        names = [" ".join(str(x).split())[:80] for x in data["public_names"]] if isinstance(data["public_names"], list) else []
+        new["public_names"] = list(dict.fromkeys(n for n in names if n))[:200]
+    for k in ("save_history", "save_private_history"):
+        if k in data:
+            new[k] = data[k] is True
     if "language" in data:
         lang = str(data["language"]).strip().lower()
         if lang not in i18n.LANGS:
             raise ValueError("Sprache / Language: de oder en")
         new["language"] = lang
+    moved = "local_url" in new and urlparse(new["local_url"]).netloc != urlparse(cfg["local_url"]).netloc  # another server
     if data.get("clear_api_key"):
         new["local_api_key"] = ""
     elif data.get("local_api_key"):
         new["local_api_key"] = str(data["local_api_key"]).strip()
+    elif moved:
+        new["local_api_key"] = ""  # the saved key was for the other server: it does not follow the address
     merged = cfg | new
     if merged["cloud"] not in CLOUDS:
         raise ValueError("Online-KI: claude, codex, opencode oder antigravity")
     if "cloud" in new and not shutil.which(app.CLOUD_BINARY[merged["cloud"]]):
         raise ValueError(f"{app.CLOUD_BINARY[merged['cloud']]} ist auf diesem Mac nicht installiert")
-    if not merged["local_url"] or not merged["local_model"]:
+    if merged.get("local_mode") != "builtin" and (not merged["local_url"] or not merged["local_model"]):
         raise ValueError("URL und Name des lokalen Modells sind nötig")
-    if "local_url" in new and new["local_url"] != cfg["local_url"] and not on_this_side(new["local_url"]) \
-            and not data.get("confirm_remote"):
-        raise ValueError("REMOTE: Diese Adresse liegt weder auf diesem Mac noch in Ihrem Tailscale- oder Heimnetz. "
-                         "Das Modell dort liest Ihre Dateien ungeschwärzt. Nur speichern, wenn Sie diesem Server vertrauen.")
+    # Any other device counts, also one in the same network or tailnet: "private address" says nothing about whose it is.
+    device = core.remote_host(new.get("local_url", ""))
+    if device and moved and not data.get("confirm_remote"):
+        raise ValueError(f"REMOTE: Das Modell läuft dann auf einem anderen Gerät ({device}) und liest Ihre Dateien "
+                         "ungeschwärzt. Nur speichern, wenn Sie diesem Gerät vertrauen.")
     try:
         core.check_local_url(merged["local_url"], cfg["allow_insecure_http"])
     except ValueError:
@@ -168,8 +200,11 @@ def apply_settings(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> bool
     # The key goes to .env (an older key from config.toml moves there too); config.toml is rewritten from the
     # known keys without it, so comments in it are lost. CLI overrides of this run are not saved.
     stored = dict(core.DEFAULTS) | (tomllib.loads(path.read_text()) if path.exists() else {}) | new
-    key = new["local_api_key"] if "local_api_key" in new else cfg["local_api_key"]
-    core.write_env(path.parent / ".env", core.ENV_KEY, key)
+    env_file = path.parent / ".env"
+    # a key that only comes from the environment variable is not copied to disk by a save
+    key = new["local_api_key"] if "local_api_key" in new else \
+        core.read_env(env_file).get(core.ENV_KEY, "") if os.environ.get(core.ENV_KEY) else cfg["local_api_key"]
+    core.write_env(env_file, core.ENV_KEY, key)
     core._write_private_file(path, "".join(f"{k} = {_toml(stored[k])}\n" for k in core.DEFAULTS if k != "local_api_key"))
     changed = merged["cloud"] != cfg["cloud"] or merged["cloud_model"] != cfg["cloud_model"]
     cfg.update(new)
@@ -194,7 +229,10 @@ def cloud_models(cloud: str) -> list[dict]:
     live, cmd = [], _MODEL_CMD.get(cloud)
     if cmd and shutil.which(cmd[0]):
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=8, stdin=subprocess.DEVNULL)
+            # only a model list is wanted: not our folder as its working directory, not our token or key in its environment
+            env = {k: v for k, v in os.environ.items() if not k.startswith("HYBRID_")}
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=8, stdin=subprocess.DEVNULL,
+                               cwd=tempfile.gettempdir(), env=env)
             live = _parse_cli_models(cloud, r.stdout) if r.returncode == 0 else []
         except (OSError, subprocess.TimeoutExpired):
             pass
@@ -219,7 +257,9 @@ def test_local(cfg: dict, data: dict) -> dict:
         with opener.open(req, timeout=5) as r:
             models = [m.get("id", "") for m in json.load(r).get("data", [])]
         return {"ok": True, "models": [m for m in models if m]}
-    except (ValueError, OSError) as exc:
+    except ValueError:  # not the raw text: it echoes the typed address and names a hidden setting
+        return {"ok": False, "error": "INSECURE"}
+    except OSError as exc:
         return {"ok": False, "error": str(getattr(exc, "reason", exc))}
 
 
@@ -284,7 +324,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
         def do_GET(self):
             path = urlparse(self.path).path
             is_hist_item = path.startswith("/history/") and len(path) > len("/history/")
-            if path not in ("/", "/settings", "/settings/models", "/info", "/audit", "/folders", "/history") and not is_hist_item:
+            if path not in ("/", "/settings", "/settings/models", "/local/status", "/info", "/audit", "/folders", "/history") and not is_hist_item:
                 return self.send_error(404)
             if not self._authorized():
                 return
@@ -300,6 +340,11 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 if data is None:
                     return self.send_error(404)
                 return self._json(data)
+            if path == "/local/status":  # the built-in model: which one fits this Mac, and how far download and load are
+                from . import localmodel
+
+                asked = parse_qs(urlparse(self.path).query).get("model")  # the dialog previews a model before saving
+                return self._json(localmodel.status(asked[0] if asked else cfg.get("local_builtin") or "") | {"active": "_network" in cfg})
             if path == "/settings/models":  # for the model list in the settings dialog
                 cloud = (parse_qs(urlparse(self.path).query).get("cloud") or [""])[0]
                 if cloud not in CLOUDS:
@@ -329,6 +374,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 return self._json({"folders": [{"name": r.name, "path": str(r)} for r in runner.state.get("roots", session.roots) if r != uploads],
                                    "files": len(found), "capped": len(found) >= 500,
                                    "local_host": core.remote_host(cfg["local_url"]),
+                                   "public_names": list(cfg.get("public_names") or []),
                                    # standing rules the user must see before a file goes out, not after
                                    "strict": bool(cfg.get("strict_privacy")),
                                    "upload_anyway": len(cfg.get("upload_anyway") or []),
@@ -370,7 +416,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
 
         def do_POST(self):
             path = urlparse(self.path).path
-            if path not in ("/ask", "/upload", "/stop", "/settings", "/settings/test", "/folders", "/folders/choose", "/history/delete", "/new"):
+            if path not in ("/ask", "/upload", "/stop", "/settings", "/settings/test", "/folders", "/folders/choose", "/history/delete", "/new", "/public-names"):
                 return self.send_error(404)
             if not self._authorized():
                 return
@@ -395,6 +441,16 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                     runner.busy.release()
             if path == "/upload":
                 return self._upload()
+            if path == "/public-names":  # release a name for the user's own questions, or take the release back
+                if runner.busy.locked():
+                    return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
+                try:
+                    data = self._body()
+                    names = [n for n in cfg.get("public_names") or [] if n != str(data.get("remove") or "")]
+                    apply_settings(cfg, {"public_names": [*names, str(data.get("add") or "")]})
+                except ValueError as exc:
+                    return self._json({"error": str(exc)}, 400)
+                return self._json({"public_names": cfg["public_names"]})
             if path == "/new":  # a new conversation starts clean: no pseudonyms, sessions or attachments of the last one
                 try:
                     old = str(self._body().get("conv") or "")
@@ -453,14 +509,15 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 if not runner.busy.acquire(blocking=False):
                     return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
                 try:
-                    if apply_settings(cfg, data):
+                    reset = apply_settings(cfg, data)
+                    if reset:
                         runner.reset_session()  # another agent cannot resume these sessions, and gets fresh placeholders
                 except ValueError as exc:
                     return self._json({"error": str(exc)}, 400)
                 finally:
                     runner.busy.release()
-                app.say(f"Einstellungen gespeichert ({cfg['cloud']}, lokales Modell {cfg['local_model']})")
-                return self._json(public_settings(cfg))
+                app.say(f"Einstellungen gespeichert ({cfg['cloud']}, lokales Modell {cfg.get('local_label') or cfg['local_model']})")
+                return self._json(public_settings(cfg) | {"reset": reset})  # reset: the page must start a new conversation too
             if path == "/stop":
                 runner.stop()
                 self.send_response(204)
