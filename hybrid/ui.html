@@ -246,6 +246,11 @@
 
   .attached { display: flex; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-3) var(--s-4) 0; }
   .attached:empty { display: none; }
+  .sumtip { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; padding: var(--s-2) var(--s-4); border-top: 1px solid var(--line);
+            background: color-mix(in srgb, var(--safe) 8%, var(--panel)); font-size: var(--t-s); color: var(--text); }
+  .sumtip[hidden] { display: none; }
+  .sumtip span { flex: 1; min-width: 180px; }
+  .sumtip .btn { height: 28px; padding: 0 10px; font-size: var(--t-s); }
   body.drag::after { content: attr(data-drop); position: fixed; inset: var(--s-3); z-index: 5;
                      display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: var(--r-l);
                      background: color-mix(in srgb, var(--bg) 90%, transparent); font-size: var(--t-l); font-weight: var(--w-strong); color: var(--accent); }
@@ -583,6 +588,11 @@
             <span class="seg local"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path class="shackle" d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><span id="seg-local"></span></span></button>
           <button class="tool" id="attach" data-l="Anhang" type="button" title="Datei nur für dieses Gespräch hinzufügen (oder in die Seite ziehen)" aria-label="Datei hinzufügen">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7L9.2 17.2a1.7 1.7 0 0 1-2.4-2.4L14.5 7"/></svg></button>
+        </div>
+        <div class="sumtip" id="sumtip" hidden>
+          <span id="sumtip-txt"></span>
+          <button class="btn" type="button" id="sumtip-go"></button>
+          <button class="iconbtn" type="button" id="sumtip-x" aria-label="Schliessen">×</button>
         </div>
         <div class="folderpanel" id="folderpanel" hidden>
           <div class="fgrid" id="fgrid"></div>
@@ -1453,6 +1463,7 @@ $("privmode").addEventListener("click", () => {
   privateMode = !privateMode;
   $("privmode").setAttribute("aria-pressed", String(privateMode)); $("privmode").setAttribute("aria-checked", String(privateMode));
   document.body.classList.toggle("private", privateMode);
+  if (privateMode && $("sumtip")) $("sumtip").hidden = true;
   document.querySelector(".cloudname").hidden = privateMode; $("cloudoff").hidden = !privateMode;
   $("webtool").disabled = privateMode;
   syncState();
@@ -1460,6 +1471,7 @@ $("privmode").addEventListener("click", () => {
 });
 let conv = crypto.randomUUID();  // this tab's conversation; a reload or "Neues Gespräch" starts a new one
 async function ask(question, note = "") {
+  if ($("sumtip")) $("sumtip").hidden = true;
   const t = current = addTurn(question);
   let raw = "", how = "Antwort fertig.", busyElsewhere = false, ended = false;  // ended: by an error or a stop
   setRunning(true); say(L("Frage gesendet, Antwort wird erstellt.", "Question sent, the answer is being written."));
@@ -1478,30 +1490,34 @@ async function ask(question, note = "") {
       let nl;
       while ((nl = buf.indexOf("\n")) >= 0) {
         const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
-        let ev; try { ev = JSON.parse(line); } catch { continue; }
-        if (ev.type === "text") { raw += ev.text; t.render(raw); }
-        else if (ev.type === "log") { if (!gateStatus(ev.msg) && /not reachable|error|Fehler/i.test(ev.msg)) t.fail(ev.msg); else t.gate(ev.msg); }
-        else if (ev.type === "error") {
-          how = "Fehler."; ended = true;
-          if (ev.auth_required) t.alert(L(`Nicht bei ${ev.cloud} angemeldet`, `Not signed in to ${ev.cloud}`),
-            L(`Öffnen Sie das Programm «Terminal», tippen Sie «${ev.login_cmd}» und drücken Sie Enter. Folgen Sie der Anmeldung und fragen Sie danach hier nochmals.`,
-              `Open the “Terminal” app, type “${ev.login_cmd}” and press Enter. Follow the sign-in, then ask here again.`), null, true);
-          else if (/local model not reachable/.test(ev.msg || "")) t.fail(ev.msg);
-          else t.alert(L("Das hat nicht geklappt", "That did not work"), srv(ev.msg), null, /Code/.test(ev.msg));
-        }
-        else if (ev.type === "stopped") { how = "Abgebrochen."; ended = true; t.log(ICON.dot, L("Von Ihnen abgebrochen", "Stopped by you")); }
-        else if (ev.type === "privacy") t.anonymized(ev.items);
-        else if (ev.type === "localonly") t.localOnly();
-        else if (ev.type === "audit") t.audited(ev);
-        else if (ev.type === "outbox") { t.sentTexts(ev.items); if (ended) t.failed(ev.items.length > 0); }
-        else if (ev.type === "fetchlock") fetchOff(ev.on);
-        else if (ev.type === "tool") {
-          const [icon, text, src] = step(ev.name, ev.input, ev.shown);
-          if (ev.name !== "WebSearchResult") t.log(icon, text);
-          for (const u of [src?.web, ...(src?.webs || [])]) if (u) t.web(u);
-          if (src?.file) t.file(src.file);
-          for (const f of src?.files || []) t.file(f);
-        }
+        handleEvent(line);
+      }
+    }
+    if (buf.trim()) handleEvent(buf);
+    function handleEvent(line) {
+      let ev; try { ev = JSON.parse(line); } catch { return; }
+      if (ev.type === "text") { raw += ev.text; t.render(raw); }
+      else if (ev.type === "log") { if (!gateStatus(ev.msg) && /not reachable|error|Fehler/i.test(ev.msg)) t.fail(ev.msg); else t.gate(ev.msg); }
+      else if (ev.type === "error") {
+        how = "Fehler."; ended = true;
+        if (ev.auth_required) t.alert(L(`Nicht bei ${ev.cloud} angemeldet`, `Not signed in to ${ev.cloud}`),
+          L(`Öffnen Sie das Programm «Terminal», tippen Sie «${ev.login_cmd}» und drücken Sie Enter. Folgen Sie der Anmeldung und fragen Sie danach hier nochmals.`,
+            `Open the “Terminal” app, type “${ev.login_cmd}” and press Enter. Follow the sign-in, then ask here again.`), null, true);
+        else if (/local model not reachable/.test(ev.msg || "")) t.fail(ev.msg);
+        else t.alert(L("Das hat nicht geklappt", "That did not work"), srv(ev.msg), null, /Code/.test(ev.msg));
+      }
+      else if (ev.type === "stopped") { how = "Abgebrochen."; ended = true; t.log(ICON.dot, L("Von Ihnen abgebrochen", "Stopped by you")); }
+      else if (ev.type === "privacy") t.anonymized(ev.items);
+      else if (ev.type === "localonly") t.localOnly();
+      else if (ev.type === "audit") t.audited(ev);
+      else if (ev.type === "outbox") { t.sentTexts(ev.items); if (ended) t.failed(ev.items.length > 0); }
+      else if (ev.type === "fetchlock") fetchOff(ev.on);
+      else if (ev.type === "tool") {
+        const [icon, text, src] = step(ev.name, ev.input, ev.shown);
+        if (ev.name !== "WebSearchResult") t.log(icon, text);
+        for (const u of [src?.web, ...(src?.webs || [])]) if (u) t.web(u);
+        if (src?.file) t.file(src.file);
+        for (const f of src?.files || []) t.file(f);
       }
     }
   } catch (err) {
@@ -1604,6 +1620,14 @@ for (const b of document.querySelectorAll("[data-q]")) {
         say(LANG === "en" ? "Please select a folder or attach a file first." : "Bitte zuerst einen Ordner auswählen oder eine Datei anhängen.");
         return;
       }
+      if (!privateMode && $("sumtip")) {
+        $("sumtip-txt").textContent = L(
+          "Tipp: Für eine reine Zusammenfassung brauchen Sie die Cloud nicht – mit «Nur lokal» bleibt auch der Inhalt vollständig lokal.",
+          "Tip: For a pure summary you don't need the cloud – with “Local only” the content stays completely local too."
+        );
+        $("sumtip-go").textContent = L("Auf «Nur lokal» umschalten", "Switch to Local only");
+        $("sumtip").hidden = false;
+      }
     }
     const q = $("q");
     q.value = text; q.style.height = ""; q.style.height = q.scrollHeight + "px";
@@ -1611,6 +1635,8 @@ for (const b of document.querySelectorAll("[data-q]")) {
     $("folderpanel").hidden = true; $("foldersbtn").setAttribute("aria-expanded", "false");
   });
 }
+if ($("sumtip-go")) $("sumtip-go").addEventListener("click", () => { if (!privateMode) $("privmode").click(); $("sumtip").hidden = true; $("q").focus(); });
+if ($("sumtip-x")) $("sumtip-x").addEventListener("click", () => { $("sumtip").hidden = true; $("q").focus(); });
 const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>';
 async function loadHistory() {
   try {

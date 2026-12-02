@@ -111,10 +111,14 @@ MAX_ZIP_RATIO = 100  # zip-bomb compression ratio guard for entries > 1 MB
 
 CLOUD_BRIEF = (
     "You are the cloud half of a hybrid setup and have no direct access to the user's files. "
-    "Use the `hybrid` MCP tools: list_files, read_file, ask_local. read_file returns non-sensitive text documents. "
+    "Use the `hybrid` MCP tools: list_files, read_file, ask_local. They are strictly read-only: you cannot "
+    "create, edit, or save files on the user's computer, so never offer to save or write a file. "
+    "read_file returns non-sensitive text documents. "
     "When it refuses a file (sensitive files, images, scanned PDFs, or ZIP archives), call ask_local(task, paths): "
-    "a local model, which can list, search, read documents, inspect ZIP archives and view images or scanned PDFs "
-    "itself, does the task there and returns a redacted answer. Never try to obtain refused content another way. "
+    "a local model (which may run on this Mac or on another local device configured by the user — refer to it as "
+    "'the local model', not 'on your Mac'), which can list, search, read documents, inspect ZIP archives and view "
+    "images or scanned PDFs itself, does the task there and returns a redacted answer. Never try to obtain refused "
+    "content another way. "
     "Tokens like [PERSON_1] or [ACCOUNT_2] stand for private values: copy them verbatim and do not guess "
     "what they stand for; the user sees the real values. A placeholder that list_files returns for a file "
     "name works as the path in read_file and ask_local. If ask_local fails, tell the user in plain words that the "
@@ -1094,7 +1098,7 @@ class Session:
 
     _GENERIC_NAME_PARTS = frozenset({
         "readme", "license", "note", "notes", "notiz", "notizen", "index", "config", "todo", "test", "tests",
-        "docs", "documents", "dokumente", "downloads", "desktop", "schreibtisch", "src", "data",
+        "docs", "document", "documents", "dokument", "dokumente", "downloads", "desktop", "schreibtisch", "src", "data",
         "daten", "backup", "archive", "archiv", "export", "import", "temp", "tmp", "bilder",
         "images", "photos", "fotos", "videos", "audio", "music", "musik", "public", "private",
         "privat", "inbox", "outbox", "drafts", "entwürfe", "templates", "vorlagen", "invoices",
@@ -2035,6 +2039,7 @@ def _stream(proc, cmd, cwd, restore, out, on_tool, on_model=None) -> int:
 
     if cmd[0] == "claude":  # JSON events, one per line
         wrote, searches, reported_model = False, set(), ""
+        msg_streamed, any_emitted = "", False
         for line in proc.stdout:
             try:
                 ev = json.loads(line)
@@ -2049,25 +2054,58 @@ def _stream(proc, cmd, cwd, restore, out, on_tool, on_model=None) -> int:
                     reported_model = m
                     on_model(m)
             inner = ev.get("event") or {}
-            if inner.get("type") == "content_block_delta" and inner["delta"].get("type") == "text_delta":
-                emit(inner["delta"]["text"])
+            if inner.get("type") == "message_start":
+                msg_streamed = ""
+            elif inner.get("type") == "content_block_delta" and inner["delta"].get("type") == "text_delta":
+                delta_txt = inner["delta"]["text"]
+                msg_streamed += delta_txt
+                emit(delta_txt)
                 wrote = True
+                any_emitted = True
             elif inner.get("type") == "message_stop" and wrote:  # not after messages that only call tools
                 emit("\n\n")  # blank line: text before and after a tool call are separate paragraphs
                 wrote = False
-            elif ev.get("type") == "assistant" and on_tool:
-                for block in ev.get("message", {}).get("content", []):
-                    if block.get("type") == "tool_use":
-                        on_tool(block["name"], block.get("input") or {})
-                        if block["name"] == "WebSearch":
-                            searches.add(block.get("id"))
+                msg_streamed = ""
+            elif ev.get("type") == "assistant":
+                blocks = ev.get("message", {}).get("content", [])
+                full_text = "".join(
+                    str(b.get("text") or "") for b in blocks if isinstance(b, dict) and b.get("type") == "text"
+                )
+                # Reconcile if partial streaming stopped early or was skipped for this message
+                if full_text:
+                    if not msg_streamed:
+                        emit(full_text)
+                        msg_streamed = full_text
+                        wrote = True
+                        any_emitted = True
+                    elif full_text.startswith(msg_streamed) and len(full_text) > len(msg_streamed):
+                        emit(full_text[len(msg_streamed):])
+                        msg_streamed = full_text
+                        wrote = True
+                        any_emitted = True
+                if on_tool:
+                    for block in blocks:
+                        if isinstance(block, dict) and block.get("type") == "tool_use":
+                            on_tool(block["name"], block.get("input") or {})
+                            if block["name"] == "WebSearch":
+                                searches.add(block.get("id"))
             elif ev.get("type") == "user" and on_tool:
                 for block in ev.get("message", {}).get("content", []):
                     if isinstance(block, dict) and block.get("tool_use_id") in searches:
                         urls = re.findall(r'"url":\s*"(https?://[^"\s]+)"', json.dumps(block.get("content")).replace('\\"', '"'))
                         on_tool("WebSearchResult", {"urls": list(dict.fromkeys(urls))[:8]})
-            elif ev.get("type") == "result" and ev.get("is_error"):
-                say(ev.get("result") or "claude reported an error")
+            elif ev.get("type") == "result":
+                if ev.get("is_error"):
+                    say(ev.get("result") or "claude reported an error")
+                else:
+                    res_txt = str(ev.get("result") or "")
+                    if res_txt:
+                        if not any_emitted:
+                            emit(res_txt)
+                            any_emitted = True
+                        elif msg_streamed and res_txt.startswith(msg_streamed) and len(res_txt) > len(msg_streamed):
+                            emit(res_txt[len(msg_streamed):])
+                            msg_streamed = res_txt
     elif cmd[0] == "agy":
         return _stream_agy(proc, Path(cwd), emit, on_tool, on_model=on_model)
     elif cmd[0] == "codex" and "--json" in cmd:

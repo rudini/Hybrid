@@ -564,6 +564,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 if alive:
                     try:
                         self.wfile.write((json.dumps(ev, ensure_ascii=False) + "\n").encode())
+                        self.wfile.flush()
                     except OSError:  # tab closed: let the cloud run finish so the session stays consistent
                         alive = False
 

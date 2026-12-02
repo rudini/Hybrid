@@ -713,11 +713,13 @@ with tempfile.TemporaryDirectory() as td_reg:
     assert "--last" not in cx_no_thread and cx_no_thread[:2] == ["codex", "exec"], cx_no_thread
 
     # Single-word & lowercase sensitive filenames + sensitive parent folder names are protected in list_files
+    # while generic names like document.txt stay readable
     sub_client = reg_root / "Klienten" / "Zwahlen_Rahel"
     sub_client.mkdir(parents=True)
     (sub_client / "Rechnung.txt").write_text("Lohnausweis für Roger Rudin", encoding="utf-8")
     (reg_root / "Keller.txt").write_text("Brief an Roger Rudin", encoding="utf-8")
     (reg_root / "zurbuchen_lohn.txt").write_text("Lohn für Roger Rudin", encoding="utf-8")
+    (reg_root / "document.txt").write_text("Brief an Roger Rudin", encoding="utf-8")
     s_fn = app.Session(
         {"always_local": [], "upload_anyway": [], "local_url": "http://127.0.0.1:1234/v1", "local_model": "q"},
         [reg_root],
@@ -725,6 +727,24 @@ with tempfile.TemporaryDirectory() as td_reg:
     )
     listed_fn = s_fn.list_files("**/*")
     assert "Keller" not in listed_fn and "zurbuchen_lohn" not in listed_fn and "Zwahlen_Rahel" not in listed_fn, listed_fn
+    assert "document.txt" in listed_fn, listed_fn
+
+    # Claude stream-json reconciliation: truncated partial text_delta ("Zusammenf") is completed from assistant/result
+    class FakeClaudeProc:
+        def __init__(self, lines):
+            self.stdout = lines
+        def wait(self):
+            return 0
+    cl_chunks = []
+    cl_lines = [
+        (json.dumps({"type": "stream_event", "event": {"type": "message_start"}}) + "\n").encode(),
+        (json.dumps({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Zusammenf"}}}) + "\n").encode(),
+        (json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "Zusammenfassung komplett."}]}}) + "\n").encode(),
+        (json.dumps({"type": "result", "is_error": False, "result": "Zusammenfassung komplett."}) + "\n").encode(),
+    ]
+    app._stream(FakeClaudeProc(cl_lines), ["claude"], str(reg_root), lambda s: s, cl_chunks.append, None)
+    assert "".join(cl_chunks) == "Zusammenfassung komplett.", cl_chunks
+    assert "never offer to save" in app.CLOUD_BRIEF and "strictly read-only" in app.CLOUD_BRIEF
 
     # TUI /add & /remove with unquoted spaces in folder name + /cloud clears last_audit
     spaced = reg_root / "Steuern 2025"
