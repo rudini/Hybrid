@@ -178,6 +178,38 @@ with tempfile.TemporaryDirectory() as d:
         raise RuntimeError("local model not reachable at https://secret-host.ts.net/v1")
     assert "secret-host" not in app.guarded(down)
 
+# settings page: MCP servers and skills are added, changed and deleted; secrets never reach the page
+with tempfile.TemporaryDirectory() as d:
+    cfgp = Path(d) / "c.toml"
+    cfg = dict(core.DEFAULTS) | {"skills_dir": str(Path(d) / "skills")}
+    srv = {"command": "npx", "args": ["-y", "x"], "env": {"TOKEN": "geheim"}}
+    ui.apply_extension(cfg, {"kind": "mcp", "name": "crm", "config": srv}, cfgp)
+    assert core.load_config(cfgp)["mcp_servers"] == {"crm": srv}
+    shown = ui.extensions(cfg)["mcp_servers"]["crm"]
+    assert shown["env"] == {"TOKEN": ui.MASK} and "geheim" not in json.dumps(ui.extensions(cfg))
+    ui.apply_extension(cfg, {"kind": "mcp", "name": "crm2", "old_name": "crm", "config": shown | {"local": True}}, cfgp)
+    assert cfg["mcp_servers"] == {"crm2": srv | {"local": True}}, cfg["mcp_servers"]  # masked secret kept, renamed
+    for bad in ({"kind": "mcp", "name": "crm2", "config": srv},  # exists already
+                {"kind": "mcp", "name": "a/b", "config": srv},
+                {"kind": "mcp", "name": "x", "config": {"command": "a", "url": "https://b"}},
+                {"kind": "mcp", "name": "x", "config": {"url": "file:///etc/passwd"}},
+                {"kind": "skill", "name": "../evil", "text": "x"}):
+        try:
+            ui.apply_extension(cfg, bad, cfgp)
+            raise AssertionError(f"accepted: {bad}")
+        except ValueError:
+            pass
+    ui.apply_extension(cfg, {"kind": "mcp", "name": "crm2", "delete": True}, cfgp)
+    assert core.load_config(cfgp)["mcp_servers"] == {}
+    ui.apply_extension(cfg, {"kind": "skill", "name": "brief", "text": "---\ndescription: x\n---\nhi"}, cfgp)
+    ui.apply_extension(cfg, {"kind": "skill", "name": "brief2", "old_name": "brief", "text": "neu"}, cfgp)
+    assert [s["name"] for s in ui.extensions(cfg)["skills"]] == ["brief2"] and not (Path(d) / "skills/brief").exists()
+    ui.apply_extension(cfg, {"kind": "skill", "name": "brief2", "delete": True}, cfgp)
+    assert ui.extensions(cfg)["skills"] == []
+    assert "error" in ui.test_server(cfg, "nope")
+    cfg["mcp_servers"] = {"bad": {"command": "no-such-binary-xyz"}}
+    assert "FileNotFoundError" in ui.test_server(cfg, "bad")["error"]
+
 # settings: a model on any other device needs an explicit yes (LAN and tailnet too); the saved key stays with its server
 with tempfile.TemporaryDirectory() as d:
     cfgp = Path(d) / "c.toml"

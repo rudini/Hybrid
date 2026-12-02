@@ -155,8 +155,115 @@ def apply_settings(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> bool
             raise ValueError(str(exc)) from None
 
 
+MASK = "••••••"  # stands for a saved secret in env/headers: the page never gets the value, and sends this back to keep it
+NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}")
+
+
+def _masked(servers: dict) -> dict:
+    return {n: {k: ({x: MASK for x in v} if k in ("env", "headers") else v) for k, v in c.items()} for n, c in servers.items()}
+
+
+def check_server(conf, old: dict | None = None) -> dict:
+    """One MCP server from the settings page: stdio (command, args, env) or HTTP (url, headers), plus local."""
+    if not isinstance(conf, dict):
+        raise ValueError("Ein Server ist ein JSON-Objekt, z. B. {\"command\": \"npx\", \"args\": [\"…\"]}.")
+    unknown = set(conf) - {"command", "args", "env", "url", "headers", "local"}
+    if unknown:
+        raise ValueError(f"Unbekannte Felder: {', '.join(sorted(unknown))}")
+    if bool(conf.get("command")) == bool(conf.get("url")):
+        raise ValueError("Genau eines von «command» (Programm auf diesem Mac) oder «url» (HTTP-Server) angeben.")
+    out: dict = {}
+    if conf.get("command"):
+        out["command"] = str(conf["command"])
+        args = conf.get("args", [])
+        if not isinstance(args, list):
+            raise ValueError("«args» ist eine Liste von Texten.")
+        out["args"] = [str(a) for a in args]
+    else:
+        if urlparse(str(conf["url"])).scheme not in ("http", "https"):
+            raise ValueError("«url» beginnt mit https:// oder http://.")
+        out["url"] = str(conf["url"])
+    for k in ("env", "headers"):
+        if k in conf:
+            if not isinstance(conf[k], dict):
+                raise ValueError(f"«{k}» ist ein Objekt aus Namen und Texten.")
+            kept = (old or {}).get(k, {})
+            out[k] = {str(n): kept.get(n, "") if v == MASK else str(v) for n, v in conf[k].items()}
+    if conf.get("local") is True:
+        out["local"] = True
+    return out
+
+
+def _skill_path(cfg: dict, name: str) -> Path:
+    if not NAME_RE.fullmatch(name):
+        raise ValueError("Name: Buchstaben, Ziffern, - und _, höchstens 40 Zeichen.")
+    return app.skills_dir(cfg) / name / "SKILL.md"
+
+
+def extensions(cfg: dict) -> dict:
+    root = app.skills_dir(cfg)
+    skills = [{"name": md.parent.name, "text": md.read_text(errors="replace")}
+              for md in sorted(root.glob("*/SKILL.md"))] if root.is_dir() else []
+    return {"mcp_servers": _masked(cfg.get("mcp_servers") or {}), "skills": skills, "skills_dir": str(root)}
+
+
+def test_server(cfg: dict, name: str) -> dict:
+    """Connect to a saved MCP server and list its tools; shown on this Mac only, nothing goes to the cloud."""
+    import anyio
+
+    conf = (cfg.get("mcp_servers") or {}).get(name)
+    if conf is None:
+        return {"error": f"Keinen Server «{name}» gefunden."}
+
+    async def probe() -> list[str]:
+        with anyio.fail_after(30):
+            async with app._mcp_client(conf) as client:
+                return [t.name for t in (await client.list_tools()).tools]
+    try:
+        return {"tools": anyio.run(probe)}
+    except Exception as exc:  # a failed start (wrong command, no network) arrives wrapped in an ExceptionGroup
+        while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+            exc = exc.exceptions[0]
+        return {"error": f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__}
+
+
+def apply_extension(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> None:
+    """Add, change or delete one MCP server or one skill. Servers go to config.toml, skills to skills_dir."""
+    kind, name, old_name = data.get("kind"), str(data.get("name") or ""), str(data.get("old_name") or "")
+    if kind == "mcp":
+        servers = dict(cfg.get("mcp_servers") or {})
+        if not data.get("delete") and name != old_name and name in servers:
+            raise ValueError(f"Einen Server «{name}» gibt es schon.")
+        old = servers.pop(old_name or name, None)
+        if not data.get("delete"):
+            if not NAME_RE.fullmatch(name):
+                raise ValueError("Name: Buchstaben, Ziffern, - und _, höchstens 40 Zeichen.")
+            servers[name] = check_server(data.get("config"), old)
+        apply_settings(cfg, {"mcp_servers": servers}, path)
+    elif kind == "skill":
+        if not data.get("delete") and name != old_name and _skill_path(cfg, name).exists():
+            raise ValueError(f"Einen Skill «{name}» gibt es schon.")
+        if old_name and old_name != name or data.get("delete"):
+            gone = _skill_path(cfg, old_name or name)
+            gone.unlink(missing_ok=True)  # only SKILL.md: other files the user put there stay
+            if gone.parent.is_dir() and not any(gone.parent.iterdir()):
+                gone.parent.rmdir()
+            if data.get("delete"):
+                return
+        md = _skill_path(cfg, name)
+        text = str(data.get("text") or "")
+        if not text.strip():
+            raise ValueError("Der Skill ist leer.")
+        md.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        core._write_private_file(md, text)
+    else:
+        raise ValueError("unknown kind")
+
+
 def _apply_settings(cfg: dict, data: dict, path: Path) -> bool:
     new = {k: str(data[k]).strip() for k in ("cloud", "cloud_model", "local_url", "local_model") if k in data}
+    if "mcp_servers" in data:  # already checked by apply_extension
+        new["mcp_servers"] = data["mcp_servers"]
     if "local_mode" in data:
         new["local_mode"] = "builtin" if data["local_mode"] == "builtin" else "network"
     if "local_builtin" in data:  # "" = recommended; anything else must be one of the pinned models
@@ -326,7 +433,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
         def do_GET(self):
             path = urlparse(self.path).path
             is_hist_item = path.startswith("/history/") and len(path) > len("/history/")
-            if path not in ("/", "/settings", "/settings/models", "/local/status", "/info", "/audit", "/folders", "/history") and not is_hist_item:
+            if path not in ("/", "/settings", "/settings/models", "/extensions", "/local/status", "/info", "/audit", "/folders", "/history") and not is_hist_item:
                 return self.send_error(404)
             if not self._authorized():
                 return
@@ -354,6 +461,8 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 return self._json({"models": cloud_models(cloud)})
             if path == "/settings":
                 return self._json(public_settings(cfg))
+            if path == "/extensions":  # MCP servers (secrets masked) and skills, for the settings dialog
+                return self._json(extensions(cfg))
             if path == "/folders":  # connected folders first, then the usual places not yet connected
                 roots = [r for r in runner.state.get("roots", session.roots) if r != uploads]
                 offered = started_with + [a for a in suggested_folders(cfg) if a not in started_with]
@@ -419,7 +528,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
 
         def do_POST(self):
             path = urlparse(self.path).path
-            if path not in ("/ask", "/upload", "/stop", "/settings", "/settings/test", "/folders", "/folders/choose", "/history/delete", "/audit/clear", "/new", "/public-names"):
+            if path not in ("/ask", "/upload", "/stop", "/settings", "/settings/test", "/folders", "/folders/choose", "/history/delete", "/audit/clear", "/new", "/public-names", "/extensions", "/extensions/test"):
                 return self.send_error(404)
             if not self._authorized():
                 return
@@ -452,6 +561,21 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                     runner.busy.release()
             if path == "/upload":
                 return self._upload()
+            if path == "/extensions/test":
+                try:
+                    return self._json(test_server(cfg, str(self._body().get("name") or "")))
+                except ValueError:
+                    return self.send_error(400)
+            if path == "/extensions":  # add, change or delete one MCP server or skill; used from the next tool call on
+                if not runner.busy.acquire(blocking=False):
+                    return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
+                try:
+                    apply_extension(cfg, self._body())
+                    return self._json(extensions(cfg))
+                except (ValueError, OSError) as exc:
+                    return self._json({"error": str(exc)}, 400)
+                finally:
+                    runner.busy.release()
             if path == "/public-names":  # release a name for the user's own questions, or take the release back
                 if not runner.busy.acquire(blocking=False):
                     return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)

@@ -484,6 +484,12 @@
   .foot .msg:empty { display: none; }
   .foot code { margin-right: auto; }
   .auditlist { max-height: 55vh; overflow: auto; }
+  .ext { display: flex; gap: var(--s-2); align-items: center; font-size: var(--t-s); }
+  .ext b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .ext small { color: var(--muted); }
+  .exted { display: grid; gap: var(--s-2); }
+  .exted textarea { min-height: 160px; padding: var(--s-2) var(--s-3); border: 0; border-radius: var(--r-s); background: var(--bg); color: var(--text);
+                    font: var(--t-s)/1.5 ui-monospace, monospace; box-shadow: inset 0 0 0 1px var(--field); resize: vertical; }
   th { white-space: nowrap; overflow-wrap: normal; }
   .auditlist th { position: sticky; top: 0; background: var(--panel); }
 
@@ -674,6 +680,16 @@
       <h3 id="public-legend"></h3>
       <div class="attached" id="publiclist"></div>
       <p class="fine" id="publicnote"></p>
+    </div>
+    <div class="set" role="group" aria-labelledby="mcp-legend">
+      <h3 id="mcp-legend"></h3>
+      <div class="stack" id="mcplist"></div>
+      <p class="fine" id="mcpnote"></p>
+    </div>
+    <div class="set" role="group" aria-labelledby="skill-legend">
+      <h3 id="skill-legend"></h3>
+      <div class="stack" id="skilllist"></div>
+      <p class="fine" id="skillnote"></p>
     </div>
     <div class="set" role="group" aria-labelledby="rules-legend">
       <h3 id="rules-legend"></h3>
@@ -904,6 +920,9 @@ function applyLang(lang) {
   sf.local_mode.options[1].textContent = L("Eigener Server (LM Studio, Ollama, Netzwerk)", "Your own server (LM Studio, Ollama, network)");
   title($("public-legend"), L("Freigegebene Namen (werden nicht ersetzt)", "Released names (not replaced)"));
   title($("rules-legend"), L("Weitere Regeln (nur in config.toml änderbar)", "More rules (change them in config.toml)"));
+  title($("mcp-legend"), L("Tools (MCP-Server)", "Tools (MCP servers)"));
+  title($("skill-legend"), L("Skills (Anleitungen für die Online-KI)", "Skills (instructions for the cloud AI)"));
+  if (EXT) showExt(EXT);
   for (const turn of turns) turn.relang();
   loadHistory(); if (!$("folderpanel").hidden) loadFolders();
 }
@@ -1804,6 +1823,87 @@ function showPublic(names) {
     : L("Keine. Im Datenschutz-Kasten einer Antwort können Sie einen Namen aus Ihrer Frage freigeben («Nicht ersetzen»), etwa für die Web-Recherche zu einer öffentlichen Person.",
         "None. In an answer's privacy box you can release a name from your question (“Do not replace”), for example for web research on a public figure.");
 }
+// MCP servers and skills: each one is saved on its own (POST /extensions), not with the form's Save button.
+let EXT = null;
+const MCP_TEMPLATE = '{\n  "command": "npx",\n  "args": ["-y", "paket-name"],\n  "env": {},\n  "local": false\n}';
+const SKILL_TEMPLATE = "---\nname: NAME\ndescription: Wofür der Skill ist und wann er passt.\n---\nAnleitung für die Online-KI …\n";
+function extRow(name, info, onEdit, onDelete, onTest) {
+  const row = document.createElement("div"); row.className = "ext";
+  const n = document.createElement("b"); n.textContent = name;
+  const i = document.createElement("small"); i.textContent = info;
+  const out = document.createElement("p"); out.className = "msg"; out.setAttribute("role", "status");
+  const e = document.createElement("button"); e.type = "button"; e.className = "btn"; e.textContent = L("Bearbeiten", "Edit"); e.onclick = onEdit;
+  const d = document.createElement("button"); d.type = "button"; d.className = "btn"; d.textContent = L("Löschen", "Delete"); d.onclick = onDelete;
+  row.append(n, i);
+  if (onTest) {
+    const t = document.createElement("button"); t.type = "button"; t.className = "btn"; t.textContent = L("Testen", "Test");
+    t.onclick = async () => {
+      t.disabled = true; out.className = "msg"; out.textContent = L("Verbinde …", "Connecting …");
+      const r = await (await api("/extensions/test", { name })).json();
+      t.disabled = false;
+      if (r.error) { out.className = "msg bad"; out.textContent = L("Fehler: ", "Error: ") + r.error; }
+      else { out.className = "msg ok"; out.textContent = L(`Verbunden · ${r.tools.length} Tools: `, `Connected · ${r.tools.length} tools: `) + r.tools.join(", "); }
+    };
+    row.append(t);
+  }
+  row.append(e, d);
+  const wrap = document.createElement("div"); wrap.append(row, out);
+  return wrap;
+}
+function extEditor(box, kind, name, text) {
+  const ed = document.createElement("div"); ed.className = "exted";
+  const nm = document.createElement("input"); nm.type = "text"; nm.value = name; nm.spellcheck = false;
+  nm.placeholder = L("Name (Buchstaben, Ziffern, - und _)", "Name (letters, digits, - and _)");
+  const lab = document.createElement("label"); lab.className = "field"; lab.append(nm);
+  const ta = document.createElement("textarea"); ta.value = text; ta.spellcheck = false;
+  ta.setAttribute("aria-label", kind === "mcp" ? L("Konfiguration als JSON", "Configuration as JSON") : "SKILL.md");
+  const msg = document.createElement("p"); msg.className = "msg"; msg.setAttribute("role", "status");
+  const ok = document.createElement("button"); ok.type = "button"; ok.className = "btn primary"; ok.textContent = L("Übernehmen", "Apply");
+  const no = document.createElement("button"); no.type = "button"; no.className = "btn"; no.textContent = L("Abbrechen", "Cancel");
+  no.onclick = () => showExt(EXT);
+  ok.onclick = async () => {
+    const body = { kind, name: nm.value.trim(), old_name: name };
+    if (kind === "mcp") {
+      try { body.config = JSON.parse(ta.value); } catch { msg.className = "msg bad"; msg.textContent = L("Kein gültiges JSON.", "Not valid JSON."); return; }
+    } else body.text = ta.value;
+    const res = await api("/extensions", body), r = await res.json();
+    if (!res.ok) { msg.className = "msg bad"; msg.textContent = srv(r.error || ""); return; }
+    showExt(r);
+  };
+  const act = document.createElement("div"); act.className = "row"; act.append(ok, no, msg);
+  ed.append(lab, ta, act);
+  box.replaceChildren(ed);
+  (name ? ta : nm).focus();
+}
+async function extDelete(kind, name) {
+  const what = kind === "mcp" ? L(`den Server «${name}»`, `the server “${name}”`) : L(`den Skill «${name}»`, `the skill “${name}”`);
+  if (!confirm(L(`${what[0].toUpperCase() + what.slice(1)} wirklich löschen?`, `Really delete ${what}?`))) return;
+  const res = await api("/extensions", { kind, name, delete: true }), r = await res.json();
+  if (res.ok) showExt(r); else alert(srv(r.error || ""));
+}
+function showExt(x) {
+  EXT = x;
+  const add = (box, kind, text) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "btn";
+    b.textContent = kind === "mcp" ? L("Server hinzufügen", "Add server") : L("Skill hinzufügen", "Add skill");
+    b.onclick = () => extEditor(box, kind, "", text);
+    return b;
+  };
+  const mb = $("mcplist");
+  mb.replaceChildren(...Object.entries(x.mcp_servers).map(([n, c]) => extRow(n,
+    (c.url ? c.url : [c.command, ...(c.args || [])].join(" ")).slice(0, 60) + (c.local ? L(" · lokal", " · local") : ""),
+    () => extEditor(mb, "mcp", n, JSON.stringify(c, null, 2)), () => extDelete("mcp", n), true)), add(mb, "mcp", MCP_TEMPLATE));
+  const sb = $("skilllist");
+  sb.replaceChildren(...x.skills.map((k) => extRow(k.name,
+    ((k.text.match(/^description:\s*(.*)$/m) || [])[1] || "").slice(0, 70),
+    () => extEditor(sb, "skill", k.name, k.text), () => extDelete("skill", k.name))), add(sb, "skill", SKILL_TEMPLATE));
+  $("mcpnote").textContent = L(
+    "Die Online-KI kann diese Tools über Veilo aufrufen; jedes Ergebnis wird vorher geprüft und geschwärzt. «local»: true nur für einen Server, der Daten auf diesem Mac hält und nicht ins Netz geht – er bekommt dann echte Werte statt Platzhalter. Andere Server sind gesperrt, sobald Dateiinhalte im Gespräch sind. Gespeicherte Geheimnisse (env, headers) erscheinen als ••••••; so lassen, um sie zu behalten.",
+    "The cloud AI can call these tools through Veilo; every result is checked and redacted first. \"local\": true only for a server that keeps data on this Mac and does not go online – it then gets real values instead of placeholders. Other servers are blocked once file contents are in the conversation. Saved secrets (env, headers) show as ••••••; leave them to keep them.");
+  $("skillnote").textContent = L(
+    `Anleitungen, die die Online-KI bei passenden Aufgaben liest. Die Zeile «description:» sagt ihr, wann. Skripte laufen nicht: sie hat keine Shell. Gespeichert in ${x.skills_dir}.`,
+    `Instructions the cloud AI reads for tasks they fit. The “description:” line tells it when. Scripts do not run: it has no shell. Stored in ${x.skills_dir}.`);
+}
 // The built-in model: which one fits this Mac, and how far download and load are. Polled while the dialog shows it.
 let builtinTimer = null;
 const builtinText = (r) => r.state === "unsupported" ? L("Das eingebaute Modell braucht einen Mac mit Apple-Chip.", "The built-in model needs a Mac with an Apple chip.")
@@ -1872,6 +1972,8 @@ async function openSettings() {
   const res = await api("/settings");
   if (!res.ok) return;
   fill(await res.json());
+  const ext = await api("/extensions");
+  if (ext.ok) showExt(await ext.json());
   dlg.showModal();
   showBuiltin();
 }

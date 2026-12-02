@@ -1748,7 +1748,6 @@ def serve(session: Session, token: str) -> str:
         paths are optional starting points. Returns a redacted answer."""
         return await anyio.to_thread.run_sync(guarded, session.ask_local, task, paths)
 
-    servers: dict = session.cfg.get("mcp_servers") or {}
     failed = "error: the tool failed on the user's Mac; the details stay there."
 
     # shortcut: each call starts a new client session (a new process for stdio servers); keep them open if too slow.
@@ -1756,7 +1755,7 @@ def serve(session: Session, token: str) -> str:
     async def mcp_tools(server: str | None = None) -> str:
         """List the tools of the MCP servers the user connected (name, description, input schema)."""
         out = {}
-        for name, conf in servers.items():
+        for name, conf in (session.cfg.get("mcp_servers") or {}).items():  # read per call: the settings may change it
             if server and name != server:
                 continue
             try:
@@ -1773,7 +1772,7 @@ def serve(session: Session, token: str) -> str:
     @mcp.tool()
     async def mcp_call(server: str, tool: str, arguments: dict | None = None) -> str:
         """Call a tool of an MCP server the user connected (see mcp_tools). Returns a redacted result."""
-        conf = servers.get(server)
+        conf = (session.cfg.get("mcp_servers") or {}).get(server)
         if conf is None:
             return "error: no such server; call mcp_tools for the list."
         if not conf.get("local"):
