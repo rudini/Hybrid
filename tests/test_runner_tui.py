@@ -489,14 +489,14 @@ with tempfile.TemporaryDirectory() as wd_st:
     hooks_json = json.loads((Path(wd_st) / ".agents/hooks.json").read_text())
     assert hooks_json["hybrid-guard"]["PreToolUse"][0]["hooks"][0]["command"].endswith(" pre strict")
 
-    # OpenCode: webfetch ALWAYS denied; websearch denied when strict + locked
+    # OpenCode: webfetch ALWAYS denied; websearch denied when strict + locked; isolated per session_id
     app.cloud_command({"cloud": "opencode", "cloud_model": "", "strict_privacy": False},
                       "q", "http://127.0.0.1:9/mcp", wd_st, "sid", True, Path(wd_st) / "no-lock")
-    oc1 = json.loads((Path(wd_st) / "opencode.json").read_text())
+    oc1 = json.loads((Path(wd_st) / "oc-sid" / "opencode.json").read_text())
     assert oc1["permission"]["webfetch"] == "deny" and oc1["permission"]["websearch"] == "allow"
     app.cloud_command({"cloud": "opencode", "cloud_model": "", "strict_privacy": True},
                       "q", "http://127.0.0.1:9/mcp", wd_st, "sid", False, lock_st)
-    oc2 = json.loads((Path(wd_st) / "opencode.json").read_text())
+    oc2 = json.loads((Path(wd_st) / "oc-sid" / "opencode.json").read_text())
     assert oc2["permission"]["webfetch"] == "deny" and oc2["permission"]["websearch"] == "deny"
 
     # Codex: --json, --ignore-user-config, -s read-only, web_search="disabled" in strict+locked, JSONL parsing & scoped resume
@@ -692,5 +692,65 @@ Console(file=buf_l, force_terminal=True, width=40, height=6).print(tui._Tail("\n
 tail_out = core.sanitize_terminal(buf_l.getvalue())
 assert "Zeile 49" in tail_out and "Zeile 0\n" not in tail_out and tail_out.count("Zeile") == 4, tail_out
 assert set(tui.i18n.AUDIT_TOOL["de"]) == set(tui.i18n.AUDIT_TOOL["en"]) and "yellow]" not in str(tui.i18n.STRINGS)
+assert "green]" not in str(tui.i18n.STRINGS)
+
+# 8. Review-Fix Regressions: _clean_env, Codex no resume --last, filename/folder protection, /add & /remove with spaces, /cloud last_audit
+os.environ["HYBRID_TOKEN"] = "tok-secret"
+os.environ["HYBRID_LOCAL_API_KEY"] = "key-secret"
+try:
+    cleaned = app._clean_env()
+    assert "HYBRID_TOKEN" not in cleaned and "HYBRID_LOCAL_API_KEY" not in cleaned
+    cleaned_codex = app._clean_env(keep=("HYBRID_TOKEN",))
+    assert cleaned_codex.get("HYBRID_TOKEN") == "tok-secret" and "HYBRID_LOCAL_API_KEY" not in cleaned_codex
+finally:
+    os.environ.pop("HYBRID_TOKEN", None)
+    os.environ.pop("HYBRID_LOCAL_API_KEY", None)
+
+with tempfile.TemporaryDirectory() as td_reg:
+    reg_root = Path(td_reg).resolve()
+    # Codex must NEVER fall back to `resume --last` when thread_file is missing
+    cx_no_thread = app.cloud_command({"cloud": "codex", "cloud_model": ""}, "q", "http://127.0.0.1:9/mcp", str(reg_root), "missing-sid", False)
+    assert "--last" not in cx_no_thread and cx_no_thread[:2] == ["codex", "exec"], cx_no_thread
+
+    # Single-word & lowercase sensitive filenames + sensitive parent folder names are protected in list_files
+    sub_client = reg_root / "Klienten" / "Zwahlen_Rahel"
+    sub_client.mkdir(parents=True)
+    (sub_client / "Rechnung.txt").write_text("Lohnausweis für Roger Rudin", encoding="utf-8")
+    (reg_root / "Keller.txt").write_text("Brief an Roger Rudin", encoding="utf-8")
+    (reg_root / "zurbuchen_lohn.txt").write_text("Lohn für Roger Rudin", encoding="utf-8")
+    s_fn = app.Session(
+        {"always_local": [], "upload_anyway": [], "local_url": "http://127.0.0.1:1234/v1", "local_model": "q"},
+        [reg_root],
+        FakeGate(),
+    )
+    listed_fn = s_fn.list_files("**/*")
+    assert "Keller" not in listed_fn and "zurbuchen_lohn" not in listed_fn and "Zwahlen_Rahel" not in listed_fn, listed_fn
+
+    # TUI /add & /remove with unquoted spaces in folder name + /cloud clears last_audit
+    spaced = reg_root / "Steuern 2025"
+    spaced.mkdir()
+    buf_reg = StringIO()
+    con_reg = Console(file=buf_reg, force_terminal=False, width=120)
+    cfg_reg = {
+        "cloud": "claude", "cloud_model": "", "local_url": "http://127.0.0.1:1234/v1",
+        "local_model": "q", "always_local": [], "upload_anyway": [], "allowed_folders": [],
+        "language": "de", "strict_privacy": False, "save_history": False,
+    }
+    s_sp = app.Session(cfg_reg, [reg_root], FakeGate())
+    t_sp = tui.TuiApp(cfg_reg, s_sp, FakeGate(), "http://127.0.0.1:9/mcp", str(reg_root), console=con_reg)
+    t_sp.started_with.append(spaced)  # bypass HOME/Volumes check for tempdir in tests
+    t_sp.last_audit = [{"ts": "2026-12-02T12:00:00", "tool": "prompt", "paths": ["x"], "chars_out": 1, "redacted": 0}]
+    assert t_sp.handle_command(f"/add {spaced}") is True
+    assert spaced in s_sp.roots, s_sp.roots
+    assert t_sp.handle_command("/remove Steuern 2025") is True
+    assert spaced not in s_sp.roots, s_sp.roots
+    orig_which = tui.shutil.which
+    tui.shutil.which = lambda _b: "/usr/bin/true"
+    try:
+        assert t_sp.handle_command("/cloud codex") is True
+        assert t_sp.last_audit == []
+        assert "WebFetch-Sperre" in buf_reg.getvalue()
+    finally:
+        tui.shutil.which = orig_which
 
 print("ok")

@@ -16,8 +16,10 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import termios
 import threading
+import time
 import uuid
 from pathlib import Path
 from urllib.parse import urlparse
@@ -39,6 +41,7 @@ from .runner import MARK_END, MARK_START, SessionRunner, parse_marked
 MARK_STYLE = Style(color="#FFF3A1", bgcolor="#3A3410", bold=True)
 TOKEN_STYLE = Style(color="#FFF3A1", bgcolor="#3A3410", bold=True)
 WARN = "#B45F06"  # not "yellow": that is unreadable on a white terminal; this is 4.6:1 on white and on black
+SAFE = "#0B6B43"  # not ANSI "green" (~2.3:1 on white Terminal.app Basic); 6.4:1 on white and readable on dark
 
 _MD_LINK_URL_RE = re.compile(r"(\]\()((?:[^\s)\ue000]|\ue000[^\ue001]*\ue001)+)(\))")
 _BARE_URL_RE = re.compile(r"https?://(?:[^\s)\ue000]|\ue000[^\ue001]*\ue001)+")
@@ -144,7 +147,19 @@ class _EscWatcher:
             # Distinguish bare Esc from arrow/escape sequences (CSI bytes follow immediately within ~20ms).
             r2, _, _ = select.select([self._fd], [], [], 0.025)
             if r2:
-                os.read(self._fd, 32)  # consume rest of escape sequence, not a bare Esc press
+                b1 = os.read(self._fd, 1)
+                if b1 == b"[":  # CSI sequence: terminates at final byte 0x40..0x7E
+                    for _ in range(16):
+                        r3, _, _ = select.select([self._fd], [], [], 0.01)
+                        if not r3:
+                            break
+                        bx = os.read(self._fd, 1)
+                        if not bx or 0x40 <= bx[0] <= 0x7E:
+                            break
+                elif b1 == b"O":  # SS3 sequence (e.g. F1-F4 / application arrows): 1 more byte
+                    r3, _, _ = select.select([self._fd], [], [], 0.01)
+                    if r3:
+                        os.read(self._fd, 1)
                 return False
             return True
         except OSError:
@@ -287,31 +302,31 @@ def _short_host(url: str) -> str:
     return _safe(urlparse(url).hostname or url)
 
 
-def _format_tool_header(name: str, raw_args: dict, shown: dict) -> Text:
+def _format_tool_header(name: str, raw_args: dict, shown: dict, lang: str = "de") -> Text:
     t = Text()
     if name == "mcp__hybrid__read_file":
-        t.append("● ", style="green")
-        t.append("read_file", style="bold")
+        t.append("● ", style=SAFE)
+        t.append("Datei lesen" if lang == "de" else "read_file", style="bold")
         t.append(f" ({_safe(shown.get('path') or raw_args.get('path', ''))})", style="dim")
     elif name == "mcp__hybrid__list_files":
-        t.append("● ", style="green")
-        t.append("list_files", style="bold")
+        t.append("● ", style=SAFE)
+        t.append("Dateien auflisten" if lang == "de" else "list_files", style="bold")
         pat = _safe(shown.get("pattern") or raw_args.get("pattern") or "**/*")
         t.append(f" ({pat})", style="dim")
     elif name == "mcp__hybrid__ask_local":
-        t.append("● ", style="green")
-        t.append("ask_local", style="bold")
+        t.append("● ", style=SAFE)
+        t.append("Lokales Modell fragen" if lang == "de" else "ask_local", style="bold")
         task = _safe(shown.get("task") or raw_args.get("task") or "").strip()
         if len(task) > 90:
             task = task[:89] + "…"
         t.append(f' ("{task}")', style="dim")
     elif name == "WebSearch":
         t.append("● ", style="dim")
-        t.append("WebSearch", style="bold")
+        t.append("Websuche" if lang == "de" else "WebSearch", style="bold")
         t.append(f' ("{_safe(raw_args.get("query", ""))}")', style="dim")
     elif name == "WebFetch":
         t.append("● ", style="dim")
-        t.append("WebFetch", style="bold")
+        t.append("Webseite abrufen" if lang == "de" else "WebFetch", style="bold")
         t.append(f" ({_safe(raw_args.get('url', ''))})", style="dim")
     else:
         t.append("● ", style="dim")
@@ -366,8 +381,14 @@ def _format_log_line(msg: str, lang: str = "de", remote_host: str | None = None)
         t.append(i18n.tr(lang, "log_webfetch_locked"), style="dim")
         return t
     if clean.startswith("Privat-Modus:"):
-        t.append(i18n.tr(lang, "badge_private"), style="bold #5FD497 on #14301F")
-        t.append(i18n.tr(lang, "log_private_desc"), style="dim")
+        if remote_host:
+            t.append(i18n.tr(lang, "badge_private"), style="bold #FFE84D on #3A3410")
+            desc = (f" local model on {remote_host} (no cloud)" if lang == "en"
+                    else f" lokales Modell auf {remote_host}, keine Cloud")
+            t.append(desc, style="dim")
+        else:
+            t.append(i18n.tr(lang, "badge_private"), style="bold #5FD497 on #14301F")
+            t.append(i18n.tr(lang, "log_private_desc"), style="dim")
         return t
     if clean.startswith("lokales Modell unterstützt keine Bilder"):
         badge = " ⚠ VISION " if lang == "en" else " ⚠ BILDER "
@@ -396,7 +417,11 @@ def _format_log_line(msg: str, lang: str = "de", remote_host: str | None = None)
         return t
     if "local model not reachable" in clean:
         t.append(i18n.tr(lang, "badge_local_offline"), style="bold #FF9478 on #3A1A12")
-        t.append(i18n.tr(lang, "log_local_offline_desc"), style="dim")
+        if "eingebaute Modell" in clean:
+            detail = clean.split("local model not reachable:", 1)[-1].strip()
+            t.append(f" {detail}", style="dim")
+        else:
+            t.append(i18n.tr(lang, "log_local_offline_desc"), style="dim")
         return t
     if clean.startswith("Tool-Fehler"):
         t.append(clean, style="red")
@@ -434,6 +459,7 @@ class TuiApp:
         self.detected_cloud_model = ""
         self._model_cache: dict[str, list[tuple[str, str]]] = {}
         self._model_fetching: set[str] = set()
+        self._history_cache: tuple[float, list[dict]] = (0.0, [])
 
     @property
     def lang(self) -> str:
@@ -476,7 +502,10 @@ class TuiApp:
 
         def _fetch() -> None:
             try:
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+                r = subprocess.run(
+                    cmd, capture_output=True, text=True, timeout=8,
+                    stdin=subprocess.DEVNULL, cwd=tempfile.gettempdir(), env=app._clean_env(),
+                )
                 if r.returncode == 0:
                     parsed = _parse_cli_models(cloud, r.stdout)
                     if parsed:
@@ -506,9 +535,9 @@ class TuiApp:
         if remote:
             local_desc = f"[bold #B45F06]{local_model}[/] [dim]({_esc(self.t('local_remote', host=remote))})[/]"
         else:
-            local_desc = f"[bold green]{local_model}[/] [dim]({self.t('local_mac')})[/]"
-        mode_tag = f"[bold green]{self.t('mode_private')}[/]" if self.local_mode else f"[bold]{self.t('mode_hybrid')}[/]"
-        gate_txt = f"[green]{self.t('gate_active')}[/]" if not self.local_mode else f"[dim]{self.t('gate_inactive')}[/]"
+            local_desc = f"[bold #0B6B43]{local_model}[/] [dim]({self.t('local_mac')})[/]"
+        mode_tag = f"[bold #0B6B43]{self.t('mode_private')}[/]" if self.local_mode else f"[bold]{self.t('mode_hybrid')}[/]"
+        gate_txt = f"[#0B6B43]{self.t('gate_active')}[/]" if not self.local_mode else f"[dim]{self.t('gate_inactive')}[/]"
 
         lines = [
             f"[bold]◈ Veilo[/]  [dim]v{_esc(_version())}[/]   Cloud: {cloud_desc}  ·  {self.t('banner_local')} {local_desc}",
@@ -520,7 +549,7 @@ class TuiApp:
         if self.cfg.get("always_local"):
             lines.append(f"[dim]{self.t('banner_always_local', n=len(self.cfg['always_local']))}[/]")
         if self.cfg.get("strict_privacy"):
-            lines.append(f"[green]{self.t('banner_strict')}[/]")
+            lines.append(f"[#0B6B43]{self.t('banner_strict')}[/]")
         if not self.local_mode:
             auth_ok, _ = app.cloud_auth_status(str(self.cfg.get("cloud", "")))
             if auth_ok is False:
@@ -530,7 +559,9 @@ class TuiApp:
             lines.append(f"[#B45F06]{self.t('banner_home_warn')}[/]")
         if self.cfg.get("cloud") == "opencode":
             lines.append(f"[dim]{self.t('banner_opencode_note')}[/]")
-        if self.cfg.get("save_history", True):
+        elif self.cfg.get("cloud") == "codex":
+            lines.append(f"[dim]{self.t('banner_codex_note')}[/]")
+        if self.cfg.get("save_history", False):
             lines.append(f"[dim]{self.t('banner_history')}[/]")
 
         body = Text.from_markup("\n".join(lines))
@@ -559,10 +590,10 @@ class TuiApp:
         elif tokens:
             shown_toks = ", ".join(tokens[:8]) + (" …" if len(tokens) > 8 else "")
             subtitle = self.t("local_panel_redacted", n=replaced, toks=_esc(shown_toks))
-            border = "green" if not remote else WARN
+            border = SAFE if not remote else WARN
         else:
             subtitle = self.t("local_panel_checked", n=replaced)
-            border = "green" if not remote else WARN
+            border = SAFE if not remote else WARN
 
         body = Text()
         if files:
@@ -669,7 +700,7 @@ class TuiApp:
                                 remote = self._remote_local_host()
                                 where = self.t("on_host", host=_esc(remote)) if remote else ""
                                 self.console.print(
-                                    f"[bold green]{self.t('local_ai_header')}[/] "
+                                    f"[bold #0B6B43]{self.t('local_ai_header')}[/] "
                                     f"[dim]({_esc((self.cfg.get('local_label') or self.cfg.get('local_model', '')))}{where})[/]"
                                 )
                             else:
@@ -697,7 +728,7 @@ class TuiApp:
                                 hosts = ", ".join(dict.fromkeys(_short_host(u) for u in urls))
                                 self.console.print(Text(f"  ⎿  {self.t('sources_found', n=len(urls), hosts=hosts)}", style="dim"))
                         else:
-                            self.console.print(_format_tool_header(name, ev.get("input") or {}, ev.get("shown") or {}))
+                            self.console.print(_format_tool_header(name, ev.get("input") or {}, ev.get("shown") or {}, lang=self.lang))
                         if name == "mcp__hybrid__ask_local":
                             resume_status(self.t("working_local_named", model=(self.cfg.get("local_label") or self.cfg.get("local_model", ""))))
                         else:
@@ -799,7 +830,7 @@ class TuiApp:
                     f"[dim]{self.t('footer_label')}[/] [#B45F06]{self.t('footer_private_remote', host=_esc(remote))}[/]\n"
                 )
             else:
-                self.console.print(f"[dim]{self.t('footer_label')}[/] [green]{self.t('footer_private_mac')}[/]\n")
+                self.console.print(f"[dim]{self.t('footer_label')}[/] [#0B6B43]{self.t('footer_private_mac')}[/]\n")
             return
         if had_error and not self.last_outbox:
             self.console.print(f"[dim]{self.t('footer_label')} {self.t('footer_not_sent')}[/]\n")
@@ -892,13 +923,21 @@ class TuiApp:
             return True
 
         if cmd == "/strict":
+            tokens = arg.split()
+            save = "--save" in tokens
+            rest = [t for t in tokens if t != "--save"]
+            val = rest[0].lower() if rest else ""
             on = not bool(self.cfg.get("strict_privacy"))
-            if arg.lower() in ("on", "an", "true", "1"):
+            if val in ("on", "an", "true", "1"):
                 on = True
-            elif arg.lower() in ("off", "aus", "false", "0"):
+            elif val in ("off", "aus", "false", "0"):
                 on = False
             self.cfg["strict_privacy"] = on
-            self.console.print(self.t("strict_on") if on else self.t("strict_off"))
+            if save:
+                ui.apply_settings(self.cfg, {"strict_privacy": on})
+                self.console.print(self.t("strict_on_saved") if on else self.t("strict_off_saved"))
+            else:
+                self.console.print(self.t("strict_on") if on else self.t("strict_off"))
             return True
 
         if cmd == "/login":
@@ -914,7 +953,7 @@ class TuiApp:
                 return True
             self.console.print(self.t("login_start", target=_esc(target), cmd=_esc(" ".join(login_cmd))))
             try:
-                r = subprocess.run(login_cmd)
+                r = subprocess.run(login_cmd, cwd=tempfile.gettempdir(), env=app._clean_env())
                 if r.returncode == 0:
                     self.console.print(self.t("login_done", target=_esc(target)))
                 else:
@@ -937,8 +976,15 @@ class TuiApp:
             tbl.add_row(
                 Text(self.t("status_strict")),
                 Text(self.t("status_strict_on") if self.cfg.get("strict_privacy") else self.t("status_strict_off"),
-                     style="green" if self.cfg.get("strict_privacy") else "dim"),
+                     style=SAFE if self.cfg.get("strict_privacy") else "dim"),
             )
+            if cloud_name == "codex":
+                fl_txt, fl_style = self.t("status_fetchlock_codex"), WARN
+            elif self.fetch_locked:
+                fl_txt, fl_style = self.t("status_fetchlock_on"), SAFE
+            else:
+                fl_txt, fl_style = self.t("status_fetchlock_off"), "dim"
+            tbl.add_row(Text(self.t("status_fetchlock")), Text(fl_txt, style=fl_style))
             cfg_model = str(self.cfg.get("cloud_model") or "").strip()
             if cfg_model:
                 model_part = f" ({cfg_model})"
@@ -947,7 +993,7 @@ class TuiApp:
             else:
                 model_part = f" ({self.t('status_default_model')})"
             if auth_ok is True:
-                cloud_txt = Text(_safe(f"{cloud_name}{model_part} — {self.t('status_logged_in')}"), style="green")
+                cloud_txt = Text(_safe(f"{cloud_name}{model_part} — {self.t('status_logged_in')}"), style=SAFE)
             elif auth_ok is False:
                 cloud_txt = Text(_safe(f"{cloud_name}{model_part} — {self.t('status_logged_out')}"), style=WARN)
             else:
@@ -958,11 +1004,15 @@ class TuiApp:
             if res.get("ok"):
                 models = res.get("models") or []
                 avail = self.t("status_reachable_n", n=len(models)) if models else self.t("status_reachable")
-                tbl.add_row(Text(self.t("status_local")), Text(_safe(f"{(self.cfg.get('local_label') or self.cfg.get('local_model', ''))} ({loc_where}) — {avail}"), style="green"))
+                tbl.add_row(Text(self.t("status_local")), Text(_safe(f"{(self.cfg.get('local_label') or self.cfg.get('local_model', ''))} ({loc_where}) — {avail}"), style=SAFE))
             else:
+                err_str = str(res.get("error", ""))
+                if err_str == "INSECURE":
+                    err_str = ("unverschlüsseltes HTTP im Netzwerk nicht erlaubt" if self.lang == "de"
+                               else "unencrypted HTTP outside localhost/Tailscale is blocked")
                 tbl.add_row(
                     Text(self.t("status_local")),
-                    Text(_safe(f"{(self.cfg.get('local_label') or self.cfg.get('local_model', ''))} ({loc_where}) — {self.t('status_unreachable', err=res.get('error', ''))}"), style="red"),
+                    Text(_safe(f"{(self.cfg.get('local_label') or self.cfg.get('local_model', ''))} ({loc_where}) — {self.t('status_unreachable', err=err_str)}"), style="red"),
                 )
             tbl.add_row(Text(self.t("status_folders")), Text(_safe(", ".join(str(r) for r in self.session.roots) or self.t("none_paren"))))
             tbl.add_row(Text(self.t("status_blocklist")), Text(_safe(", ".join(self.cfg.get("always_local") or []) or "—"), style="dim"))
@@ -1001,7 +1051,7 @@ class TuiApp:
             tbl.add_column(self.t("privacy_col_type"), style="dim")
             tbl.add_column(self.t("privacy_col_val"))
             tbl.add_column(self.t("privacy_col_src"), style="dim")
-            tbl.add_column(self.t("privacy_col_status"), style="green")
+            tbl.add_column(self.t("privacy_col_status"), style=SAFE)
             for tok, val, src, was_sent in items:
                 tbl.add_row(
                     Text(_safe(tok)),
@@ -1063,11 +1113,7 @@ class TuiApp:
                 self.console.print(self.t("audit_clear_confirm"))
                 return True
             if arg.lower() == "clear yes":
-                app.AUDIT_PATH.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-                fd = os.open(str(app.AUDIT_PATH), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                os.fchmod(fd, 0o600)  # the mode above only applies when the file is created
-                os.close(fd)
-                app.AUDIT_PATH.with_name(app.AUDIT_PATH.name + ".1").unlink(missing_ok=True)
+                app.clear_audit()
                 self.last_audit = []
                 self.console.print(self.t("audit_cleared"))
                 return True
@@ -1076,12 +1122,17 @@ class TuiApp:
                 bad_lines = 0
                 title = self.t("audit_title_turn")
             else:
-                if not app.AUDIT_PATH.exists():
+                backup = app.AUDIT_PATH.with_name(app.AUDIT_PATH.name + ".1")
+                if not app.AUDIT_PATH.exists() and not backup.exists():
                     self.console.print(self.t("audit_none_file"))
                     return True
                 limit = int(arg) if arg.isdigit() and int(arg) > 0 else 15
                 entries, bad_lines = [], 0
-                all_lines = app.AUDIT_PATH.read_text(encoding="utf-8", errors="replace").splitlines()
+                all_lines: list[str] = []
+                if backup.is_file():
+                    all_lines.extend(backup.read_text(encoding="utf-8", errors="replace").splitlines())
+                if app.AUDIT_PATH.is_file():
+                    all_lines.extend(app.AUDIT_PATH.read_text(encoding="utf-8", errors="replace").splitlines())
                 for raw in reversed(all_lines[-limit:]):
                     if not raw.strip():
                         continue
@@ -1129,7 +1180,10 @@ class TuiApp:
                 if not sure:
                     self.console.print(self.t("history_clear_confirm"))
                     return True
-                self.console.print(self.t("history_cleared", n=history.clear_history()))
+                n_del = history.clear_history()
+                self.runner.convs.clear()
+                self._history_cache = (0.0, [])
+                self.console.print(self.t("history_cleared", n=n_del))
                 return True
             convs = history.list_conversations(limit=25, max_age_days=self.cfg.get("history_days") or None)
             if sub_parts and sub_parts[0].lower() in ("delete", "del", "rm") and len(sub_parts) > 1 and sub_parts[1].isdigit():
@@ -1155,7 +1209,13 @@ class TuiApp:
                 self.runner.reset_session()
                 self.conv_id = data["id"]
                 is_private_conv = bool(data.get("local_only"))
-                self.fetch_locked = False
+                has_shareable = any(
+                    not t.get("local_only")
+                    and t.get("cloud") == self.cfg.get("cloud")
+                    and t.get("model", "") == str(self.cfg.get("cloud_model") or "")
+                    for t in data.get("turns", [])
+                )
+                self.fetch_locked = has_shareable and self.cfg.get("cloud") != "codex"
                 self.detected_cloud_model = ""
                 self.last_privacy = []
                 self.last_outbox = []
@@ -1196,7 +1256,7 @@ class TuiApp:
             tbl.add_column("Name", style="bold")
             tbl.add_column(self.t("folders_col_path"), style="dim")
             for r in self.session.roots:
-                tbl.add_row(Text(self.t("folders_connected"), style="green"), Text(_safe(self._folder_label(r))), Text(_safe(r)))
+                tbl.add_row(Text(self.t("folders_connected"), style=SAFE), Text(_safe(self._folder_label(r))), Text(_safe(r)))
             for p in ui.suggested_folders(self.cfg):
                 if p not in self.session.roots:
                     tbl.add_row(Text(self.t("folders_available"), style="dim"), Text(_safe(self._folder_label(p))), Text(_safe(p)))
@@ -1214,7 +1274,10 @@ class TuiApp:
                             capture_output=True, text=True, timeout=600,
                         )
                         if r.returncode != 0 or not r.stdout.strip():
-                            self.console.print(self.t("add_cancelled"))
+                            if "-128" in (r.stderr or "") or r.returncode == 0:
+                                self.console.print(self.t("add_cancelled"))
+                            else:
+                                self.console.print(self.t("add_usage"))
                             return True
                         raw_path = r.stdout.strip()
                     except (OSError, subprocess.TimeoutExpired):
@@ -1224,19 +1287,21 @@ class TuiApp:
                     self.console.print(self.t("add_usage"))
                     return True
             else:
-                try:
-                    parsed = shlex.split(raw_path)
-                    if parsed:
-                        raw_path = parsed[0]
-                except ValueError:
-                    pass
+                # Allow unquoted paths containing spaces (e.g. /add ~/Documents/Steuern 2025)
+                if not Path(raw_path).expanduser().exists():
+                    try:
+                        parsed = shlex.split(raw_path)
+                        if parsed:
+                            raw_path = parsed[0]
+                    except ValueError:
+                        pass
             try:
                 p = Path(raw_path).expanduser().resolve()
                 if p not in self.started_with:
                     p = ui.folder_ok(p)
                 if p not in self.session.roots:
                     self.session.roots.append(p)
-                self.console.print(Text(self.t("add_done", path=_safe(p)), style="green"))
+                self.console.print(Text(self.t("add_done", path=_safe(p)), style=SAFE))
             except ValueError as exc:
                 self.console.print(Text(f"{_safe(exc)}\n", style="red"))
             return True
@@ -1245,22 +1310,30 @@ class TuiApp:
             if not arg:
                 self.console.print(self.t("remove_usage"))
                 return True
+            candidates = [arg]
             try:
                 parsed = shlex.split(arg)
-                needle = parsed[0] if parsed else arg
+                if parsed and parsed[0] != arg:
+                    candidates.append(parsed[0])
             except ValueError:
-                needle = arg
-            resolved_needle = str(Path(needle).expanduser().resolve())
-            target = next(
-                (
-                    r for r in self.session.roots
-                    if r.name == needle
-                    or self._folder_label(r) == needle
-                    or ui.SHOWN_NAME.get(r.name, r.name) == needle
-                    or str(r) == resolved_needle
-                ),
-                None,
-            )
+                pass
+            target = None
+            needle = candidates[0]
+            for cand in candidates:
+                resolved_cand = str(Path(cand).expanduser().resolve())
+                target = next(
+                    (
+                        r for r in self.session.roots
+                        if r.name == cand
+                        or self._folder_label(r) == cand
+                        or ui.SHOWN_NAME.get(r.name, r.name) == cand
+                        or str(r) == resolved_cand
+                    ),
+                    None,
+                )
+                if target is not None:
+                    needle = cand
+                    break
             if target is None:
                 self.console.print(Text(self.t("remove_missing", name=_safe(needle)), style="red"))
             else:
@@ -1277,9 +1350,11 @@ class TuiApp:
                     self.t("cloud_current", cloud=_esc(self.cfg["cloud"]), model=model_txt, avail=", ".join(app.CLOUD_BINARY))
                 )
                 return True
-            tokens = arg.split(maxsplit=1)
-            new_cloud = tokens[0].lower()
-            new_model = tokens[1].strip() if len(tokens) > 1 else ""
+            raw_tokens = arg.split()
+            save = "--save" in raw_tokens
+            tokens = [t for t in raw_tokens if t != "--save"]
+            new_cloud = tokens[0].lower() if tokens else ""
+            new_model = " ".join(tokens[1:]).strip() if len(tokens) > 1 else ""
             if new_cloud not in app.CLOUD_BINARY:
                 self.console.print(
                     Text(self.t("unknown_cloud", name=_safe(new_cloud), allowed=", ".join(app.CLOUD_BINARY)), style="red")
@@ -1296,8 +1371,11 @@ class TuiApp:
             self.fetch_locked = False
             self.last_privacy = []
             self.last_outbox = []
+            self.last_audit = []
+            if save:
+                ui.apply_settings(self.cfg, {"cloud": new_cloud, "cloud_model": new_model})
             m_info = f" ({_esc(new_model)})" if new_model else ""
-            self.console.print(self.t("cloud_switched", cloud=_esc(new_cloud), model=m_info))
+            self.console.print(self.t("cloud_switched_saved" if save else "cloud_switched", cloud=_esc(new_cloud), model=m_info))
             auth_ok, _ = app.cloud_auth_status(new_cloud)
             if auth_ok is False:
                 login_hint = " ".join(app.CLOUD_LOGIN_CMD.get(new_cloud, [new_cloud]))
@@ -1312,6 +1390,8 @@ class TuiApp:
                 )
             if new_cloud == "opencode":
                 self.console.print(f"[dim]{self.t('banner_opencode_note')}[/]\n")
+            elif new_cloud == "codex":
+                self.console.print(f"[#B45F06]{self.t('banner_codex_note')}[/]\n")
             return True
 
         self.console.print(Text(self.t("unknown_cmd", cmd=_safe(cmd)), style="red"))
@@ -1372,6 +1452,29 @@ class TuiApp:
                         if "--save".startswith(w.lower()):
                             yield Completion("--save", start_position=-len(w), display_meta="Save to config" if lang == "en" else "In config speichern")
                 elif cmd_l == "/history":
+                    now = time.monotonic()
+                    ts, cached_convs = tui_ref._history_cache
+                    if now - ts > 2.0:
+                        cached_convs = history.list_conversations(limit=10)
+                        tui_ref._history_cache = (now, cached_convs)
+                    h_parts = rest.split()
+                    if h_parts and h_parts[0].lower() == "clear" and (len(h_parts) > 1 or rest.endswith(" ")):
+                        w = h_parts[1] if len(h_parts) > 1 else ""
+                        if "yes".startswith(w.lower()):
+                            yield Completion("yes", start_position=-len(w), display_meta="Confirm" if lang == "en" else "Bestätigen")
+                        return
+                    if h_parts and h_parts[0].lower() in ("rm", "del", "delete") and (len(h_parts) > 1 or rest.endswith(" ")):
+                        if len(h_parts) == 1 or (len(h_parts) == 2 and not rest.endswith(" ")):
+                            w = h_parts[1] if len(h_parts) > 1 else ""
+                            for idx, c in enumerate(cached_convs, 1):
+                                num = str(idx)
+                                if num.startswith(w):
+                                    yield Completion(num, start_position=-len(w), display_meta=_safe(c.get("title", ""))[:40])
+                        else:
+                            w = h_parts[2] if len(h_parts) > 2 else ""
+                            if "yes".startswith(w.lower()):
+                                yield Completion("yes", start_position=-len(w), display_meta="Confirm" if lang == "en" else "Bestätigen")
+                        return
                     opts = (
                         (("clear", "Clear all history"), ("rm", "Delete one conversation"))
                         if lang == "en"
@@ -1380,7 +1483,7 @@ class TuiApp:
                     for opt, meta in opts:
                         if opt.startswith(word.lower()):
                             yield Completion(opt, start_position=start, display_meta=meta)
-                    for idx, c in enumerate(history.list_conversations(limit=10), 1):
+                    for idx, c in enumerate(cached_convs, 1):
                         num = str(idx)
                         if num.startswith(word):
                             yield Completion(num, start_position=start, display_meta=_safe(c.get("title", ""))[:40])
@@ -1408,13 +1511,15 @@ class TuiApp:
                     for r in tui_ref.session.roots:
                         label = tui_ref._folder_label(r)
                         if label.lower().startswith(word.lower()) or r.name.lower().startswith(word.lower()):
-                            yield Completion(r.name, start_position=start, display_meta=str(r))
+                            comp = shlex.quote(r.name) if " " in r.name else r.name
+                            yield Completion(comp, start_position=start, display_meta=str(r))
                 elif cmd_l == "/add":
                     for p in ui.suggested_folders(tui_ref.cfg):
                         if p not in tui_ref.session.roots:
                             s = str(p)
                             if s.lower().startswith(word.lower()) or p.name.lower().startswith(word.lower()):
-                                yield Completion(s, start_position=start, display_meta=tui_ref._folder_label(p))
+                                comp = shlex.quote(s) if " " in s else s
+                                yield Completion(comp, start_position=start, display_meta=tui_ref._folder_label(p))
 
         return _HybridCompleter()
 
@@ -1464,12 +1569,14 @@ class TuiApp:
             folders_txt = self.t("tb_folders", n=len(self.session.roots))
             strict_plain = f" · {self.t('tb_strict')}" if self.cfg.get("strict_privacy") else ""
             strict_tag = f" · <style fg='#5FD497'>{html.escape(self.t('tb_strict'))}</style>" if self.cfg.get("strict_privacy") else ""
+            fl_plain = " · 🔒 WebFetch" if self.fetch_locked else ""
+            fl_tag = " · <style fg='#FFE84D'>🔒 WebFetch</style>" if self.fetch_locked else ""
             keys_txt = self.t("tb_keys")
 
             # Fit to terminal width (accounting for wide emoji like 🔒) so the toolbar never wraps on 80-col terminals.
             def _plain_len(c_tag: str, l_tag: str, k_txt: str) -> int:
                 tail = f"   |   {k_txt}" if k_txt else ""
-                s = f"  {mode_lbl}   {c_tag} · {l_tag} · {folders_txt} · Gate: ●{strict_plain}{tail}"
+                s = f"  {mode_lbl}   {c_tag} · {l_tag} · {folders_txt} · Gate: ●{strict_plain}{fl_plain}{tail}"
                 return len(s) + s.count("🔒")
 
             if _plain_len(cloud_tag, local_tag, keys_txt) > cols and len(local_m) > 24:
@@ -1495,13 +1602,18 @@ class TuiApp:
             tail_html = f"<style fg='#8B8D98'>   |   {html.escape(keys_txt)}</style>" if keys_txt else ""
             return HTML(
                 f" {mode}  <style fg='#8B8D98'>{html.escape(cloud_tag)} · {local_html} · {html.escape(folders_txt)} · </style>"
-                f"{gate_dot}{strict_tag}{tail_html}"
+                f"{gate_dot}{strict_tag}{fl_tag}{tail_html}"
             )
 
         style = PtStyle.from_dict({
             "prompt": "bold",
             "prompt-local": "bold #0B6B43",
             "bottom-toolbar": "bg:#18181C #D1D5DB",
+            "completion-menu": "bg:#1F232A #F3F4F6",
+            "completion-menu.completion": "bg:#1F232A #F3F4F6",
+            "completion-menu.completion.current": "bg:#0B6B43 #FFFFFF bold",
+            "completion-menu.meta.completion": "bg:#2A2F38 #D1D5DB",
+            "completion-menu.meta.completion.current": "bg:#0B6B43 #E5E7EB",
         })
         ps = PromptSession(
             history=history,

@@ -236,10 +236,13 @@
   .tool.lock[aria-pressed="false"] .seg.cloud { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(var(--shadow) / .08); }
   .tool.lock[aria-pressed="true"] .seg.local { background: var(--safe); color: var(--bg); }
   .sep { flex: 1; }
-  /* private mode: the composer turns green, nothing leaves */
+  /* private mode: the composer turns green (or amber when the local model runs on another device) */
   body.private .composer { --accent: var(--safe); --accent-ink: var(--safe); box-shadow: 0 0 0 2px var(--safe), 0 0 0 5px color-mix(in srgb, var(--safe) 16%, transparent), 0 14px 36px -14px rgb(var(--shadow) / .2); }
   body.private .composer:focus-within { box-shadow: 0 0 0 3px var(--safe), 0 0 0 6px color-mix(in srgb, var(--safe) 16%, transparent), 0 14px 36px -14px rgb(var(--shadow) / .2); }
   body.private .buddy { color: var(--safe); }
+  body.remote.private .composer { --accent: var(--warn); --accent-ink: var(--warn); box-shadow: 0 0 0 2px var(--warn), 0 0 0 5px color-mix(in srgb, var(--warn) 16%, transparent), 0 14px 36px -14px rgb(var(--shadow) / .2); }
+  body.remote.private .composer:focus-within { box-shadow: 0 0 0 3px var(--warn), 0 0 0 6px color-mix(in srgb, var(--warn) 16%, transparent), 0 14px 36px -14px rgb(var(--shadow) / .2); }
+  body.remote.private .buddy { color: var(--warn); }
 
   .attached { display: flex; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-3) var(--s-4) 0; }
   .attached:empty { display: none; }
@@ -597,7 +600,7 @@
         <div class="pane here"><span class="cap" id="demo-here"></span><p id="demo-real"></p><span class="fine" id="howlocal"></span></div>
         <div class="pane there"><span class="cap" id="demo-there"></span><p id="demo-sent"></p><span class="fine" id="demo-note"></span></div>
       </figure>
-      <p class="disclose" title="Frage und Dateiinhalte werden vor dem Senden automatisch geprüft; erkannte private Werte gehen nur als Platzhalter in die Cloud. Was die Prüfung nicht erkennt, geht so raus. Sensible Dateien liest nur das lokale Modell."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span id="disclosetxt">Erkannte private Werte gehen nur als Platzhalter in die Cloud – ausser Firmennamen, die Sie selbst tippen</span></p>
+      <p class="disclose" title="Frage und Dateiinhalte werden vor dem Senden automatisch geprüft; erkannte private Werte gehen nur als Platzhalter in die Cloud. Was die Prüfung nicht erkennt, geht so raus. Sensible Dateien liest nur das lokale Modell."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span id="disclosetxt">Erkannte private Werte gehen nur als Platzhalter in die Cloud – ausser bekannte Grossunternehmen, die Sie selbst tippen</span></p>
       <p class="privnote">Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: <b>Privat</b> einschalten – dann geht nichts in die Cloud. Oder «Mandant A» statt des Firmennamens schreiben.</p>
     </div>
   </section>
@@ -609,7 +612,7 @@
     <h2 id="audit-title">Protokoll: was diesen Mac verlassen hat</h2>
     <p class="note" id="auditnote">Jeder Eintrag ist ein Text, der an die Online-KI, eine Suchmaschine oder eine Webseite ging – mit Zeichenzahl und Anzahl ersetzter privater Werte. Läuft Ihr lokales Modell auf einem anderen Gerät, steht auch jede Datei darin, die es gelesen hat – auch im Privat-Modus.</p>
     <div class="auditlist" id="auditlist"></div>
-    <div class="foot"><code id="auditpath" class="note"></code><button class="btn primary" type="button" id="closeaudit">Schliessen</button></div>
+    <div class="foot"><code id="auditpath" class="note"></code><button class="btn" type="button" id="clearaudit">Protokoll leeren</button><button class="btn primary" type="button" id="closeaudit">Schliessen</button></div>
   </div>
 </dialog>
 <dialog id="settings" aria-labelledby="set-title">
@@ -742,7 +745,7 @@ const I18N = {
     how1b: "Lokal gelesen", how1: "Ihr eigenes Modell liest die Dateien.",
     how2b: "Geprüft", how2: "Erkannte Namen, Nummern und Adressen werden ersetzt – automatisch, nicht lückenlos.",
     how3b: "Nur Platzhalter", how3: "Die Cloud sieht <span class='tok'>[PERSON_1]</span> statt Namen.",
-    disclose: "Erkannte private Werte gehen nur als Platzhalter in die Cloud – ausser Firmennamen, die Sie selbst tippen, und Namen, die Sie freigegeben haben",
+    disclose: "Erkannte private Werte gehen nur als Platzhalter in die Cloud – ausser bekannte Grossunternehmen, die Sie selbst tippen, und Namen, die Sie freigegeben haben",
     privnote: "Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: <b>Nur lokal</b> einschalten – dann geht nichts in die Cloud. Oder «Mandant A» statt des Firmennamens schreiben.",
     auditTitle: "Protokoll: was diesen Mac verlassen hat", close: "Schliessen",
     setTitle: "Einstellungen", cloudLegend: "Online-KI (plant und sucht im Web)",
@@ -776,7 +779,7 @@ const I18N = {
     how1b: "Read locally", how1: "Your own local model reads your files.",
     how2b: "Checked", how2: "Detected names, numbers, and addresses are replaced automatically (best-effort).",
     how3b: "Placeholders only", how3: "The cloud only sees <span class='tok'>[PERSON_1]</span> instead of names.",
-    disclose: "Detected private values only go to the cloud as placeholders – except company names you type yourself and names you released",
+    disclose: "Detected private values only go to the cloud as placeholders – except well-known large companies you type yourself and names you released",
     privnote: "For payroll, health and tax data or client names: turn on <b>Local only</b> – then nothing goes to the cloud. Or write “Client A” instead of the company name.",
     auditTitle: "Audit log: what left this Mac", close: "Close",
     setTitle: "Settings", cloudLegend: "Cloud AI (plans and searches the web)",
@@ -851,6 +854,7 @@ function applyLang(lang) {
   const pn = document.querySelector(".privnote");
   if (pn) pn.innerHTML = t.privnote;
   if ($("audit-title")) $("audit-title").textContent = t.auditTitle;
+  if ($("clearaudit")) $("clearaudit").textContent = L("Protokoll leeren", "Clear log");
   if ($("closeaudit")) $("closeaudit").textContent = t.close;
   if ($("set-title")) $("set-title").textContent = t.setTitle;
   // "Online-KI (plant und sucht im Web)" -> title plus a second, quiet line
@@ -1274,8 +1278,8 @@ function addTurn(question) {
         : L("Im Privat-Modus blieb Ihre Frage vollständig auf diesem Mac – nichts ging an eine Online-KI.",
             "In Private mode your question stayed completely on this Mac – nothing went to a cloud AI."))
       : (en
-        ? `Checked automatically before sending to ${esc(CLOUD)}: detected private values only went out as placeholders (below, “Found in: Your question”). Company names you type yourself go out unchanged (otherwise the web search would find nothing). Passwords, keys and card numbers are blocked. What the check does not detect goes out the way you type it.`
-        : `Vor dem Senden an ${esc(CLOUD)} automatisch geprüft: erkannte private Werte gingen nur als Platzhalter raus (unten «Gefunden in: Ihre Frage»). Firmennamen, die Sie selbst tippen, gehen unverändert raus (sonst fände die Websuche nichts). Passwörter, Schlüssel und Kartennummern werden blockiert. Was die Prüfung nicht erkennt, geht so raus, wie Sie es tippen.`);
+        ? `Checked automatically before sending to ${esc(CLOUD)}: detected private values only went out as placeholders (below, “Found in: Your question”). Well-known large companies you type yourself go out unchanged (otherwise the web search would find nothing). Passwords, keys and card numbers are blocked. What the check does not detect goes out the way you type it.`
+        : `Vor dem Senden an ${esc(CLOUD)} automatisch geprüft: erkannte private Werte gingen nur als Platzhalter raus (unten «Gefunden in: Ihre Frage»). Bekannte Grossunternehmen, die Sie selbst tippen, gehen unverändert raus (sonst fände die Websuche nichts). Passwörter, Schlüssel und Kartennummern werden blockiert. Was die Prüfung nicht erkennt, geht so raus, wie Sie es tippen.`);
     el.querySelector(".pbody").innerHTML = `
       <div><h4>${L("Ihre Frage", "Your question")}</h4><p>${qExplain}</p></div>
       <div><h4>${DEV.host ? L(`Ging nicht in die Cloud – nur an das lokale Modell auf ${esc(DEV.host)}`, `Did not go to the cloud – only to the local model on ${esc(DEV.host)}`) : L("Hat Ihren Mac nicht verlassen", "Did not leave your Mac")}</h4>${list(local, L("Keine Datei.", "No file."))}</div>
@@ -1479,6 +1483,7 @@ async function ask(question, note = "") {
           if (ev.auth_required) t.alert(L(`Nicht bei ${ev.cloud} angemeldet`, `Not signed in to ${ev.cloud}`),
             L(`Öffnen Sie das Programm «Terminal», tippen Sie «${ev.login_cmd}» und drücken Sie Enter. Folgen Sie der Anmeldung und fragen Sie danach hier nochmals.`,
               `Open the “Terminal” app, type “${ev.login_cmd}” and press Enter. Follow the sign-in, then ask here again.`), null, true);
+          else if (/local model not reachable/.test(ev.msg || "")) t.fail(ev.msg);
           else t.alert(L("Das hat nicht geklappt", "That did not work"), srv(ev.msg), null, /Code/.test(ev.msg));
         }
         else if (ev.type === "stopped") { how = "Abgebrochen."; ended = true; t.log(ICON.dot, L("Von Ihnen abgebrochen", "Stopped by you")); }
@@ -1860,6 +1865,11 @@ $("openaudit").addEventListener("click", async () => {
   $("auditdlg").showModal();
 });
 $("closeaudit").addEventListener("click", () => $("auditdlg").close());
+$("clearaudit").addEventListener("click", async () => {
+  if (!confirm(L("Das ganze Protokoll dessen, was diesen Mac verlassen hat, wirklich löschen?", "Really delete the entire audit log of what left this Mac?"))) return;
+  const r = await api("/audit/clear", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  if (r.ok) $("auditlist").innerHTML = `<p class="note">${L("Das Protokoll ist leer.", "The audit log is empty.")}</p>`;
+});
 
 // folders: connect or disconnect with one click; the panel says what hybrid may read
 const FOLDER_ART = '<svg class="fold" viewBox="0 0 64 52" aria-hidden="true"><path class="back" d="M4 8a4 4 0 0 1 4-4h16l6 6h26a4 4 0 0 1 4 4v30a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z"/><path class="front" d="M2 18a4 4 0 0 1 4-4h52a4 4 0 0 1 4 4v26a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4z"/></svg>';
@@ -1972,6 +1982,9 @@ async function loadInfo() {
     DEV = dev ? { left: L(`diesen Mac und das Gerät ${dev}`, `this Mac and the device ${dev}`), on: L(`diesem Mac und dem Gerät ${dev}`, `this Mac and the device ${dev}`), host: dev, full: r.local_host }
               : { left: L("Ihren Mac", "your Mac"), on: L("dem Mac", "your Mac"), host: null, full: null };
     // no "(private network)": the device can be any host the user confirmed, not only one on a private net
+    $("demo-here").textContent = dev
+      ? L(`Auf diesem Mac & Gerät ${dev}`, `On this Mac & device ${dev}`)
+      : L("Auf diesem Mac", "On this Mac");
     $("howlocal").textContent = dev
       ? L(`Das lokale Modell auf dem Gerät ${dev} liest die Dateien.`, `The local model on the device ${dev} reads your files.`)
       : I18N[LANG].how1;

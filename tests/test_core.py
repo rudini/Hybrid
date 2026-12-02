@@ -153,6 +153,26 @@ assert raises(PermissionError, resolve, "~/.ssh/id_rsa", [Path.home()])
 
 assert matches(Path("/Users/x/Documents/Kunden/a/b.pdf"), ["/Users/x/Documents/Kunden/**"])
 assert not matches(Path("/Users/x/Documents/Other/b.pdf"), ["/Users/x/Documents/Kunden/**"])
+# Relative always_local patterns match across roots and ZIP entry paths regardless of cwd
+assert matches(Path("Steuern/2025.pdf"), ["Steuern/*"])
+assert matches(Path("/Users/alice/Desktop/Steuern/2025.pdf"), ["Steuern/*"])
+assert matches(Path("geheim.pdf"), ["geheim.pdf"])
+assert matches(Path("/Volumes/USB/geheim.pdf"), ["geheim.pdf"])
+assert not matches(Path("/Users/alice/Desktop/public.pdf"), ["Steuern/*", "geheim.pdf"])
+
+# Unformatted 13-digit AHV & lowercase IBAN in regex_spans
+assert ("7561234567897", "other_pii") in labels("AHV 7561234567897 im Export")
+assert ("ch93 0076 2011 6238 5295 7", "account_number") in labels("iban ch93 0076 2011 6238 5295 7")
+
+# Special-category personal data (revDSG Art. 5 lit. c / DSGVO Art. 9) kept local even without person name
+assert keep_local("Lohnausweis 2025: Bruttolohn CHF 95'000", [], [])
+assert keep_local("Befund: Diagnose F32.1, Medikation angepasst", [], [])
+assert keep_local("Strafbefehl wegen Verletzung von Verkehrsregeln", [], [])
+assert not keep_local("Projektplan Q4: Meilensteine und Architektur-Notizen für die Web-App.", [], [])
+
+# Privacy by Default: save_history is opt-in (False)
+from hybrid.core import DEFAULTS
+assert DEFAULTS["save_history"] is False
 
 # API key: environment > .env beside config.toml > config.toml; write_env keeps other lines and mode 600
 with tempfile.TemporaryDirectory() as d:

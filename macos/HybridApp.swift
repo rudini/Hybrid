@@ -36,8 +36,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
     func application(_ application: NSApplication, open urls: [URL]) {
         let folders = urls.filter { $0.hasDirectoryPath }.map { $0.path }
-        if !folders.isEmpty && backendProcess == nil {
+        guard !folders.isEmpty else { return }
+        if backendProcess == nil {
             extraDirs.append(contentsOf: folders)
+        } else if let url = backendURL {
+            connectFoldersAtRuntime(folders, backendURL: url)
+        }
+    }
+
+    private func connectFoldersAtRuntime(_ folders: [String], backendURL: URL) {
+        guard var comps = URLComponents(url: backendURL, resolvingAgainstBaseURL: false) else { return }
+        comps.path = "/folders"
+        guard let postURL = comps.url else { return }
+        let group = DispatchGroup()
+        for folder in folders {
+            group.enter()
+            var req = URLRequest(url: postURL)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: ["path": folder, "on": true])
+            URLSession.shared.dataTask(with: req) { _, _, _ in group.leave() }.resume()
+        }
+        group.notify(queue: .main) { [weak self] in
+            self?.window.makeKeyAndOrderFront(nil)
+            self?.webView.evaluateJavaScript("if (typeof loadFolders === 'function') loadFolders(); if (typeof loadInfo === 'function') loadInfo();")
         }
     }
 
@@ -62,7 +84,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     private func setupWindow() {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
-        config.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        let devExtras = ProcessInfo.processInfo.environment["HYBRID_DEBUG"] == "1"
+            || UserDefaults.standard.bool(forKey: "DeveloperExtras")
+        config.preferences.setValue(devExtras, forKey: "developerExtrasEnabled")
         let contentController = WKUserContentController()
         contentController.add(RetryHandler { [weak self] in self?.restartBackend() }, name: "hybridRetry")
         // The page runs under a transparent title bar; this class lets its CSS keep the traffic lights free.
@@ -261,7 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                 DispatchQueue.main.async {
                     self.showErrorScreen(
                         title: "Veilo-Backend nicht gefunden",
-                        detail: "Konnte `.venv/bin/hybrid` weder im App-Bundle noch im konfigurierten Projektordner finden. Bitte `macos/build_app.sh` im Projektordner ausführen."
+                        detail: "Die Hintergrund-Komponente von Veilo wurde nicht gefunden. Bitte installieren Sie Veilo erneut oder prüfen Sie die Installation."
                     )
                 }
                 return
@@ -313,11 +337,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             proc.terminationHandler = { [weak self] terminated in
                 guard let self = self, !self.isShuttingDown else { return }
                 DispatchQueue.main.async {
+                    let tail = self.startupLogs.suffix(12).joined(separator: "\n")
                     if self.backendURL == nil {
-                        let tail = self.startupLogs.suffix(12).joined(separator: "\n")
                         self.showErrorScreen(
                             title: "Veilo konnte nicht gestartet werden (Code \(terminated.terminationStatus))",
                             detail: tail.isEmpty ? "Keine Fehlerausgabe erhalten." : tail
+                        )
+                    } else {
+                        self.backendURL = nil
+                        self.backendPort = nil
+                        self.showErrorScreen(
+                            title: "Veilo-Hintergrundprozess unerwartet beendet (Code \(terminated.terminationStatus))",
+                            detail: tail.isEmpty ? "Bitte klicken Sie auf «Erneut versuchen», um Veilo neu zu starten." : tail
                         )
                     }
                 }
@@ -518,7 +549,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             return
         }
         let scheme = url.scheme?.lowercased() ?? ""
-        if scheme == "about" || scheme == "data" {
+        if scheme == "about" {
             decisionHandler(.allow)
             return
         }

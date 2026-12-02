@@ -121,7 +121,7 @@ class SessionRunner:
 
     def _save(self, conv_key: str, question: str, answer: str, **kw) -> None:
         """Keep the turn on this Mac, unless the user turned that off or it holds a secret the cloud must never get."""
-        if not self.cfg.get("save_history", True) or (kw.get("local_only") and not self.cfg.get("save_private_history")):
+        if not self.cfg.get("save_history", False) or (kw.get("local_only") and not self.cfg.get("save_private_history")):
             return
         try:
             if self.gate is not None and app.hard_secrets(self.gate, f"{question}\n{answer}"):
@@ -279,20 +279,32 @@ class SessionRunner:
                     c["local_msgs"] = seeded
                 base_msgs = c["local_msgs"]
                 working_msgs = [*base_msgs, {"role": "user", "content": prompt}]
-                answer = session.local_agent(working_msgs)
+                streamed = [False]
+
+                def _emit_local_delta(piece: str) -> None:
+                    clean_piece = _SPOOF_RE.sub("", piece)
+                    if clean_piece:
+                        streamed[0] = True
+                        q.put({"type": "text", "text": clean_piece})
+
+                try:
+                    answer = session.local_agent(working_msgs, on_delta=_emit_local_delta)
+                except TypeError:  # test stubs overriding local_agent without on_delta
+                    answer = session.local_agent(working_msgs)
                 if self.state["stopped"]:
                     q.put({"type": "stopped"})
                 else:
                     c["local_msgs"] = working_msgs
                     clean_answer = _SPOOF_RE.sub("", answer)
-                    q.put({"type": "text", "text": clean_answer})
+                    if not streamed[0]:
+                        q.put({"type": "text", "text": clean_answer})
                     self._save(conv_key, display_prompt, clean_answer, local_only=True)
                 return
             shown = app.hard_secrets(self.gate, prompt)
             if shown:
                 q.put({
                     "type": "error",
-                    "msg": f"Nicht gesendet: der Prompt enthält ein Secret oder eine Kartennummer ({shown}).",
+                    "msg": f"Nicht gesendet: Ihre Frage enthält ein Passwort, einen Schlüssel oder eine Kartennummer ({shown}).",
                 })
                 return
             app.say(f"{self.cfg['cloud']} arbeitet …")
@@ -307,7 +319,11 @@ class SessionRunner:
                 # The values this conversation replaced before are private values again: the pseudonym table was
                 # reset since, and a fresh detector pass alone would miss some of them (file names, reformatted ids).
                 for short, value in saved.get("known", []):
-                    session.pseudo.register(_LABEL_OF.get(str(short), "other_pii"), str(value))
+                    tok = session.pseudo.register(_LABEL_OF.get(str(short), "other_pii"), str(value))
+                    if str(short) == "FILE" and hasattr(session, "_blocked_tokens"):
+                        # Re-apply always_local blocklist protection on resumed file tokens
+                        if app.matches(Path(str(value)), self.cfg.get("always_local") or []):
+                            session._blocked_tokens.add(tok)
                 # Private-mode turns never go to a cloud, and neither does what an earlier turn sent to another cloud.
                 shareable = [t for t in saved.get("turns", [])
                              if not t.get("local_only") and t.get("cloud") == self.cfg.get("cloud")
@@ -372,8 +388,9 @@ class SessionRunner:
             else:
                 c["first"] = False
                 answer = "".join(text_chunks)
-                used = set(_TOKEN_RE.findall(sent_q)) | {m[0] for m in _MARK_RE.findall(answer)} \
-                    | set(getattr(session, "sent_this_turn", ()))
+                blocked = set(getattr(session, "_blocked_tokens", ()))
+                used = (set(_TOKEN_RE.findall(sent_q)) | {m[0] for m in _MARK_RE.findall(answer)}
+                        | set(getattr(session, "sent_this_turn", ()))) - blocked
                 values = dict(session.pseudo.value_of)
                 self._save(conv_key, display_prompt, answer, local_only=False, cloud=str(self.cfg.get("cloud", "")),
                            model=str(self.cfg.get("cloud_model") or ""),

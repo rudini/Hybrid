@@ -59,6 +59,12 @@ def is_auth_error(text: str) -> bool:
     return bool(_AUTH_ERR_RE.search(text or ""))
 
 
+def _clean_env(keep: tuple[str, ...] = ()) -> dict[str, str]:
+    """Return os.environ stripped of HYBRID_* secrets (except explicitly kept keys)."""
+    keep_set = set(keep)
+    return {k: v for k, v in os.environ.items() if not k.startswith("HYBRID_") or k in keep_set}
+
+
 def cloud_auth_status(cloud: str) -> tuple[bool | None, str]:
     """Check whether the user is logged into `cloud`. Returns (True/False/None, detail).
     None means the CLI does not provide a fast non-interactive status check."""
@@ -66,7 +72,10 @@ def cloud_auth_status(cloud: str) -> tuple[bool | None, str]:
     if not cmd or not shutil.which(cmd[0]):
         return None, ""
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=4)
+        r = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=4,
+            stdin=subprocess.DEVNULL, cwd=tempfile.gettempdir(), env=_clean_env(),
+        )
     except (OSError, subprocess.TimeoutExpired):
         return None, ""
     out = (r.stdout + "\n" + r.stderr).strip()
@@ -739,6 +748,126 @@ def read_xlsx(p: Path) -> str:
         raise ValueError(f"{p.name}: not a valid Excel workbook") from None
 
 
+def clear_audit() -> None:
+    """Clear audit.jsonl and its rotated backup audit.jsonl.1, recreating an empty 0o600 file."""
+    AUDIT_PATH.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    backup = AUDIT_PATH.with_name(AUDIT_PATH.name + ".1")
+    backup.unlink(missing_ok=True)
+    fd = os.open(str(AUDIT_PATH), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)
+    os.close(fd)
+
+
+def prune_audit(max_age_days: int | None) -> None:
+    """Remove audit entries older than max_age_days from audit.jsonl (and drop expired audit.jsonl.1)."""
+    if not max_age_days or max_age_days <= 0:
+        return
+    cutoff = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - max_age_days * 86400))
+    for path in (AUDIT_PATH, AUDIT_PATH.with_name(AUDIT_PATH.name + ".1")):
+        if not path.is_file():
+            continue
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            kept = []
+            for line in lines:
+                if not line.strip():
+                    continue
+                try:
+                    ts = str(json.loads(line).get("ts") or "")
+                except ValueError:
+                    continue
+                if not ts or ts >= cutoff:
+                    kept.append(line)
+            if len(kept) != len(lines):
+                if path.name.endswith(".1") and not kept:
+                    path.unlink(missing_ok=True)
+                else:
+                    _write_private_file(path, "".join(f"{l}\n" for l in kept))
+        except OSError:
+            pass
+
+
+def _parse_sse_stream(resp, on_delta, cancel_event: threading.Event | None) -> dict:
+    """Consume an OpenAI-compatible SSE chat/completions stream, emitting visible text deltas
+    (with <think>...</think> filtered out) and reassembling full content + tool_calls."""
+    content_parts: list[str] = []
+    tool_calls_map: dict[int, dict] = {}
+    in_think = False
+    pending = ""
+
+    def _emit_visible(chunk: str) -> None:
+        nonlocal in_think, pending
+        if not on_delta or not chunk:
+            return
+        buf = pending + chunk
+        pending = ""
+        while buf:
+            if in_think:
+                end = buf.find("</think>")
+                if end == -1:
+                    pending = buf[-8:] if len(buf) > 8 else buf
+                    return
+                buf = buf[end + 8:]
+                in_think = False
+            else:
+                start = buf.find("<think>")
+                if start == -1:
+                    # Keep trailing partial "<think" prefix in pending
+                    cut = buf.rfind("<")
+                    if cut != -1 and "<think>".startswith(buf[cut:]):
+                        emit, pending = buf[:cut], buf[cut:]
+                    else:
+                        emit, pending = buf, ""
+                    if emit:
+                        on_delta(emit)
+                    return
+                if start > 0:
+                    on_delta(buf[:start])
+                buf = buf[start + 7:]
+                in_think = True
+
+    while True:
+        if cancel_event and cancel_event.is_set():
+            break
+        raw_line = resp.readline()
+        if not raw_line:
+            break
+        line = raw_line.decode("utf-8", "replace").strip()
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            break
+        try:
+            obj = json.loads(data)
+        except ValueError:
+            continue
+        choices = obj.get("choices") or []
+        if not choices:
+            continue
+        delta = choices[0].get("delta") or {}
+        if delta.get("content"):
+            piece = str(delta["content"])
+            content_parts.append(piece)
+            _emit_visible(piece)
+        for tc in delta.get("tool_calls") or []:
+            idx = int(tc.get("index", 0))
+            slot = tool_calls_map.setdefault(idx, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+            if tc.get("id"):
+                slot["id"] = str(tc["id"])
+            fn = tc.get("function") or {}
+            if fn.get("name"):
+                slot["function"]["name"] += str(fn["name"])
+            if fn.get("arguments"):
+                slot["function"]["arguments"] += str(fn["arguments"])
+    if pending and not in_think and on_delta:
+        on_delta(pending)
+    msg: dict = {"role": "assistant", "content": "".join(content_parts)}
+    if tool_calls_map:
+        msg["tool_calls"] = [tool_calls_map[i] for i in sorted(tool_calls_map)]
+    return msg
+
+
 def local_chat(
     cfg: dict,
     messages: list[dict],
@@ -746,6 +875,7 @@ def local_chat(
     cancel_event: threading.Event | None = None,
     on_conn=None,
     with_tools: bool = True,
+    on_delta=None,
 ) -> dict:
     """Call the local OpenAI-compatible chat endpoint using an abortable http.client connection."""
     if cancel_event and cancel_event.is_set():
@@ -756,6 +886,8 @@ def local_chat(
     payload: dict = {"model": cfg["local_model"], "temperature": 0.2, "messages": messages}
     if with_tools:
         payload["tools"] = LOCAL_TOOLS
+    if on_delta is not None:
+        payload["stream"] = True
     body = json.dumps(payload).encode()
     parsed = urlparse(cfg["local_url"].rstrip("/") + "/chat/completions")
     host = parsed.hostname or "localhost"
@@ -768,12 +900,24 @@ def local_chat(
     )
     if on_conn:
         on_conn(conn)
+    if cancel_event and cancel_event.is_set():
+        try:
+            conn.close()
+        except OSError:
+            pass
+        if on_conn:
+            on_conn(None)
+        return {"role": "assistant", "content": ""}
     try:
         conn.request("POST", req_path, body=body, headers=headers)
         resp = conn.getresponse()
-        raw = resp.read()
         if resp.status >= 400:
+            raw = resp.read()
             raise RuntimeError(f"local model HTTP {resp.status}: {raw.decode('utf-8', 'replace')[:200]}")
+        ctype = (resp.getheader("Content-Type") or "").lower()
+        if on_delta is not None and "text/event-stream" in ctype:
+            return _parse_sse_stream(resp, on_delta, cancel_event)
+        raw = resp.read()
         return json.loads(raw)["choices"][0]["message"]
     except (OSError, http.client.HTTPException) as exc:
         if cancel_event and cancel_event.is_set():
@@ -819,6 +963,13 @@ class Session:
 
     def _set_conn(self, conn) -> None:
         with self._lock:
+            if conn is not None and self.cancel_event.is_set():
+                try:
+                    conn.close()
+                except OSError:
+                    pass
+                self._active_conn = None
+                return
             self._active_conn = conn
 
     def cancel(self) -> None:
@@ -939,16 +1090,44 @@ class Session:
             return str(root / rest) if sep and rest else str(root)
         return raw
 
+    _GENERIC_NAME_PARTS = frozenset({
+        "readme", "license", "note", "notes", "notiz", "notizen", "index", "config", "todo", "test", "tests",
+        "docs", "documents", "dokumente", "downloads", "desktop", "schreibtisch", "src", "data",
+        "daten", "backup", "archive", "archiv", "export", "import", "temp", "tmp", "bilder",
+        "images", "photos", "fotos", "videos", "audio", "music", "musik", "public", "private",
+        "privat", "inbox", "outbox", "drafts", "entwürfe", "templates", "vorlagen", "invoices",
+        "rechnungen", "rechnung", "contracts", "verträge", "vertrag", "taxes", "steuern",
+        "salary", "lohn", "löhne", "finance", "finanzen", "clients", "klienten", "kunden",
+        "patients", "patienten", "hr", "personal", "misc", "sonstiges", "report", "bericht",
+        "summary", "zusammenfassung", "brief", "letter", "memo", "protokoll", "agenda", "plan",
+        "liste", "list", "table", "tabelle", "file", "datei", "doc", "pdf", "txt", "csv",
+    })
+
     def _protect_name(self, p: Path) -> None:
-        """A sensitive file's name goes out as [FILE_n]: the detector misses many surnames in file names
-        ("Lohn_Zwahlen_Rahel.txt"), and the content scan tells which files are about a person. Files on
-        always_local are always protected; for others, names with a second capitalised word are checked."""
+        """A sensitive file's name (and sensitive parent folder names / root alias) goes out as [FILE_n]:
+        the detector misses many surnames in file/folder names (including single-word or lowercase stems
+        like 'Keller.pdf' or 'zurbuchen_lohn.pdf'). Files on always_local are always protected."""
         on_blocklist = matches(p, self.cfg["always_local"])
-        words = re.split(r"[\W_]+", unicodedata.normalize("NFC", p.stem))
-        if not on_blocklist and not any(w[:1].isupper() and w.isalpha() and len(w) > 1 for w in words[1:]):
-            return
         stem_nfc = unicodedata.normalize("NFC", p.stem)
-        if stem_nfc in self.pseudo.token_of:
+        words = [w for w in re.split(r"[\W_]+", stem_nfc) if w]
+        # Candidate if on blocklist, or has a non-generic alphabetic word (incl. single-word / lowercase stems)
+        has_candidate = any(
+            w.isalpha() and len(w) > 1 and w.casefold() not in self._GENERIC_NAME_PARTS
+            for w in words
+        )
+        # Also check parent folder names (relative to root) for non-generic names
+        parent_parts: list[str] = []
+        for root in self.roots:
+            if p.is_relative_to(root):
+                parent_parts = [unicodedata.normalize("NFC", part) for part in p.relative_to(root).parts[:-1]]
+                if root != self.roots[0]:
+                    rname = unicodedata.normalize("NFC", root.name)
+                    if rname.casefold() not in self._GENERIC_NAME_PARTS:
+                        parent_parts.append(rname)
+                break
+        if not on_blocklist and not has_candidate and not any(
+            part.casefold() not in self._GENERIC_NAME_PARTS for part in parent_parts
+        ):
             return
         if on_blocklist or is_image(p) or is_archive(p):
             sensitive = True
@@ -961,10 +1140,19 @@ class Session:
                 sensitive = True
         if sensitive:
             with self._lock:
-                tok = self.pseudo.register("file", stem_nfc)
-                self.found_in.setdefault(tok, "Dateiname")
-                if on_blocklist:
-                    self._blocked_tokens.add(tok)
+                if (on_blocklist or has_candidate) and stem_nfc not in self.pseudo.token_of:
+                    tok = self.pseudo.register("file", stem_nfc)
+                    self.found_in.setdefault(tok, "Dateiname")
+                    if on_blocklist:
+                        self._blocked_tokens.add(tok)
+                for part in parent_parts:
+                    if part.casefold() in self._GENERIC_NAME_PARTS:
+                        continue
+                    if part not in self.pseudo.token_of:
+                        tok = self.pseudo.register("file", part)
+                        self.found_in.setdefault(tok, "Ordnername")
+                        if on_blocklist:
+                            self._blocked_tokens.add(tok)
 
     def list_files(self, pattern: str = "**/*") -> str:
         restored = self._expand_alias(self.pseudo.restore(pattern))
@@ -1321,15 +1509,16 @@ class Session:
             return result
         return f"error: unknown tool {name}"
 
-    def _call_local(self, messages: list[dict], *, with_tools: bool = True) -> dict:
+    def _call_local(self, messages: list[dict], *, with_tools: bool = True, on_delta=None) -> dict:
         try:
             return local_chat(
-                self.cfg, messages, cancel_event=self.cancel_event, on_conn=self._set_conn, with_tools=with_tools,
+                self.cfg, messages, cancel_event=self.cancel_event, on_conn=self._set_conn,
+                with_tools=with_tools, on_delta=on_delta,
             )
         except TypeError:  # test stubs with 2-arg signature local_chat(cfg, messages)
             return local_chat(self.cfg, messages)
 
-    def local_agent(self, messages: list[dict]) -> str:
+    def local_agent(self, messages: list[dict], *, on_delta=None) -> str:
         # shortcut: no context compaction for text; older image payloads are pruned to MAX_ACTIVE_IMAGES.
         if host := remote_host(self.cfg["local_url"]):  # the whole history is sent again with each step
             self.audit("local_task", _retained_image_names(messages), sum(_msg_chars(m) for m in messages), 0, host)
@@ -1338,7 +1527,7 @@ class Session:
             if self.cancel_event.is_set():
                 return ""
             try:
-                msg = self._call_local(messages)
+                msg = self._call_local(messages, on_delta=on_delta)
             except RuntimeError as exc:
                 err = str(exc)
                 is_vision_err = (
@@ -1536,7 +1725,8 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
         elif thread_file.exists() and thread_file.read_text().strip():
             cmd = ["codex", "exec", "resume", thread_file.read_text().strip()]
         else:
-            cmd = ["codex", "exec", "resume", "--last"]
+            # Never fall back to `resume --last` (would cross into an unrelated Codex session).
+            cmd = ["codex", "exec"]
         cmd += ["--json", "--skip-git-repo-check", "--ignore-user-config",
                 "--disable", "shell_tool", "-s", "read-only",
                 "-c", 'approval_policy="never"',
@@ -1549,7 +1739,9 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
         cmd += ["-m", model] if model else []
         return cmd + ["--", f"{CLOUD_BRIEF}\n\n{prompt}" if first else prompt]
     if cloud == "opencode":
-        # OpenCode V1 config format: has no same-turn PreToolUse hook, so webfetch stays denied from Turn 1.
+        # OpenCode V1 config format: isolate per session_id so `-c` never mixes conversations.
+        oc_dir = Path(workdir) / f"oc-{session_id}"
+        oc_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         config = {
             "$schema": "https://opencode.ai/config.json",
             "mcp": {"hybrid": {"type": "remote", "url": url, "oauth": False,
@@ -1561,8 +1753,8 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
                 "websearch": "deny" if strict else "allow",  # no same-turn hook, as above
             },
         }
-        _write_private_file(Path(workdir, "opencode.json"), json.dumps(config))
-        cmd = ["opencode", "run", "--dir", workdir] + ([] if first else ["-c"])
+        _write_private_file(oc_dir / "opencode.json", json.dumps(config))
+        cmd = ["opencode", "run", "--dir", str(oc_dir)] + ([] if first else ["-c"])
         cmd += ["-m", model] if model else []
         return cmd + ["--", f"{CLOUD_BRIEF}\n\n{prompt}" if first else prompt]
     if cloud == "antigravity":
@@ -1640,7 +1832,11 @@ def run_cloud(cmd: list[str], cwd: str, restore, out=_stdout, on_tool=None, on_s
     # Own process group, so stop() reaches its children; Ctrl-C then no longer reaches it directly (see below).
     capture_err = say_quiet or (on_stderr is not None)
     stderr_target = subprocess.PIPE if capture_err else None
-    proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=stderr_target, start_new_session=True)
+    keep_keys = ("HYBRID_TOKEN",) if cmd and Path(cmd[0]).name in ("codex", "opencode") else ()
+    proc = subprocess.Popen(
+        cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=stderr_target,
+        start_new_session=True, env=_clean_env(keep=keep_keys),
+    )
     err_thread = None
     if capture_err and proc.stderr is not None:
         def _drain_stderr() -> None:
@@ -1897,6 +2093,9 @@ def main() -> None:
     if args.ui and args.tui:
         ap.error("choose either --ui or --tui, not both")
     if not args.task and not args.ui and not args.tui:
+        if sys.stdin.isatty() and sys.stdout.isatty():
+            print("Verwendung: 'hybrid --tui' (Terminal), 'hybrid --ui' (Browser) oder 'hybrid \"Ihre Frage\"'.")
+            raise SystemExit(0)
         ap.error("task required")
 
     cfg = load_config()

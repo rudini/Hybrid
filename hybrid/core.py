@@ -6,6 +6,7 @@ import ipaddress
 import os
 import re
 import sys
+import tempfile
 import threading
 import tomllib
 import unicodedata
@@ -27,10 +28,10 @@ def sanitize_terminal(text: str) -> str:
 
 
 def _write_private_file(path: Path, content: str) -> None:
-    """Atomically write content via a 0o600 temp file (no 0o644 TOCTOU window)."""
+    """Atomically write content via a unique 0o600 temp file (no 0o644 TOCTOU window or .tmp collision)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    tmp = Path(tmp_name)
     try:
         os.chmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -61,7 +62,7 @@ DEFAULTS = {
     "local_mode": "network",  # "network": the server at local_url | "builtin": an MLX model hybrid downloads and runs here
     "public_names": [],  # names the user released: in the user's own question they go to the cloud as typed (web research)
     "save_private_history": False,  # Private-mode conversations are kept only when the user asks for it
-    "save_history": True,  # keep conversations in ~/.hybrid/conversations (real values, private mode too)
+    "save_history": False,  # opt-in (Privacy by Default): keep hybrid conversations in ~/.hybrid/conversations
     "history_days": 90,  # saved conversations older than this are removed
 }
 
@@ -172,8 +173,11 @@ def resolve(path: str, roots: list[Path]) -> Path:
 
 
 def _resolve_glob_prefix(pattern: str) -> str:
-    """Resolve symlinked non-glob prefix of a path pattern (e.g. /tmp/* -> /private/tmp/* on macOS)."""
+    """Resolve symlinked non-glob prefix of an absolute path pattern (e.g. /tmp/* -> /private/tmp/* on macOS).
+    Relative patterns (e.g. 'Steuern/*', 'geheim.pdf') stay relative so they match across roots and ZIP entries."""
     expanded = os.path.expanduser(pattern)
+    if not Path(expanded).is_absolute():
+        return expanded
     if not any(ch in expanded for ch in "*?["):
         try:
             return str(Path(expanded).resolve())
@@ -198,14 +202,27 @@ def _resolve_glob_prefix(pattern: str) -> str:
 def matches(path: Path, globs: list[str]) -> bool:
     s_raw = unicodedata.normalize("NFC", str(path))
     s_cmp = s_raw.casefold() if sys.platform == "darwin" else s_raw
+    name_raw = unicodedata.normalize("NFC", path.name)
+    name_cmp = name_raw.casefold() if sys.platform == "darwin" else name_raw
     for g in globs:
         pat_raw = unicodedata.normalize("NFC", _resolve_glob_prefix(g))
         pat_cmp = pat_raw.casefold() if sys.platform == "darwin" else pat_raw
+        is_rel = not pat_cmp.startswith("/")
+        has_glob = any(ch in pat_cmp for ch in "*?[")
         if fnmatch.fnmatchcase(s_cmp, pat_cmp):
             return True
-        # Bare directory entry (e.g. "~/Documents/Steuern") also matches files inside it
-        if not any(ch in pat_cmp for ch in "*?[") and (s_cmp == pat_cmp or s_cmp.startswith(pat_cmp.rstrip("/") + "/")):
-            return True
+        if is_rel:
+            if fnmatch.fnmatchcase(s_cmp, "*/" + pat_cmp):
+                return True
+            if "/" not in pat_cmp and fnmatch.fnmatchcase(name_cmp, pat_cmp):
+                return True
+        # Bare directory entry (e.g. "~/Documents/Steuern" or "Steuern") also matches files inside it
+        if not has_glob:
+            bare = pat_cmp.rstrip("/")
+            if s_cmp == bare or s_cmp.startswith(bare + "/"):
+                return True
+            if is_rel and (s_cmp.endswith("/" + bare) or ("/" + bare + "/") in s_cmp):
+                return True
     return False
 
 
@@ -239,6 +256,7 @@ def _luhn(digits: str) -> bool:
 
 
 def _iban_ok(iban: str) -> bool:
+    iban = iban.upper()
     s = iban[4:] + iban[:4]
     return int("".join(str(int(c, 36)) for c in s)) % 97 == 1
 
@@ -255,10 +273,10 @@ _PATTERNS = [
         r"|glpat-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}"
         r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
         r"|AKIA[0-9A-Z]{16}|hf_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,})"), None),
-    ("account_number", re.compile(r"\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,3})?\b"),
+    ("account_number", re.compile(r"\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,3})?\b", re.IGNORECASE),
      lambda m: _iban_ok(re.sub(r"[ -]", "", m))),
     ("card", re.compile(r"\b\d(?:[ -]?\d){12,18}\b"), lambda m: _luhn(re.sub(r"\D", "", m))),
-    ("other_pii", re.compile(r"\b756[.\s-]\d{4}[.\s-]\d{4}[.\s-]\d{2}\b"), None),  # Swiss AHV number
+    ("other_pii", re.compile(r"\b756(?:[.\s-]\d{4}[.\s-]\d{4}[.\s-]\d{2}|\d{10})\b"), None),  # Swiss AHV number (formatted or 13 digits)
     ("private_email", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b"), None),
     # international (+41 / 0041 / +43 (453) 14 ...) and Swiss national (079 555 12 34) numbers
     ("private_phone", re.compile(
@@ -436,6 +454,42 @@ def counts(value: str, label: str) -> bool:
     if label == "account_number":
         return False  # real IBANs are caught by checksum in regex_spans
     return True
+
+
+_SENSITIVE_SINGLE = re.compile(
+    r"\b(?:Lohnausweis|Lohnabrechnung|Veranlagungsverfügung|Steuererklärung|Betreibungsregisterauszug|"
+    r"Strafregisterauszug|Krankengeschichte|Arztbericht|Spitalaustrittsbericht|Austrittsbericht|"
+    r"Strafbefehl|Anklageschrift|ICD-?10(?:-GM)?)\b",
+    re.IGNORECASE,
+)
+_SENSITIVE_HEALTH = re.compile(
+    r"\b(?:Diagnose|Befund|Anamnese|Medikation|Dosierung|Therapie|Laborwerte|Blutbild|HbA1c|CRP|"
+    r"Arbeitsunfähigkeit|Krankschreibung|Überweisung|Patient(?:in)?|Hausarzt|Hausärztin|Spital|"
+    r"[A-TV-Z]\d{2}\.\d{1,2})\b",
+    re.IGNORECASE,
+)
+_SENSITIVE_FINANCE = re.compile(
+    r"\b(?:Bruttolohn|Nettolohn|AHV-Beitrag|BVG-Beitrag|ALV-Beitrag|Quellensteuer|"
+    r"Steuerbares\s+Einkommen|Steuerbares\s+Vermögen|Sozialhilfe|IV-Rente|Betreibungsregister)\b",
+    re.IGNORECASE,
+)
+_SENSITIVE_LEGAL = re.compile(
+    r"\b(?:Strafverfahren|Beschuldigte[rn]?|Angeklagte[rn]?|Verurteilte[rn]?|Staatsanwaltschaft|"
+    r"Freiheitsstrafe|Geldstrafe|Bewährung)\b",
+    re.IGNORECASE,
+)
+
+
+def sensitive_category(text: str) -> bool:
+    """Detect special-category personal data (Art. 5 lit. c revDSG / Art. 9 DSGVO: health, salary/tax,
+    social security, criminal/legal records) even when no person name or ID was detected."""
+    if _SENSITIVE_SINGLE.search(text):
+        return True
+    for rx in (_SENSITIVE_HEALTH, _SENSITIVE_FINANCE, _SENSITIVE_LEGAL):
+        hits = {m.group().casefold() for m in rx.finditer(text)}
+        if len(hits) >= 2:
+            return True
+    return False
 
 
 def company_imprint(text: str, hard: list[Span], eff: list[Span]) -> bool:

@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-from .core import SOFT_LABELS, Span, company_imprint, counts, public_contact, regex_spans, split_long
+from .core import SOFT_LABELS, Span, company_imprint, counts, public_contact, regex_spans, sensitive_category, split_long
 
 # account_number is not here: PII-Tracer gives it to product and error codes (E-42, AL1352, K-90385), which kept
 # harmless files local (eval/bench_gate.py). IBANs are caught by their checksum in core.regex_spans instead.
@@ -66,7 +66,15 @@ class Gate:
             return
         on_start()
         HOME.mkdir(mode=0o700, exist_ok=True)
-        with (HOME / "gate.log").open("ab") as log:
+        log_path = HOME / "gate.log"
+        try:
+            if log_path.exists() and log_path.stat().st_size > 2_000_000:
+                log_path.replace(HOME / "gate.log.1")
+        except OSError:
+            pass
+        fd = os.open(str(log_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        os.chmod(fd, 0o600)
+        with os.fdopen(fd, "ab") as log:
             proc = subprocess.Popen([sys.executable, "-m", "hybrid.gate"], stdin=subprocess.DEVNULL,
                                     stdout=log, stderr=log, start_new_session=True)
         deadline = time.time() + 900  # first start downloads 1.2 GB
@@ -134,6 +142,7 @@ def keep_local(text: str, hard: list[Span], found: list[Span]) -> bool:
         any(label not in SOFT_LABELS for _, _, label in hard)
         or any(label in STRONG_LABELS for _, _, label in eff)
         or len({label for _, _, label in eff}) >= 2
+        or sensitive_category(text)
     )
 
 

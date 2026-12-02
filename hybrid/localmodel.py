@@ -172,9 +172,22 @@ def start(repo: str = "") -> None:
 
 
 def stop() -> None:
+    global _proc
     st = _state()
-    if st and _pid_alive(st.get("pid")):
-        os.kill(st["pid"], signal.SIGTERM)
+    if _proc is not None and _proc.poll() is None:
+        _proc.terminate()
+        try:
+            _proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            _proc.kill()
+            _proc.wait(timeout=2)
+        _proc = None
+    elif st and _pid_alive(st.get("pid")) and _health(st) is not None:
+        # Only signal a PID from state if the authenticated health check confirms it is still our server (no PID reuse).
+        try:
+            os.kill(st["pid"], signal.SIGTERM)
+        except OSError:
+            pass
     STATE.unlink(missing_ok=True)
 
 
@@ -208,11 +221,23 @@ def _serve(repo: str, rev: str, port: str, ctx: str) -> int:
     path = snapshot_download(repo, revision=rev)
     child = subprocess.Popen([sys.executable, "-m", "mlx_vlm.server", "--model", path, "--host", "127.0.0.1",
                               "--port", port, "--max-kv-size", ctx])
-    signal.signal(signal.SIGTERM, lambda *_: (child.terminate(), sys.exit(0)))
-    while child.poll() is None and os.getppid() == parent:
-        time.sleep(2)
-    child.terminate()
-    return child.wait()
+    stopping = False
+
+    def _on_term(*_):
+        nonlocal stopping
+        stopping = True
+
+    signal.signal(signal.SIGTERM, _on_term)
+    while not stopping and child.poll() is None and os.getppid() == parent:
+        time.sleep(0.5)
+    if child.poll() is None:
+        child.terminate()
+        try:
+            child.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait(timeout=2)
+    return child.returncode if child.returncode is not None else 0
 
 
 if __name__ == "__main__":

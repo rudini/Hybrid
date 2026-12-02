@@ -11,9 +11,10 @@ rm -rf "$OUT_APP"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 
 # 1. Compile native Swift wrapper (Cocoa + WebKit)
-mkdir -p /tmp/hybrid-swift-cache
+SWIFT_CACHE="$(mktemp -d /tmp/hybrid-swift-cache.XXXXXX)"
+trap 'rm -rf "$SWIFT_CACHE"' EXIT
 swiftc -O \
-  -module-cache-path /tmp/hybrid-swift-cache \
+  -module-cache-path "$SWIFT_CACHE" \
   -framework Cocoa \
   -framework WebKit \
   "$MACOS_DIR/HybridApp.swift" \

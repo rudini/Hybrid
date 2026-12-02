@@ -360,6 +360,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 return self._json({"folders": [folder_card(r, True, lang) for r in roots] + [folder_card(p, False, lang) for p in extra],
                                    "config_path": str(core.CONFIG_PATH)})
             if path == "/audit":  # the full record of what left this Mac, newest first; shown locally only
+                app.prune_audit(cfg.get("history_days") or None)
                 entries, lines = [], []
                 if app.AUDIT_PATH.exists():
                     lines = app.AUDIT_PATH.read_text().splitlines()
@@ -378,7 +379,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                                    # standing rules the user must see before a file goes out, not after
                                    "strict": bool(cfg.get("strict_privacy")),
                                    "upload_anyway": len(cfg.get("upload_anyway") or []),
-                                   "save_history": bool(cfg.get("save_history", True))})
+                                   "save_history": bool(cfg.get("save_history", False))})
             nonce = secrets.token_urlsafe(16)
             lang = i18n.normalize_lang(cfg.get("language"))
             body = (PAGE.replace("__TOKEN__", token).replace("__NONCE__", nonce)
@@ -416,10 +417,18 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
 
         def do_POST(self):
             path = urlparse(self.path).path
-            if path not in ("/ask", "/upload", "/stop", "/settings", "/settings/test", "/folders", "/folders/choose", "/history/delete", "/new", "/public-names"):
+            if path not in ("/ask", "/upload", "/stop", "/settings", "/settings/test", "/folders", "/folders/choose", "/history/delete", "/audit/clear", "/new", "/public-names"):
                 return self.send_error(404)
             if not self._authorized():
                 return
+            if path == "/audit/clear":
+                if not runner.busy.acquire(blocking=False):
+                    return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
+                try:
+                    app.clear_audit()
+                    return self._json({"ok": True})
+                finally:
+                    runner.busy.release()
             if path == "/history/delete":
                 try:
                     data = self._body()
@@ -442,15 +451,17 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
             if path == "/upload":
                 return self._upload()
             if path == "/public-names":  # release a name for the user's own questions, or take the release back
-                if runner.busy.locked():
+                if not runner.busy.acquire(blocking=False):
                     return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
                 try:
                     data = self._body()
                     names = [n for n in cfg.get("public_names") or [] if n != str(data.get("remove") or "")]
                     apply_settings(cfg, {"public_names": [*names, str(data.get("add") or "")]})
+                    return self._json({"public_names": cfg["public_names"]})
                 except ValueError as exc:
                     return self._json({"error": str(exc)}, 400)
-                return self._json({"public_names": cfg["public_names"]})
+                finally:
+                    runner.busy.release()
             if path == "/new":  # a new conversation starts clean: no pseudonyms, sessions or attachments of the last one
                 try:
                     old = str(self._body().get("conv") or "")
