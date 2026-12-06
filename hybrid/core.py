@@ -60,6 +60,7 @@ DEFAULTS = {
     "language": "de",  # UI/TUI language: "de" (Deutsch) | "en" (English)
     "local_builtin": "",  # repo of a smaller built-in model the user chose; "" = the recommended (largest that fits)
     "local_mode": "network",  # "network": the server at local_url | "builtin": an MLX model hybrid downloads and runs here
+    "private_terms": [],  # terms always replaced (client names, code names) in all checked text; 4+ characters
     "public_names": [],  # names the user released: in the user's own question they go to the cloud as typed (web research)
     "save_private_history": False,  # Private-mode conversations are kept only when the user asks for it
     "save_history": False,  # opt-in (Privacy by Default): keep hybrid conversations in ~/.hybrid/conversations
@@ -268,6 +269,16 @@ def _iban_ok(iban: str) -> bool:
     return int("".join(str(int(c, 36)) for c in s)) % 97 == 1
 
 
+def _ahv_ok(ahv: str) -> bool:
+    """EAN-13 check digit of a Swiss AHV number (756.xxxx.xxxx.xC)."""
+    d = [int(c) for c in re.sub(r"\D", "", ahv)]
+    return (10 - sum(x * (3 if i % 2 else 1) for i, x in enumerate(d[:12])) % 10) % 10 == d[12]
+
+
+def _id_ok(value: str) -> bool:
+    return sum(c.isdigit() for c in value) >= 4 and len(value) <= 24
+
+
 def _phone_ok(phone: str) -> bool:
     digits = sum(c.isdigit() for c in phone)
     return (9 if phone.startswith("00") else 7) <= digits <= 15
@@ -283,7 +294,20 @@ _PATTERNS = [
     ("account_number", re.compile(r"\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,3})?\b", re.IGNORECASE),
      lambda m: _iban_ok(re.sub(r"[ -]", "", m))),
     ("card", re.compile(r"\b\d(?:[ -]?\d){12,18}\b"), lambda m: _luhn(re.sub(r"\D", "", m))),
-    ("other_pii", re.compile(r"\b756(?:[.\s-]\d{4}[.\s-]\d{4}[.\s-]\d{2}|\d{10})\b"), None),  # Swiss AHV number (formatted or 13 digits)
+    ("other_pii", re.compile(r"\b756(?:[.\s-]\d{4}[.\s-]\d{4}[.\s-]\d{2}|\d{10})\b"), _ahv_ok),  # Swiss AHV number (formatted or 13 digits)
+    # Context words (as in Presidio): IDs without a checksum we know (passport, ID card, insurance, tax, staff and
+    # patient numbers of CH/DE/AT) count only right after a word that names them. Group 1 is the value.
+    ("other_pii", re.compile(
+        r"(?i:\b(?:(?:Personal)?ausweis|Identitätskarte|ID-Karte|(?:Reise)?pass|Versicherten|Versicherungs|"
+        r"(?:Sozial|Renten)versicherungs|SV|Personal|Pers\.|Patienten|Mitglied(?:s)?)-?\s?(?:nummer|nr\.?|no\.?)"
+        r"|\b(?:Steuer-?ID|Steueridentifikationsnummer|IdNr\.?|KVNR|SVNR|AHV(?:-?Nr\.?|-?Nummer)?))\s*[:#]?\s*"
+        r"([A-Z0-9]*\d[A-Z0-9]*(?:[ ./-](?:[A-Z]*\d[A-Z0-9]*|[A-Z](?= \d)))*)"), _id_ok),
+    # Birth date after a word that says so: a date alone is not personal, a birth date is.
+    ("private_date", re.compile(
+        r"(?i:\b(?:geb\.|geboren(?:\s+am)?|Geburtsdatum|Geb\.-?Datum|DOB|date\s+of\s+birth|born(?:\s+on)?|"
+        r"née?\s+le|nat[oa]\s+il)\s*:?\s*)"
+        r"(\d{1,2}\.\s?\d{1,2}\.\s?\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}\.?\s?[A-ZÄÖÜa-zäöüéû]{3,}\.?\s\d{4}"
+        r"|[A-Z][a-z]{2,8}\.?\s\d{1,2},?\s\d{4})"), None),
     ("private_email", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b"), None),
     # international (+41 / 0041 / +43 (453) 14 ...) and Swiss national (079 555 12 34) numbers
     ("private_phone", re.compile(
@@ -533,12 +557,82 @@ def split_long(text: str, spans: list[Span], limit: int = 40) -> list[Span]:
 
 
 def regex_spans(text: str) -> list[Span]:
+    """Pattern hits; a pattern with a group (a context word before the value) gives only the value."""
     return [
-        (m.start(), m.end(), label)
+        (m.start(g), m.end(g), label)
         for label, rx, valid in _PATTERNS
+        for g in [1 if rx.groups else 0]
         for m in rx.finditer(text)
-        if valid is None or valid(m.group())
+        if valid is None or valid(m.group(g))
     ]
+
+
+# Column headers of a table (CSV, xlsx, pasted lists) whose cells are personal data (as presidio-structured):
+# a cell seen alone ("Keller", "Seestr. 4") has no context the detector could use.
+_COLUMNS = {
+    **dict.fromkeys(("vorname", "nachname", "familienname", "name, vorname", "vor- und nachname", "vollständiger name",
+                     "first name", "last name", "surname", "full name", "patient", "patientin"), "private_person"),
+    **dict.fromkeys(("geburtsdatum", "geb.-datum", "geb. datum", "geburtstag", "date of birth", "dob"), "private_date"),
+    **dict.fromkeys(("adresse", "strasse", "straße", "wohnadresse", "privatadresse", "address", "street"),
+                    "private_address"),
+    **dict.fromkeys(("e-mail", "email", "e-mail-adresse", "mail"), "private_email"),
+    **dict.fromkeys(("telefon", "tel.", "tel", "mobile", "mobil", "handy", "natel", "phone"), "private_phone"),
+    **dict.fromkeys(("ahv", "ahv-nr", "ahv-nr.", "ahv-nummer", "sozialversicherungsnummer", "svnr"), "other_pii"),
+    **dict.fromkeys(("iban", "kontonummer"), "account_number"),
+}
+
+
+def _cells(row: str, delim: str) -> list[tuple[int, int]]:
+    """(start, end) of each cell; a delimiter inside double quotes is part of the cell ("Tanner, Urs")."""
+    out, start, quoted = [], 0, False
+    for i, ch in enumerate(row):
+        if ch == '"':
+            quoted = not quoted
+        elif ch == delim and not quoted:
+            out.append((start, i))
+            start = i + 1
+    return out + [(start, len(row))]
+
+
+def _cell_fits(value: str, label: str) -> bool:
+    """A cell value that can be what its header says: a "Mobile" column of a price list holds ja/nein, not numbers."""
+    digits = sum(c.isdigit() for c in value)
+    if label == "private_phone":
+        return digits >= 7
+    if label == "private_email":
+        return "@" in value
+    if label == "private_person":
+        return digits == 0 and any(c.isalpha() for c in value)
+    if label == "private_address":
+        return any(c.isalpha() for c in value)
+    return digits > 0  # dates, AHV, IBAN
+
+
+def column_spans(text: str) -> list[Span]:
+    """Cells under a personal-data header, until a blank line or a sheet title ("## " from read_xlsx).
+    shortcut: a quoted cell with a line break in it ends the row early; use the csv module if such files matter."""
+    out: list[Span] = []
+    cols: dict[int, str] = {}
+    delim, pos = "", 0
+    for line in text.splitlines(keepends=True):
+        start, pos = pos, pos + len(line)
+        row = line.rstrip("\r\n")
+        if cols and row.strip() and not row.startswith("## "):
+            for i, (a, b) in enumerate(_cells(row, delim)):
+                cell = row[a:b]
+                if i in cols and (v := cell.strip().strip('"').strip()) and _cell_fits(v, cols[i]):
+                    at = start + a + cell.index(v)
+                    out.append((at, at + len(v), cols[i]))
+            continue
+        cols = {}
+        for d in ("\t", ";", ","):
+            cells = [row[a:b] for a, b in _cells(row, d)]
+            found = {i: _COLUMNS[k] for i, c in enumerate(cells)
+                     if (k := c.strip().strip('"').strip().rstrip(":").casefold()) in _COLUMNS}
+            if len(cells) >= 2 and found:
+                cols, delim = found, d
+                break
+    return out
 
 
 _SHORT = {

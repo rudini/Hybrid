@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-from .core import SOFT_LABELS, Span, company_imprint, counts, public_contact, regex_spans, sensitive_category, split_long
+from .core import _ORG_LEGAL, SOFT_LABELS, Span, column_spans, company_imprint, counts, public_contact, regex_spans, sensitive_category, split_long
 
 # account_number is not here: PII-Tracer gives it to product and error codes (E-42, AL1352, K-90385), which kept
 # harmless files local (eval/bench_gate.py). IBANs are caught by their checksum in core.regex_spans instead.
@@ -84,18 +84,18 @@ class Gate:
             time.sleep(0.3)
 
     def scan(self, text: str) -> tuple[list[Span], bool]:
-        """Return (spans, flagged). flagged means: the text as a whole must not leave the Mac."""
+        """Return (spans, flagged). flagged is "" or why the text as a whole must not leave the Mac."""
         resp = _request({"text": text})
         if "error" in resp:
             raise RuntimeError(resp["error"])
         return prepare(text, regex_spans(text), [tuple(s) for s in resp["spans"]])
 
 
-def prepare(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], bool]:
-    """From raw pattern and model spans to (spans to replace, keep local). Long enumerations are split;
+def prepare(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], str]:
+    """From raw pattern and model spans to (spans to replace, why it stays local or ""). Long enumerations are split;
     eval/bench_gate.py runs the same functions on the same raw spans."""
     hard, found = clean(text, hard, found)
-    return hard + found, keep_local(text, hard, found)
+    return hard + found, local_reason(text, hard, found)
 
 
 def clean(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], list[Span]]:
@@ -116,7 +116,8 @@ def clean(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], l
         if label == "private_person" and left_mid and not right_mid and (s == 1 or not text[s - 2].isalpha()):
             s -= 1
         out.append((s, e, label))
-    return hard, out
+    # Cells under a personal-data column header count like detector hits (same filters in effective()).
+    return hard, out + column_spans(text)
 
 
 def effective(text: str, hard: list[Span], found: list[Span]) -> list[Span]:
@@ -129,21 +130,40 @@ def effective(text: str, hard: list[Span], found: list[Span]) -> list[Span]:
                 eff.append((s, e, l))
     if company_imprint(text, hard, eff):
         eff = [(s, e, l) for s, e, l in eff if l not in ("private_address", "private_phone")]
-    return eff
+    return [x for x in eff if not business_line(text, x, hard, eff)]
+
+
+def business_line(text: str, span: Span, hard: list[Span], eff: list[Span]) -> bool:
+    """An address or phone on a line that names a firm (legal form) and no person or personal email: a supplier
+    list or a letterhead row, not a private record."""
+    s, e, label = span
+    if label not in ("private_address", "private_phone"):
+        return False
+    a, b = text.rfind("\n", 0, s) + 1, text.find("\n", e)
+    b = len(text) if b < 0 else b
+    on_line = lambda spans: [l for ss, ee, l in spans if a <= ss and ee <= b]
+    return (("organization" in on_line(hard) or bool(_ORG_LEGAL.search(text, a, b)))
+            and not {"private_person", "private_email", "private_date", "other_pii"} & set(on_line(eff)))
 
 
 def keep_local(text: str, hard: list[Span], found: list[Span]) -> bool:
+    return bool(local_reason(text, hard, found))
+
+
+def local_reason(text: str, hard: list[Span], found: list[Span]) -> str:
+    """Why the text stays local ("" = it may leave), naming the finding, like Presidio's analysis explanation."""
     # The model's sensitivity score is not used: on German texts it rated clean prose above patient
     # records (tests/eval_german.py). Rule instead: a key, card, IBAN or AHV pattern, any effective strong span
     # (real person, secret, street/PLZ address, private phone or personal email), or two distinct effective kinds
     # keep it local. Bare places, times, hotlines, role mailboxes and bare company imprints stay cloud-eligible.
+    if hard_hit := next((label for _, _, label in hard if label not in SOFT_LABELS), None):
+        return f"Muster: {hard_hit}"
     eff = effective(text, hard, found)
-    return (
-        any(label not in SOFT_LABELS for _, _, label in hard)
-        or any(label in STRONG_LABELS for _, _, label in eff)
-        or len({label for _, _, label in eff}) >= 2
-        or sensitive_category(text)
-    )
+    if strong := next((label for _, _, label in eff if label in STRONG_LABELS), None):
+        return f"Fund: {strong}"
+    if len(kinds := {label for _, _, label in eff}) >= 2:
+        return "Funde: " + ", ".join(sorted(kinds))
+    return "besondere Kategorie (Gesundheit, Lohn, Strafrecht)" if sensitive_category(text) else ""
 
 
 class _Model:

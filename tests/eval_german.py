@@ -106,7 +106,7 @@ for category, value in misses:
 false_flags = replaced = 0
 for text in CLEAN:
     spans, flagged = gate.scan(text)
-    false_flags += flagged
+    false_flags += bool(flagged)
     if spans:
         replaced += 1
         print(f"  clean text touched (flagged={flagged}):", [text[s:e] for s, e, _ in spans])

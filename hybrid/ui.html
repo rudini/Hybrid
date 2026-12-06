@@ -676,6 +676,13 @@
       <label class="check"><input type="checkbox" name="save_private_history"><span id="hist-private"></span></label>
       <p class="fine" id="hist-note"></p>
     </div>
+    <div class="set" role="group" aria-labelledby="terms-legend">
+      <h3 id="terms-legend"></h3>
+      <div class="attached" id="termlist"></div>
+      <div class="row"><input type="text" id="termnew" autocomplete="off" spellcheck="false" maxlength="80" aria-labelledby="terms-legend">
+        <button class="btn" type="button" id="termadd"></button><p class="msg" id="termmsg" role="status"></p></div>
+      <p class="fine" id="termnote"></p>
+    </div>
     <div class="set" role="group" aria-labelledby="public-legend">
       <h3 id="public-legend"></h3>
       <div class="attached" id="publiclist"></div>
@@ -918,6 +925,8 @@ function applyLang(lang) {
   $("mode-label").textContent = L("Wo es läuft", "Where it runs");
   sf.local_mode.options[0].textContent = L("Auf diesem Mac (eingebaut)", "On this Mac (built in)");
   sf.local_mode.options[1].textContent = L("Eigener Server (LM Studio, Ollama, Netzwerk)", "Your own server (LM Studio, Ollama, network)");
+  title($("terms-legend"), L("Immer ersetzen (eigene Begriffe)", "Always replace (your own terms)"));
+  $("termadd").textContent = L("Hinzufügen", "Add");
   title($("public-legend"), L("Freigegebene Namen (werden nicht ersetzt)", "Released names (not replaced)"));
   title($("rules-legend"), L("Weitere Regeln (nur in config.toml änderbar)", "More rules (change them in config.toml)"));
   title($("mcp-legend"), L("Tools (MCP-Server)", "Tools (MCP servers)"));
@@ -1808,6 +1817,24 @@ sf.local_url.addEventListener("change", () => {
   sf.local_api_key.placeholder = moved && savedKey ? L("neuer Server: der gespeicherte Key wird nicht übernommen", "new server: the saved key is not carried over")
     : savedKey ? L("gespeichert – leer lassen, um ihn zu behalten", "saved – leave empty to keep it") : L("kein Key gespeichert", "no key saved");
 });
+function showTerms(terms) {
+  $("termlist").replaceChildren(...terms.map((t) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "filechip"; b.textContent = t + "  ×";
+    b.setAttribute("aria-label", L(`${t} nicht mehr immer ersetzen`, `Stop always replacing ${t}`));
+    b.onclick = () => termApi({ remove: t });
+    return b;
+  }));
+  $("termnote").textContent = L("Kunden, Projekte, Codenamen: werden in allem, was an die Cloud geht, durch einen Platzhalter ersetzt, auch wenn das Gate sie nicht erkennt. Mindestens 4 Buchstaben oder Ziffern.",
+                                "Clients, projects, code names: replaced by a placeholder in everything that goes to the cloud, also where the gate does not recognise them. At least 4 letters or digits.");
+}
+async function termApi(body) {
+  const res = await api("/private-terms", body);
+  const r = await res.json();
+  $("termmsg").textContent = res.ok ? "" : r.error || "";
+  if (res.ok) { showTerms(r.private_terms || []); $("termnew").value = ""; }
+}
+$("termadd").onclick = () => { if ($("termnew").value.trim()) termApi({ add: $("termnew").value }); };
+$("termnew").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("termadd").click(); } });
 function showPublic(names) {
   PUBLIC = names;
   $("publiclist").replaceChildren(...names.map((n) => {
@@ -1959,6 +1986,7 @@ const fill = (c) => {
   $("devicenote").textContent = c.local_host ? L(`Läuft auf einem anderen Gerät (${c.local_host}): Es bekommt Ihre Dateien ungeschwärzt.`, `Runs on another device (${c.local_host}): it gets your files unredacted.`) : "";
   sf.save_private_history.checked = c.save_private_history === true;
   showPublic(c.public_names || []);
+  showTerms(c.private_terms || []);
   const R = c.rules || {}, yn = (b) => (b ? L("an", "on") : L("aus", "off"));
   $("rulesnote").textContent = L(
     `Strikter Modus (keine Websuche nach Dateizugriff): ${yn(R.strict)}. Ausnahmeliste, Dateien gehen ungeprüft an die Cloud: ${R.upload_anyway || 0} Muster. Sperrliste, Dateien bleiben immer lokal: ${R.always_local || 0} Muster. Unverschlüsseltes HTTP im Netzwerk erlaubt: ${yn(R.insecure_http)}. Aufbewahrung des Verlaufs: ${c.history_days ? c.history_days + " Tage" : "ohne Ablauf"}.`,

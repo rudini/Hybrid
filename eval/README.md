@@ -12,11 +12,11 @@ Ergebnisse landen in `eval/results/` (nicht im Repo); ein Stand vom 22.11.2026 l
 
 ## Daten
 
-**Eigener Generator** (`corpus.py`): 23 sensible und 21 unbedenkliche Dokumentvorlagen, jede mit zufälligen
+**Eigener Generator** (`corpus.py`): 23 sensible und 24 unbedenkliche Dokumentvorlagen, jede mit zufälligen
 Werten pro Instanz (gültige IBAN-, AHV- und Karten-Prüfsummen, Namen aus allen Sprachregionen, Adressen,
 Telefonnummern). Formate txt, md, csv, docx, pdf (mit Textebene), xlsx. Dazu schwierige Negativbeispiele
-(Fahrpläne, Impressum, Stelleninserat, Anlass mit Ort/Zeit) und sensible Dokumente ohne Namen
-(Pflegedokumentation mit Geburtsdatum und Adresse). 6 Vorlagen sind *held out*: sie kommen nur im Test-Split vor.
+(Fahrpläne, Impressum, Stelleninserat, Anlass mit Ort/Zeit, Lieferantenliste, Gerätetabelle mit Spalte «Mobile», leeres Formular mit «AHV-Nr.:») und sensible Dokumente ohne Namen
+(Pflegedokumentation mit Geburtsdatum und Adresse). 9 Vorlagen sind *held out*: sie kommen nur im Test-Split vor.
 
 **Vorhandene Daten** (`external.py`): [naeyn/nobody-pii-synth-de](https://huggingface.co/datasets/naeyn/nobody-pii-synth-de),
 Apache-2.0, synthetisch, Deutsch zuerst, mit Schweizer Adressformen, Datums-Fallen und reinen Negativbeispielen.

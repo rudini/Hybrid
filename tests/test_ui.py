@@ -401,6 +401,13 @@ with tempfile.TemporaryDirectory() as d:
     c2 = dict(core.DEFAULTS)
     ui.apply_settings(c2, {"public_names": [" Tom   Cruise ", "Tom Cruise", ""]}, Path(d) / "c.toml")
     assert c2["public_names"] == ["Tom Cruise"] and ui.tomllib.loads((Path(d) / "c.toml").read_text())["public_names"] == ["Tom Cruise"]
+    ui.apply_settings(c2, {"private_terms": [" Projekt   Falke ", "Projekt Falke", ""]}, Path(d) / "c.toml")
+    assert c2["private_terms"] == ["Projekt Falke"] and ui.tomllib.loads((Path(d) / "c.toml").read_text())["private_terms"] == ["Projekt Falke"]
+    try:
+        ui.apply_settings(c2, {"private_terms": ["X-1"]}, Path(d) / "c.toml")
+        raise AssertionError("a term the matcher cannot find must be refused")
+    except ValueError:
+        assert c2["private_terms"] == ["Projekt Falke"]
 print("ok")
 
 # names of sensitive files go out as [FILE_n] in the listing and in the question; harmless ones stay readable

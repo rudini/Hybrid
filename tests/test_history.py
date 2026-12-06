@@ -15,6 +15,19 @@ class RegexOnlyGate:
         return spans, bool(spans)
 
 
+# private_terms: replaced wherever they show up (any case or separators), also after a session reset
+with tempfile.TemporaryDirectory() as tmp:
+    terms_sess = app.Session({**load_config(), "private_terms": ["Projekt  Falke"]}, [Path(tmp).resolve()], RegexOnlyGate())
+    for _ in range(2):
+        out, n = terms_sess._redact("Stand projekt-falke und Projekt Falke.", [], "Test")
+        assert "alke" not in out and n == 2 and terms_sess.pseudo.restore(out).count("Projekt Falke") == 2, out
+        terms_sess.pseudo = app.Pseudonyms()  # what SessionRunner.reset_session does
+    # upload_anyway: not scanned, but the terms are still replaced
+    (Path(tmp) / "frei.txt").write_text("Bericht Projekt Falke")
+    terms_sess.cfg["upload_anyway"] = ["frei.txt"]
+    assert terms_sess.read_file("frei.txt").startswith("Bericht [PII_")
+
+
 with tempfile.TemporaryDirectory() as tmp:
     tmp_path = Path(tmp).resolve()
     orig_dir = history.HISTORY_DIR

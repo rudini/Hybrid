@@ -740,6 +740,11 @@ def read_xlsx(p: Path) -> str:
                 for row in ET.fromstring(_read_entry(z, name)).iter(f"{{{ns['m']}}}row"):
                     cells = []
                     for c in row.findall("m:c", ns):
+                        # an empty cell has no <c>: its reference ("C5") keeps later values in their column
+                        col = re.match(r"[A-Z]{1,3}", c.get("r") or "")
+                        idx = sum((ord(ch) - 64) * 26 ** k for k, ch in enumerate(reversed(col.group()))) - 1 if col else len(cells)
+                        if len(cells) < idx <= 16383:  # XFD is Excel's last column
+                            cells += [""] * (idx - len(cells))
                         v, kind = c.find("m:v", ns), c.get("t")
                         if kind == "s" and v is not None:
                             cells.append(shared[int(v.text)])
@@ -953,7 +958,7 @@ class Session:
         self.cfg, self.roots, self.gate = cfg, roots, gate  # gate is None in --local mode: nothing leaves
         self._lock = threading.RLock()
         self.pseudo = Pseudonyms()
-        self._scans: dict[tuple[str, float], tuple[str, int, bool]] = {}
+        self._scans: dict[tuple[str, float], tuple[str, int, str]] = {}
         self.found_in: dict[str, str] = {}  # placeholder -> where the gate first saw its value
         self._blocked_tokens: set[str] = set()  # [FILE_n] tokens for always_local files (never restored for remote host)
         self.sent: set[str] = set()  # placeholders that actually went to the cloud
@@ -996,6 +1001,10 @@ class Session:
 
     def _redact(self, text: str, spans, source: str) -> tuple[str, int]:
         with self._lock:
+            # private_terms: always replaced, also where the gate finds nothing (and after a session reset)
+            for term in self.cfg.get("private_terms") or []:
+                if (term := " ".join(str(term).split())) and term not in self.pseudo.token_of:
+                    self.pseudo.register("other_pii", term)
             before = len(self.pseudo.value_of)
             out = self.pseudo.redact(text, spans)
             for token in list(self.pseudo.value_of)[before:]:
@@ -1035,7 +1044,7 @@ class Session:
             with os.fdopen(fd, "a", encoding="utf-8") as f:
                 f.write(json.dumps(entry) + "\n")
 
-    def scan_file(self, p: Path, text: str) -> tuple[str, int, bool]:
+    def scan_file(self, p: Path, text: str) -> tuple[str, int, str]:
         key = (str(p), p.stat().st_mtime)
         with self._lock:
             cached = self._scans.get(key)
@@ -1242,17 +1251,19 @@ class Session:
             say(f"bleibt lokal (Scan-PDF): {p.name}")
             return (REFUSED_SCANNED_PDF_REMOTE if host else REFUSED_SCANNED_PDF).format(path=path)
         if matches(p, self.cfg["upload_anyway"]):
+            # not scanned, but private_terms and values already known in this conversation are still replaced
+            text, n = self._redact(text, [], p.name)
             say(f"an Cloud, ungeprüft (upload_anyway): {p.name}")
-            self.audit("read_file_unchecked", [str(p)], len(text), 0)
+            self.audit("read_file_unchecked", [str(p)], len(text), n)
             self._lock_fetch()
-            return self._release(text, f"Text aus {p.name} (ungeprüft, Ausnahmeliste)")
+            return self._release(text, f"Text aus {p.name} (ungeprüft, Ausnahmeliste)", n)
         try:
             out, n, flagged = self.scan_file(p, text)
         except Exception as exc:  # a file the gate cannot check counts as sensitive
             say(f"bleibt lokal (Gate-Fehler: {type(exc).__name__}): {p.name}")
             return REFUSED.format(path=path)
         if flagged:
-            say(f"bleibt lokal (sensibel): {p.name}")
+            say(f"bleibt lokal (sensibel{f': {flagged}' if isinstance(flagged, str) else ''}): {p.name}")
             return REFUSED.format(path=path)
         say(f"an Cloud: {p.name} ({n} Stellen ersetzt)")
         self.audit("read_file", [str(p)], len(out), n)

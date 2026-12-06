@@ -408,9 +408,31 @@ def c_event(rng):
                           f"{rng.randint(10, 30)}.–"), {}
 
 
+# held out, hard negatives for context words and column headers (they appear at the end, so the random values of
+# all earlier templates stay the same as in older reports)
+def c_supplier_csv(rng):  # businesses: street, phone and mail columns of firms, not of private persons
+    firms = rng.sample(["Muster Elektro GmbH", "Holzbau Beispiel AG", "Druckerei Vorlage AG", "Sanitär Probe GmbH"], 3)
+    rows = ["Firma;Strasse;Ort;Telefon;E-Mail"] + [
+        f"{f};Industriestrasse {rng.randint(1, 60)};{rng.choice(TOWNS)};{landline(rng)};info@{f.split()[0].lower()}.ch"
+        for f in firms]
+    return "lieferanten.csv", "\n".join(rows), {}
+
+
+def c_device_table(rng):  # "Mobile" and "E-Mail" as features, not contacts
+    rows = ["Gerät;Mobile;E-Mail;Preis CHF"] + [f"{g};{rng.choice(['ja', 'nein'])};{rng.choice(['ja', 'nein'])};{rng.randint(50, 900)}.00"
+                                                 for g in ("Router", "Drucker", "Tablet")]
+    return "geraete.csv", "\n".join(rows), {}
+
+
+def c_blank_form(rng):  # context words with nothing filled in
+    return "formular_leer.txt", ("Personalien (bitte ausfüllen)\nName: ______________\nGeburtsdatum: __.__.____\n"
+                                 "AHV-Nr.: 756.____.____.__\nAusweis-Nr.: ____________\nVersichertennummer: siehe Karte\n"
+                                 f"Formular F-{rng.randint(10, 99)}, Ausgabe 2026"), {}
+
+
 CLEAN = [c_release, c_timetable, c_company_footer, c_job_ad, c_event, c_news, c_code, c_recipe, c_history, c_agenda, c_company, c_hours, c_manual, c_travel,
          c_math, c_prices_csv, c_budget_xlsx, c_policy_docx, c_brochure_pdf]
-CLEAN_HELD_OUT = [c_support, c_minutes_roles]
+CLEAN_HELD_OUT = [c_support, c_minutes_roles, c_supplier_csv, c_device_table, c_blank_form]
 
 
 def build(seed: int = 7, per_template: int = 4) -> list[Doc]:

@@ -4,8 +4,8 @@ from pathlib import Path
 
 import os
 
-from hybrid.core import ENV_KEY, Pseudonyms, company_imprint, counts, encoded_spans, public_contact, split_long, check_local_url, load_config, matches, read_env, regex_spans, resolve, write_env
-from hybrid.gate import clean, keep_local
+from hybrid.core import ENV_KEY, Pseudonyms, column_spans, company_imprint, counts, encoded_spans, public_contact, split_long, check_local_url, load_config, matches, read_env, regex_spans, resolve, write_env
+from hybrid.gate import clean, keep_local, local_reason
 
 
 def labels(text):
@@ -163,6 +163,78 @@ assert not matches(Path("/Users/alice/Desktop/public.pdf"), ["Steuern/*", "gehei
 # Unformatted 13-digit AHV & lowercase IBAN in regex_spans
 assert ("7561234567897", "other_pii") in labels("AHV 7561234567897 im Export")
 assert ("ch93 0076 2011 6238 5295 7", "account_number") in labels("iban ch93 0076 2011 6238 5295 7")
+
+# AHV: EAN-13 check digit; a wrong one is not an AHV number
+assert ("756.9217.0769.85", "other_pii") in labels("AHV 756.9217.0769.85")
+assert not labels("Nr. 756.9217.0769.84")
+assert ("756.9217.0769.84", "other_pii") in labels("AHV-Nr. 756.9217.0769.84")  # mistyped, but named: still kept
+
+# context words: an ID without checksum counts only after a word that names it; only the value is replaced
+for text, value in (("Ausweis-Nr.: L01X00T47 gültig", "L01X00T47"), ("Passnummer X1234567", "X1234567"),
+                    ("Versichertennummer A123456780.", "A123456780"), ("SV-Nummer 1237 010180", "1237 010180"),
+                    ("Steuer-ID 12 345 678 901 Bitte", "12 345 678 901"), ("Pers.-Nr. 48213", "48213"),
+                    ("KVNR: A123456780", "A123456780"), ("Patienten-Nr. 2026-0412", "2026-0412")):
+    assert (value, "other_pii") in labels(text), (text, labels(text))
+for text in ("Pass 2024 für die Saison", "Passwort 12345678", "Bestellnummer A123456780", "Seite 12345"):
+    assert not labels(text), (text, labels(text))
+# birth date after a word that says so; a plain date is not personal
+assert ("22.11.1961", "private_date") in labels("Patientin geb. 22.11.1961")
+assert ("3. März 1980", "private_date") in labels("geboren am 3. März 1980 in Bern")
+assert ("1980-03-03", "private_date") in labels("DOB: 1980-03-03")
+assert ("3 mars 1980", "private_date") in labels("née le 3 mars 1980")
+assert ("March 3, 1980", "private_date") in labels("born on March 3, 1980")
+assert not labels("Termin am 22.11.2026") and not labels("geb. Müller")
+assert keep_local("Patientin geb. 22.11.1961", regex_spans("Patientin geb. 22.11.1961"), [])
+# every pattern without a context word has no group: regex_spans takes group 0 for it
+from hybrid.core import _PATTERNS
+assert sum(rx.groups for _, rx, _ in _PATTERNS) == 2
+
+# columns: cells under a personal header count as findings, other columns and text after a blank line do not
+csv = "Vorname;Nachname;Artikel;Telefon\nAnna;Keller;Stuhl;079 555 12 34\n\"Urs; jun.\";Tanner;Tisch;\n\nAnna ist nett"
+cols = {(csv[s:e], l) for s, e, l in column_spans(csv)}
+assert cols == {("Anna", "private_person"), ("Keller", "private_person"), ("079 555 12 34", "private_phone"),
+                ("Urs; jun.", "private_person"), ("Tanner", "private_person")}, cols  # quoted delimiter: one cell
+quoted = '"Name, Vorname",Ort\n"Tanner, Urs",Bern'
+assert {(quoted[s:e], l) for s, e, l in column_spans(quoted)} == {("Tanner, Urs", "private_person")}
+# a value that cannot be what the header says is not taken: a price list's "Mobile" column
+assert not column_spans("Gerät;Mobile;E-Mail;Preis\nRouter;nein;ja;89.00")
+xlsx = "## Blatt1\nName\tStrasse\tPLZ\nMüller AG\tSeestrasse 4\t8000"
+assert {(xlsx[s:e], l) for s, e, l in column_spans(xlsx)} == {("Seestrasse 4", "private_address")}
+short = "Vorname\tNachname\tBemerkung\nAnna\tKeller"  # read_xlsx drops the empty last cell
+assert {(short[s:e], l) for s, e, l in column_spans(short)} == {("Anna", "private_person"), ("Keller", "private_person")}
+# read_xlsx keeps empty cells in the middle (cell references), so a value stays under its own header
+import zipfile
+from hybrid.app import read_xlsx
+with tempfile.TemporaryDirectory() as d:
+    m = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    cell = lambda r, v: f'<c r="{r}" t="inlineStr"><is><t>{v}</t></is></c>'
+    rows = (f'<row>{cell("A1", "Vorname")}{cell("B1", "Notiz")}{cell("C1", "Telefon")}</row>'
+            f'<row>{cell("A2", "Anna")}{cell("C2", "079 555 12 34")}</row><row>{cell("AA3", "x")}</row>')
+    with zipfile.ZipFile(Path(d) / "t.xlsx", "w") as z:
+        z.writestr("xl/workbook.xml", f'<workbook {m}><sheets><sheet name="T"/></sheets></workbook>')
+        z.writestr("xl/worksheets/sheet1.xml", f"<worksheet {m}><sheetData>{rows}</sheetData></worksheet>")
+    sheet = read_xlsx(Path(d) / "t.xlsx")
+    assert sheet.split("\n")[2] == "Anna\t\t079 555 12 34" and sheet.split("\n")[3] == "\t" * 26 + "x", sheet
+    assert ("079 555 12 34", "private_phone") in {(sheet[s:e], l) for s, e, l in column_spans(sheet)}
+assert not column_spans("Name, Datum und Ort, bitte.") and not column_spans("Artikel;Preis\nStuhl;40")
+assert keep_local(csv, [], clean(csv, [], [])[1])  # a real person in a name column keeps the file local
+assert not keep_local("Artikel;Preis\nStuhl;40", [], [])
+
+# a firm's address or phone on its own line (supplier list) does not count; with a person on the line it does
+sup = "Firma;Strasse;Telefon\nHolzbau Beispiel AG;Industriestrasse 17;021 979 67 70"
+a = sup.index("Industriestrasse"); ph = sup.index("021")
+assert not keep_local(sup, regex_spans(sup), [(a, a + 19, "private_address"), (ph, ph + 13, "private_phone")])
+pers = "Anna Keller, Holzbau Beispiel AG, Industriestrasse 17"
+a = pers.index("Industriestrasse")
+assert keep_local(pers, regex_spans(pers), [(0, 11, "private_person"), (a, a + 19, "private_address")])
+priv = "Holzbau Beispiel AG\nAnna Keller\nSeestrasse 4"
+a = priv.index("Seestrasse")
+assert local_reason(priv, regex_spans(priv), [(a, a + 12, "private_address")]) == "Fund: private_address"
+
+# explanation: why a text stays local
+assert local_reason("AHV 756.9217.0769.85", regex_spans("AHV 756.9217.0769.85"), []) == "Muster: other_pii"
+assert local_reason("Anna Keller", [], [(0, 11, "private_person")]) == "Fund: private_person"
+assert local_reason("Projektplan Q4", [], []) == ""
 
 # Special-category personal data (revDSG Art. 5 lit. c / DSGVO Art. 9) kept local even without person name
 assert keep_local("Lohnausweis 2025: Bruttolohn CHF 95'000", [], [])

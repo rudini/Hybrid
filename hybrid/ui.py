@@ -65,6 +65,7 @@ def public_settings(cfg: dict) -> dict:
             "save_private_history": bool(cfg.get("save_private_history")),
             "local_host": core.remote_host(cfg["local_url"]), "local_api_key_env": bool(os.environ.get(core.ENV_KEY)),
             "public_names": list(cfg.get("public_names") or []),
+            "private_terms": list(cfg.get("private_terms") or []),
             "rules": {"strict": bool(cfg.get("strict_privacy")), "upload_anyway": len(cfg.get("upload_anyway") or []),
                       "always_local": len(cfg.get("always_local") or []), "insecure_http": bool(cfg.get("allow_insecure_http"))},
             "language": i18n.normalize_lang(cfg.get("language")),
@@ -274,6 +275,11 @@ def _apply_settings(cfg: dict, data: dict, path: Path) -> bool:
     if "public_names" in data:  # released by the user, one click each; kept short and plain
         names = [" ".join(str(x).split())[:80] for x in data["public_names"]] if isinstance(data["public_names"], list) else []
         new["public_names"] = list(dict.fromkeys(n for n in names if n))[:200]
+    if "private_terms" in data:  # always replaced; the loose matcher needs 4 letters or digits
+        terms = [" ".join(str(x).split())[:80] for x in data["private_terms"]] if isinstance(data["private_terms"], list) else []
+        if short := [t for t in terms if t and len(re.sub(r"[\W_]", "", t)) < 4]:
+            raise ValueError(f"Zu kurz, mindestens 4 Buchstaben oder Ziffern: {short[0]}")
+        new["private_terms"] = list(dict.fromkeys(t for t in terms if t))[:200]
     for k in ("save_history", "save_private_history"):
         if k in data:
             new[k] = data[k] is True
@@ -584,6 +590,18 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                     names = [n for n in cfg.get("public_names") or [] if n != str(data.get("remove") or "")]
                     apply_settings(cfg, {"public_names": [*names, str(data.get("add") or "")]})
                     return self._json({"public_names": cfg["public_names"]})
+                except ValueError as exc:
+                    return self._json({"error": str(exc)}, 400)
+                finally:
+                    runner.busy.release()
+            if path == "/private-terms":  # a term always replaced (client, code name), or taken off the list
+                if not runner.busy.acquire(blocking=False):
+                    return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
+                try:
+                    data = self._body()
+                    terms = [t for t in cfg.get("private_terms") or [] if t != str(data.get("remove") or "")]
+                    apply_settings(cfg, {"private_terms": [*terms, str(data.get("add") or "")]})
+                    return self._json({"private_terms": cfg["private_terms"]})
                 except ValueError as exc:
                     return self._json({"error": str(exc)}, 400)
                 finally:
