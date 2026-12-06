@@ -49,11 +49,16 @@ CLOUD_STATUS_CMD = {
     "codex": ["codex", "login", "status"],
 }
 _AUTH_ERR_RE = re.compile(
-    r"not logged in|logged out|login required|please (?:run )?(?:codex login|claude auth login|log ?in|sign ?in)"
-    r"|unauthenticated|unauthorized|authentication (?:failed|required|error)|invalid api key"
-    r"|no (?:active )?credentials|token (?:has )?expired|\b401\b",
+    r"not logged in|logged out|login required|please (?:run )?(?:codex login|claude auth login|/login|log ?in|sign ?in)"
+    r"|unauthenticated|unauthorized|authentication[_ ](?:failed|required|error)|invalid api key"
+    r"|no (?:active )?credentials|(?:token|session) (?:has )?expired|failed to authenticate|\b401\b"
+    r"|oauth[^\n]*(?:expired|refresh|invalid|failed|error)"
+    r"|(?:refresh|bearer|access|oauth)\s+token[^\n]*(?:expired|invalid|revoked|failed)"
+    r"|failed to refresh[^\n]*token|invalid_grant|token_expired|re-?authenticate",
     re.IGNORECASE,
 )
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+_HTTPS_URL_RE = re.compile(r"https://[^\s\"'<>)\]]+")
 
 
 def is_auth_error(text: str) -> bool:
@@ -75,15 +80,182 @@ def cloud_auth_status(cloud: str) -> tuple[bool | None, str]:
         return None, ""
     try:
         r = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=4,
+            cmd, capture_output=True, text=True, timeout=8,
             stdin=subprocess.DEVNULL, cwd=tempfile.gettempdir(), env=_clean_env(),
         )
     except (OSError, subprocess.TimeoutExpired):
         return None, ""
     out = (r.stdout + "\n" + r.stderr).strip()
+    try:
+        parsed = json.loads(r.stdout.strip()) if r.stdout.strip().startswith("{") else None
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict) and parsed.get("loggedIn") is False:
+        return False, out[:200]
     if r.returncode != 0 or is_auth_error(out):
         return False, out[:200]
     return True, out[:200]
+
+
+class CloudLoginManager:
+    """Run a cloud CLI login command (e.g. `claude auth login`) in the background for the UI."""
+
+    def __init__(self, timeout: float = 300.0) -> None:
+        self._timeout = timeout
+        self._lock = threading.Lock()
+        self._proc: subprocess.Popen | None = None
+        self._timer: threading.Timer | None = None
+        self._state: str = "idle"
+        self._cloud: str = ""
+        self._url: str = ""
+        self._detail: str = ""
+        self._cancelled: bool = False
+        self._timed_out: bool = False
+
+    def _snapshot(self, target_cloud: str = "") -> dict:
+        if target_cloud and self._state != "running" and self._cloud != target_cloud:
+            cmd = CLOUD_LOGIN_CMD.get(target_cloud, [target_cloud])
+            return {
+                "state": "idle",
+                "cloud": target_cloud,
+                "url": "",
+                "detail": "",
+                "login_cmd": " ".join(cmd),
+            }
+        cloud = self._cloud or target_cloud
+        cmd = CLOUD_LOGIN_CMD.get(cloud, [cloud]) if cloud else []
+        return {
+            "state": self._state,
+            "cloud": cloud,
+            "url": self._url,
+            "detail": self._detail,
+            "login_cmd": " ".join(cmd),
+        }
+
+    def start(self, cloud: str) -> dict:
+        cmd = CLOUD_LOGIN_CMD.get(cloud)
+        if not cmd:
+            raise ValueError(f"Unbekannte Online-KI: {cloud}")
+        if not shutil.which(cmd[0]):
+            raise ValueError(f"`{cmd[0]}` ist nicht installiert oder nicht im PATH.")
+        old_proc: subprocess.Popen | None = None
+        with self._lock:
+            if self._state == "running" and self._cloud == cloud and self._proc and self._proc.poll() is None:
+                return self._snapshot(cloud)
+            old_proc = self._proc
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            self._proc = None
+            self._cancelled = False
+            self._timed_out = False
+        if old_proc is not None:
+            stop(old_proc)
+        proc = subprocess.Popen(
+            cmd,
+            cwd=tempfile.gettempdir(),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            env=_clean_env(),
+        )
+        with self._lock:
+            self._proc = proc
+            self._cloud = cloud
+            self._state = "running"
+            self._url = ""
+            self._detail = ""
+            timer = threading.Timer(self._timeout, self._on_timeout, args=(proc,))
+            timer.daemon = True
+            timer.start()
+            self._timer = timer
+            snap = self._snapshot(cloud)
+        t = threading.Thread(target=self._watch, args=(proc, cloud), daemon=True)
+        t.start()
+        return snap
+
+    def _on_timeout(self, proc: subprocess.Popen) -> None:
+        with self._lock:
+            if self._proc is not proc or self._state != "running":
+                return
+            self._timed_out = True
+        stop(proc)
+
+    def _watch(self, proc: subprocess.Popen, cloud: str) -> None:
+        lines: list[str] = []
+        try:
+            if proc.stdout is not None:
+                for raw in proc.stdout:
+                    clean = _ANSI_RE.sub("", raw.decode("utf-8", "replace")).strip()
+                    if not clean:
+                        continue
+                    lines.append(clean)
+                    if len(lines) > 20:
+                        lines = lines[-20:]
+                    m = _HTTPS_URL_RE.search(clean)
+                    if m:
+                        candidate = m.group(0).rstrip(".,;:!?)\"'\\")
+                        if not candidate.startswith(("https://127.0.0.1", "https://localhost")):
+                            with self._lock:
+                                if self._proc is proc and not self._url:
+                                    self._url = candidate
+        except OSError:
+            pass
+        finally:
+            if proc.stdout is not None:
+                try:
+                    proc.stdout.close()
+                except OSError:
+                    pass
+        code = proc.wait()
+        detail = "\n".join(lines[-3:])[:300]
+        with self._lock:
+            if self._proc is not proc:
+                return
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            self._proc = None
+            if self._cancelled:
+                self._state = "cancelled"
+                self._detail = ""
+            elif self._timed_out:
+                self._state = "timeout"
+                self._detail = detail
+            elif code == 0:
+                self._state = "ok"
+                self._detail = ""
+            else:
+                self._state = "error"
+                self._detail = detail or f"Beendet mit Code {code}"
+
+    def cancel(self) -> dict:
+        proc: subprocess.Popen | None = None
+        with self._lock:
+            if self._state == "running" and self._proc is not None:
+                self._cancelled = True
+                proc = self._proc
+                if self._timer is not None:
+                    self._timer.cancel()
+                    self._timer = None
+            snap = self._snapshot()
+        if proc is not None:
+            stop(proc)
+        with self._lock:
+            if self._cancelled:
+                self._state = "cancelled"
+            return self._snapshot()
+
+    def status(self, cloud: str = "", *, check: bool = False) -> dict:
+        with self._lock:
+            snap = self._snapshot(cloud)
+        if check and snap["state"] != "running" and snap["cloud"]:
+            auth_ok, detail = cloud_auth_status(snap["cloud"])
+            snap["logged_in"] = auth_ok
+            if auth_ok is False and not snap["detail"] and detail:
+                snap["detail"] = detail
+        return snap
 READ_CHARS = 20000  # per read_file call of the local model; it pages through longer files
 MAX_STEPS = 25
 IMAGE_MIMES = {
@@ -1196,7 +1368,12 @@ class Session:
                     label = f"{alias}/{p.relative_to(root)}"
                     break
             shown_paths.append(unicodedata.normalize("NFC", label))
-        listing = "\n".join(shown_paths) or "(no files)"
+        # An empty result names the connected folders: patterns like **/<folder>/** never match a root's own name.
+        listing = "\n".join(shown_paths) or (
+            "(no files) Connected folders: " + ", ".join(r.name for r in self.roots)
+            + ". Patterns are relative to these folders; try **/*." if self.roots
+            else "(no files) No folder is connected. Ask the user to connect one."
+        )
         spans = name_spans(self.gate, listing)  # file & folder names carry names too
         out, n = self._redact(listing, spans, "Dateiliste")
         self.audit("list_files", [pattern], len(out), n)
@@ -2037,7 +2214,7 @@ def run_cloud(cmd: list[str], cwd: str, restore, out=_stdout, on_tool=None, on_s
     if on_start:
         on_start(proc)  # lets the UI stop a run
     try:
-        return _stream(proc, cmd, cwd, restore, out, on_tool, on_model=on_model)
+        return _stream(proc, cmd, cwd, restore, out, on_tool, on_model=on_model, on_stderr=on_stderr)
     except BaseException:  # Ctrl-C or an error here: do not leave the agent running on its own
         stop(proc)
         raise
@@ -2062,7 +2239,7 @@ def run_cloud(cmd: list[str], cwd: str, restore, out=_stdout, on_tool=None, on_s
                 pass
 
 
-def _stream(proc, cmd, cwd, restore, out, on_tool, on_model=None) -> int:
+def _stream(proc, cmd, cwd, restore, out, on_tool, on_model=None, on_stderr=None) -> int:
     held = ""
 
     def emit(text: str, final: bool = False) -> None:
@@ -2131,9 +2308,22 @@ def _stream(proc, cmd, cwd, restore, out, on_tool, on_model=None) -> int:
                     if isinstance(block, dict) and block.get("tool_use_id") in searches:
                         urls = re.findall(r'"url":\s*"(https?://[^"\s]+)"', json.dumps(block.get("content")).replace('\\"', '"'))
                         on_tool("WebSearchResult", {"urls": list(dict.fromkeys(urls))[:8]})
+            elif ev.get("type") == "error":
+                err_obj = ev.get("error")
+                err_msg = str(
+                    (err_obj.get("message") if isinstance(err_obj, dict) else err_obj)
+                    or ev.get("message")
+                    or "claude reported an error"
+                )
+                say(err_msg)
+                if on_stderr:
+                    on_stderr(err_msg + "\n")
             elif ev.get("type") == "result":
                 if ev.get("is_error"):
-                    say(ev.get("result") or "claude reported an error")
+                    err_msg = str(ev.get("result") or "claude reported an error")
+                    say(err_msg)
+                    if on_stderr:
+                        on_stderr(err_msg + "\n")
                 else:
                     res_txt = str(ev.get("result") or "")
                     if res_txt:
@@ -2144,9 +2334,9 @@ def _stream(proc, cmd, cwd, restore, out, on_tool, on_model=None) -> int:
                             emit(res_txt[len(msg_streamed):])
                             msg_streamed = res_txt
     elif cmd[0] == "agy":
-        return _stream_agy(proc, Path(cwd), emit, on_tool, on_model=on_model)
+        return _stream_agy(proc, Path(cwd), emit, on_tool, on_model=on_model, on_stderr=on_stderr)
     elif cmd[0] == "codex" and "--json" in cmd:
-        return _stream_codex(proc, Path(cwd), emit, on_tool, on_model=on_model)
+        return _stream_codex(proc, Path(cwd), emit, on_tool, on_model=on_model, on_stderr=on_stderr)
     else:
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
         while chunk := os.read(proc.stdout.fileno(), 4096):
@@ -2155,7 +2345,7 @@ def _stream(proc, cmd, cwd, restore, out, on_tool, on_model=None) -> int:
     return proc.wait()
 
 
-def _stream_codex(proc, workdir: Path, emit, on_tool, on_model=None) -> int:
+def _stream_codex(proc, workdir: Path, emit, on_tool, on_model=None, on_stderr=None) -> int:
     """Parse `codex exec --json` JSONL events: persist thread_id for scoped resume, audit tool/web events,
     and stream agent_message text cleanly."""
     seen: set[str] = set()
@@ -2208,12 +2398,22 @@ def _stream_codex(proc, workdir: Path, emit, on_tool, on_model=None) -> int:
                 if urls:
                     on_tool("WebSearchResult", {"urls": urls})
         elif etype == "error" and ev.get("message"):
-            say(str(ev["message"])[:300])
+            err_msg = str(ev["message"])
+            say(err_msg[:300])
+            if on_stderr:
+                on_stderr(err_msg + "\n")
+        elif etype == "turn.failed":
+            err_obj = ev.get("error")
+            err_msg = str((err_obj.get("message") if isinstance(err_obj, dict) else err_obj) or ev.get("message") or "")
+            if err_msg:
+                say(err_msg[:300])
+                if on_stderr:
+                    on_stderr(err_msg + "\n")
     emit("", final=True)
     return proc.wait()
 
 
-def _stream_agy(proc, workdir: Path, emit, on_tool, on_model=None) -> int:
+def _stream_agy(proc, workdir: Path, emit, on_tool, on_model=None, on_stderr=None) -> int:
     """agy stream-json: init, step_update (text_delta, tool steps), result. Stops the run when the guard hooks
     are not in effect: no PreInvocation marker by the first tool step, or a tool the guard blocks that ran."""
     from .agy_hook import decide, hybrid_tool_call
@@ -2290,7 +2490,10 @@ def _stream_agy(proc, workdir: Path, emit, on_tool, on_model=None) -> int:
         if ev.get("event") == "result":
             res = ev.get("result") or {}
             if res.get("status") not in (None, "SUCCESS"):
-                say((res.get("error") or res["status"])[:300])
+                err_msg = str(res.get("error") or res["status"])
+                say(err_msg[:300])
+                if on_stderr:
+                    on_stderr(err_msg + "\n")
             elif res_txt := str(res.get("response") or ""):
                 # Reconcile if agy stopped emitting text_delta chunks early or sent the text only in result.response
                 if not msg_streamed:

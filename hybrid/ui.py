@@ -406,6 +406,7 @@ class _LoopbackServer(ThreadingHTTPServer):
 def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: bool = True, ready=None) -> None:
     token = secrets.token_urlsafe(24)
     runner = SessionRunner(cfg, session, gate, mcp_url, workdir)
+    login_mgr = app.CloudLoginManager()
     # Uploads go from the browser to this Mac only; the tools then treat them like any other file behind the gate.
     started_with = list(session.roots)  # chosen at launch (folder + --dir): may always be connected again
     # Not in the system temp dir: sandboxed shell commands of cloud CLIs (Antigravity auto mode) may read that.
@@ -443,10 +444,17 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
         def do_GET(self):
             path = urlparse(self.path).path
             is_hist_item = path.startswith("/history/") and len(path) > len("/history/")
-            if path not in ("/", "/settings", "/settings/models", "/extensions", "/local/status", "/info", "/audit", "/folders", "/history") and not is_hist_item:
+            if path not in ("/", "/settings", "/settings/models", "/extensions", "/local/status", "/auth/status", "/info", "/audit", "/folders", "/history") and not is_hist_item:
                 return self.send_error(404)
             if not self._authorized():
                 return
+            if path == "/auth/status":
+                qs = parse_qs(urlparse(self.path).query)
+                cloud = (qs.get("cloud") or [str(cfg.get("cloud") or "")])[0]
+                if cloud not in CLOUDS:
+                    return self.send_error(400)
+                check = (qs.get("check") or [""])[0] == "1"
+                return self._json(login_mgr.status(cloud, check=check))
             if path == "/history":
                 return self._json({
                     "conversations": history.list_conversations(max_age_days=cfg.get("history_days") or None),
@@ -538,10 +546,26 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
 
         def do_POST(self):
             path = urlparse(self.path).path
-            if path not in ("/ask", "/upload", "/stop", "/settings", "/settings/test", "/folders", "/folders/choose", "/history/delete", "/audit/clear", "/new", "/public-names", "/private-terms", "/extensions", "/extensions/test"):
+            if path not in ("/ask", "/upload", "/stop", "/settings", "/settings/test", "/auth/login", "/auth/cancel", "/folders", "/folders/choose", "/history/delete", "/audit/clear", "/new", "/public-names", "/private-terms", "/extensions", "/extensions/test"):
                 return self.send_error(404)
             if not self._authorized():
                 return
+            if path == "/auth/login":
+                if runner.busy.locked():
+                    return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
+                try:
+                    data = self._body()
+                except ValueError:
+                    return self.send_error(400)
+                cloud = str(data.get("cloud") or cfg.get("cloud") or "")
+                if cloud not in CLOUDS:
+                    return self._json({"error": f"Unbekannte Online-KI: {cloud}"}, 400)
+                try:
+                    return self._json(login_mgr.start(cloud))
+                except (ValueError, OSError) as exc:
+                    return self._json({"error": str(exc)}, 400)
+            if path == "/auth/cancel":
+                return self._json(login_mgr.cancel())
             if path == "/audit/clear":
                 if not runner.busy.acquire(blocking=False):
                     return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
@@ -726,6 +750,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
     try:
         server.serve_forever()
     finally:
+        login_mgr.cancel()
         runner.stop()
         runner.uninstall_hooks()
         server.server_close()

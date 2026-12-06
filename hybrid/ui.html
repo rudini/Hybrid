@@ -173,6 +173,8 @@
   .status > div, .status .row { display: flex; align-items: flex-start; gap: var(--s-2); line-height: 1.4; }
   .status button.row { border: 0; background: transparent; padding: 0; text-align: left; font-size: inherit; font-weight: var(--w-ui); color: var(--text); }
   body.private .status .cloudrow { color: var(--safe); }
+  .status .cloudrow.authbad { color: var(--warn); cursor: pointer; }
+  .status .cloudrow.authbad:hover { text-decoration: underline; }
   .status .warnrow { color: var(--warn); }
   .status button.row, .alert details > summary, .check { min-height: 24px; }
   .topbar { display: none; }
@@ -405,6 +407,8 @@
   .alert strong svg, .notice strong svg { width: var(--i-s); height: var(--i-s); }
   .notice p { color: var(--muted); }
   .alert details { font-size: var(--t-xs); color: var(--muted); }
+  .alert .act, .notice .act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-2); }
+  .alert .authlink, .notice .authlink { font-size: var(--t-xs); color: var(--text); text-decoration: underline; }
   .alert > :not(.spot) { grid-column: 2; }
   .notice > * { grid-column: 1 / -1; }
 
@@ -648,6 +652,7 @@
         <label class="field"><span>Modell (optional)</span><select id="cloudpick"></select><input type="text" name="cloud_model" autocomplete="off" spellcheck="false" hidden></label>
       </div>
       <p class="fine" id="cloudhelp">Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text – ausser Dateien auf Ihrer Ausnahmeliste (siehe «Weitere Regeln»). Sobald Dateiinhalte im Gespräch sind, öffnen Claude und Antigravity keine Webseiten mehr; OpenCode öffnet nie Webseiten; Codex hat keine solche Sperre. Codex, OpenCode und Antigravity sind experimentell. «Standardmodell» überlässt die Wahl dem Dienst; ein eigener Modellname lautet bei OpenCode anbieter/modell. Ein Wechsel von Dienst oder Modell beginnt ein neues Gespräch.</p>
+      <div class="row" id="cloudauthrow"><button class="btn" type="button" id="cloudlogin">Neu anmelden</button><button class="btn" type="button" id="cloudcancel" hidden>Abbrechen</button><p class="msg" id="cloudauthmsg" role="status"></p></div>
     </div>
     <div class="set" role="group" aria-labelledby="local-legend">
       <h3 id="local-legend">Lokales Modell (liest Ihre Dateien)</h3>
@@ -1232,6 +1237,80 @@ function addTurn(question) {
     }
     alerts.append(box);
   };
+  const authAlert = (cloud, loginCmd) => {
+    setCloudAuthBadge(false, cloud);
+    const label = CLOUDS[cloud] || cloud;
+    const box = document.createElement("div"); box.className = "alert"; box.setAttribute("role", "alert");
+    box.innerHTML = SPOT_UNPLUGGED
+      + `<strong>${ICON.warn}<span></span></strong><p></p>`
+      + `<p class="msg" role="status" hidden></p>`
+      + `<a class="authlink" target="_blank" rel="noopener noreferrer" hidden></a>`
+      + `<div class="act"><button class="btn primary" type="button" data-login></button><button class="btn" type="button" data-cancel hidden></button><button class="btn" type="button" data-retry></button></div>`;
+    const titleEl = box.querySelector("strong span");
+    const descEl = box.querySelector("p");
+    const msgEl = box.querySelector(".msg");
+    const linkEl = box.querySelector(".authlink");
+    const loginBtn = box.querySelector("[data-login]");
+    const cancelBtn = box.querySelector("[data-cancel]");
+    const retryBtn = box.querySelector("[data-retry]");
+    titleEl.textContent = L(`Anmeldung bei ${label} abgelaufen`, `${label} sign-in required`);
+    descEl.textContent = L(
+      `Die Sitzung bei ${label} ist abgelaufen oder nicht angemeldet. Melden Sie sich im Browser neu an – danach wird Ihre Frage automatisch nochmals gestellt.`,
+      `Your ${label} session expired or is not signed in. Sign in again in your browser — your question will then be asked again automatically.`
+    );
+    loginBtn.textContent = L(`Bei ${label} anmelden`, `Sign in to ${label}`);
+    cancelBtn.textContent = L("Abbrechen", "Cancel");
+    retryBtn.textContent = L("Nochmals fragen", "Ask again");
+    linkEl.textContent = L("Anmeldeseite im Browser öffnen", "Open sign-in page in browser");
+    if (loginCmd) {
+      const d = document.createElement("details");
+      d.innerHTML = `<summary>${L("Alternative über Terminal", "Terminal fallback")}</summary><code></code>`;
+      d.querySelector("code").textContent = loginCmd;
+      box.append(d);
+    }
+    let cancelFn = null;
+    loginBtn.onclick = () => {
+      if (running) return;
+      loginBtn.disabled = true; retryBtn.disabled = true; cancelBtn.hidden = false;
+      msgEl.hidden = false; msgEl.className = "msg";
+      msgEl.textContent = L(`Browser öffnet sich für die Anmeldung bei ${label} …`, `Opening your browser to sign in to ${label} …`);
+      linkEl.hidden = true;
+      cancelFn = startCloudLogin(cloud, {
+        onUpdate: (st) => {
+          if (st.url && /^https:\/\//.test(st.url)) { linkEl.href = st.url; linkEl.hidden = false; }
+        },
+        onSuccess: () => {
+          cancelFn = null;
+          box.className = "notice";
+          titleEl.textContent = L(`Bei ${label} angemeldet`, `Signed in to ${label}`);
+          descEl.textContent = L("Die Sitzung wurde erneuert.", "Your session has been renewed.");
+          msgEl.className = "msg ok";
+          msgEl.textContent = running ? L("Anmeldung erfolgreich.", "Sign-in succeeded.") : L("Ihre Frage wird nochmals gestellt …", "Asking your question again …");
+          linkEl.hidden = true; loginBtn.hidden = true; cancelBtn.hidden = true; retryBtn.disabled = false;
+          say(L(`Bei ${label} angemeldet.`, `Signed in to ${label}.`));
+          if (!running) submit(question);
+        },
+        onEnd: (st) => {
+          cancelFn = null;
+          loginBtn.disabled = false; retryBtn.disabled = false; cancelBtn.hidden = true;
+          msgEl.hidden = false;
+          if (st.state === "cancelled") {
+            msgEl.className = "msg";
+            msgEl.textContent = L("Anmeldung abgebrochen.", "Sign-in cancelled.");
+          } else if (st.state === "timeout") {
+            msgEl.className = "msg bad";
+            msgEl.textContent = L("Zeitüberschreitung bei der Anmeldung. Bitte nochmals versuchen.", "Sign-in timed out. Please try again.");
+          } else {
+            msgEl.className = "msg bad";
+            msgEl.textContent = L("Anmeldung fehlgeschlagen", "Sign-in failed") + (st.detail ? `: ${st.detail}` : ".");
+          }
+        },
+      });
+    };
+    cancelBtn.onclick = () => { if (cancelFn) cancelFn(); };
+    retryBtn.onclick = () => { if (!running) submit(question); };
+    alerts.append(box);
+  };
   let localDown = false;
   const fail = (msg) => {
     log(ICON.warn, srv(msg), "fail");
@@ -1453,7 +1532,7 @@ function addTurn(question) {
     };
     say(lbl(how));
   };
-  const api_ = { web, file, log, gate, fail, alert, render, done, stopping,
+  const api_ = { web, file, log, gate, fail, alert, authAlert, render, done, stopping,
            anonymized: (list) => { items = list; privacy(); },
            sentTexts: (list) => { outbox = list; privacy(); },
            localOnly: () => { localonly = true; privacy(); },
@@ -1533,9 +1612,7 @@ async function ask(question, note = "") {
       else if (ev.type === "log") { if (!gateStatus(ev.msg) && /not reachable|error|Fehler/i.test(ev.msg)) t.fail(ev.msg); else t.gate(ev.msg); }
       else if (ev.type === "error") {
         how = "Fehler."; ended = true;
-        if (ev.auth_required) t.alert(L(`Nicht bei ${ev.cloud} angemeldet`, `Not signed in to ${ev.cloud}`),
-          L(`Öffnen Sie das Programm «Terminal», tippen Sie «${ev.login_cmd}» und drücken Sie Enter. Folgen Sie der Anmeldung und fragen Sie danach hier nochmals.`,
-            `Open the “Terminal” app, type “${ev.login_cmd}” and press Enter. Follow the sign-in, then ask here again.`), null, true);
+        if (ev.auth_required) t.authAlert(ev.cloud || CLOUD.split(" ")[0], ev.login_cmd || "");
         else if (/local model not reachable/.test(ev.msg || "")) t.fail(ev.msg);
         else t.alert(L("Das hat nicht geklappt", "That did not work"), srv(ev.msg), null, /Code/.test(ev.msg));
       }
@@ -1814,7 +1891,7 @@ async function loadLocalModels() {
     return r;
   } catch { return { ok: false, error: "" }; }
 }
-sf.cloud.addEventListener("change", () => { sf.cloud_model.value = ""; loadCloudModels(); });  // names differ per agent
+sf.cloud.addEventListener("change", () => { sf.cloud_model.value = ""; loadCloudModels(); checkCloudAuth(sf.cloud.value, { inSettings: true }); });  // names differ per agent
 sf.local_url.addEventListener("change", () => {
   sf.confirm_remote.checked = false; $("remote").hidden = true;  // consent was for the old address
   const host = (u) => { try { return new URL(u).host; } catch { return u; } };
@@ -2009,6 +2086,7 @@ async function openSettings() {
   if (ext.ok) showExt(await ext.json());
   dlg.showModal();
   showBuiltin();
+  checkCloudAuth(sf.cloud.value, { inSettings: true });
 }
 for (const b of document.querySelectorAll("[data-settings], [data-settings-row]")) b.addEventListener("click", openSettings);
 $("openaudit").addEventListener("click", async () => {
@@ -2160,8 +2238,111 @@ async function loadInfo() {
     document.body.classList.toggle("remote", !!dev);
   } catch {}
 }
+let settingsLoginCancel = null;
+function setCloudAuthBadge(ok, cloud = "") {
+  const row = document.querySelector(".status .cloudrow");
+  if (!row) return;
+  row.classList.toggle("authbad", ok === false);
+  const label = CLOUDS[cloud] || CLOUD;
+  row.title = ok === false ? L(`Nicht bei ${label} angemeldet – klicken zum Anmelden`, `Not signed in to ${label} – click to sign in`) : "";
+}
+document.querySelector(".status .cloudrow")?.addEventListener("click", () => {
+  if (document.querySelector(".status .cloudrow")?.classList.contains("authbad")) openSettings();
+});
+function startCloudLogin(cloud, { onUpdate, onSuccess, onEnd } = {}) {
+  let stopped = false, timer = null;
+  const finish = (st) => {
+    if (stopped) return;
+    stopped = true;
+    clearTimeout(timer);
+    if (st.state === "ok") { setCloudAuthBadge(true, cloud); if (onSuccess) onSuccess(st); }
+    else if (onEnd) onEnd(st);
+  };
+  const poll = async () => {
+    if (stopped) return;
+    try {
+      const res = await fetch(`/auth/status?t=${encodeURIComponent(TOKEN)}&cloud=${encodeURIComponent(cloud)}`);
+      const st = await res.json();
+      if (stopped) return;
+      if (onUpdate) onUpdate(st);
+      if (st.state === "running") timer = setTimeout(poll, 1200);
+      else finish(st);
+    } catch {
+      finish({ state: "error", detail: L("Verbindung unterbrochen", "Connection lost") });
+    }
+  };
+  api("/auth/login", { cloud }).then(async (res) => {
+    const st = await res.json().catch(() => ({}));
+    if (stopped) return;
+    if (!res.ok) return finish({ state: "error", detail: st.error || `HTTP ${res.status}` });
+    if (onUpdate) onUpdate(st);
+    if (st.state === "running") timer = setTimeout(poll, 1200);
+    else finish(st);
+  }).catch(() => finish({ state: "error", detail: L("Verbindung unterbrochen", "Connection lost") }));
+  return () => {
+    if (stopped) return;
+    api("/auth/cancel", {}).catch(() => {});
+    finish({ state: "cancelled" });
+  };
+}
+async function checkCloudAuth(cloud = "", { inSettings = false } = {}) {
+  const target = cloud || "";
+  const qs = target ? `&cloud=${encodeURIComponent(target)}` : "";
+  if (inSettings) {
+    $("cloudlogin").textContent = L(`Bei ${CLOUDS[target] || target} anmelden`, `Sign in to ${CLOUDS[target] || target}`);
+    $("cloudcancel").textContent = L("Abbrechen", "Cancel");
+    $("cloudauthmsg").className = "msg";
+    $("cloudauthmsg").textContent = L("Anmeldestatus wird geprüft …", "Checking sign-in status …");
+  }
+  try {
+    const res = await fetch(`/auth/status?t=${encodeURIComponent(TOKEN)}&check=1${qs}`);
+    if (!res.ok) return;
+    const r = await res.json();
+    if (!inSettings || target === sf.cloud.value) {
+      if (!inSettings) setCloudAuthBadge(r.logged_in, r.cloud);
+      else {
+        const msg = $("cloudauthmsg");
+        if (r.state === "running") { msg.className = "msg"; msg.textContent = L("Anmeldung läuft im Browser …", "Sign-in running in browser …"); }
+        else if (r.logged_in === true) { msg.className = "msg ok"; msg.textContent = L("Angemeldet", "Signed in"); }
+        else if (r.logged_in === false) { msg.className = "msg bad"; msg.textContent = L("Nicht angemeldet (oder Sitzung abgelaufen)", "Not signed in (or session expired)"); }
+        else { msg.className = "msg"; msg.textContent = ""; }
+      }
+    }
+  } catch {
+    if (inSettings) $("cloudauthmsg").textContent = "";
+  }
+}
+$("cloudlogin").addEventListener("click", () => {
+  const cloud = sf.cloud.value, label = CLOUDS[cloud] || cloud;
+  $("cloudlogin").disabled = true; $("cloudcancel").hidden = false;
+  $("cloudauthmsg").className = "msg";
+  $("cloudauthmsg").textContent = L(`Browser öffnet sich für ${label} …`, `Opening browser for ${label} …`);
+  settingsLoginCancel = startCloudLogin(cloud, {
+    onUpdate: (st) => {
+      if (st.url && /^https:\/\//.test(st.url)) {
+        $("cloudauthmsg").innerHTML = `${esc(L("Anmeldung im Browser abschliessen – ", "Finish sign-in in browser – "))}<a class="authlink" href="${esc(st.url)}" target="_blank" rel="noopener noreferrer">${esc(L("Link öffnen", "Open link"))}</a>`;
+      }
+    },
+    onSuccess: () => {
+      settingsLoginCancel = null;
+      $("cloudlogin").disabled = false; $("cloudcancel").hidden = true;
+      $("cloudauthmsg").className = "msg ok";
+      $("cloudauthmsg").textContent = L(`Bei ${label} angemeldet.`, `Signed in to ${label}.`);
+    },
+    onEnd: (st) => {
+      settingsLoginCancel = null;
+      $("cloudlogin").disabled = false; $("cloudcancel").hidden = true;
+      $("cloudauthmsg").className = st.state === "cancelled" ? "msg" : "msg bad";
+      $("cloudauthmsg").textContent = st.state === "cancelled" ? L("Anmeldung abgebrochen.", "Sign-in cancelled.")
+        : st.state === "timeout" ? L("Zeitüberschreitung bei der Anmeldung.", "Sign-in timed out.")
+        : L("Anmeldung fehlgeschlagen", "Sign-in failed") + (st.detail ? `: ${st.detail}` : ".");
+    },
+  });
+});
+$("cloudcancel").addEventListener("click", () => { if (settingsLoginCancel) settingsLoginCancel(); });
+
 applyLang(LANG);
-loadInfo().then(checkLocal);
+loadInfo().then(() => { checkLocal(); checkCloudAuth(); });
 
 const allEyes = () => document.querySelectorAll("svg.eyes");
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -2241,7 +2422,7 @@ sf.addEventListener("submit", async (e) => {
       await api("/history/delete", { all: true }); await leave(); resetView();
     }
   }
-  checkLocal(); loadInfo(); loadHistory();
+  checkLocal(); checkCloudAuth(); loadInfo(); loadHistory();
 });
 for (const b of document.querySelectorAll("[data-new]")) b.addEventListener("click", newThread);
 document.addEventListener("keydown", (e) => {

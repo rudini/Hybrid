@@ -310,6 +310,12 @@ s_alias = app.Session(
 listed = s_alias.list_files("**/*")
 assert f"@{r_extra.name}/b.txt" in listed and str(r_extra) not in listed, listed
 assert s_alias.read_file(f"@{r_extra.name}/b.txt") == "Steuerbeleg 2025"
+# an empty listing names the connected folders: **/<root name>/** never matches the root itself
+no_hit = s_alias.list_files(f"**/{r_extra.name}/**")
+assert "(no files)" in no_hit and r_extra.name in no_hit and "**/*" in no_hit, no_hit
+s_alias.roots = []
+assert "No folder is connected" in s_alias.list_files("**/*")
+s_alias.roots = [r_main, r_extra]
 
 # Claude MCP config written to 0o600 file inside workdir (token never in process argv!)
 os.environ["HYBRID_TOKEN"] = "super-secret-mcp-token-xyz"
@@ -527,7 +533,65 @@ with tempfile.TemporaryDirectory() as wd_st:
 # ---------------------------------------------------------------------------
 assert app.is_auth_error("Error: 401 Unauthorized — please run codex login")
 assert app.is_auth_error("Not logged in. Run `claude auth login`.")
+assert app.is_auth_error("Failed to authenticate: OAuth session expired and could not be refreshed")
+assert app.is_auth_error("OAuth token has expired. Please run /login")
+assert app.is_auth_error("API Error: authentication_error (invalid_grant)")
+assert app.is_auth_error("Failed to refresh OAuth token")
 assert not app.is_auth_error("Connection timed out")
+
+# Claude stream-json result with is_error=true (empty stderr) must forward error text to on_stderr
+class _ErrProc:
+    def __init__(self, lines, code=1):
+        self.stdout = [line.encode() for line in lines]
+        self._code = code
+    def wait(self):
+        return self._code
+
+_claude_err_captured: list[str] = []
+_claude_err_lines = [
+    json.dumps({"type": "result", "is_error": True, "result": "OAuth token has expired. Please run /login"}) + "\n",
+]
+_rc = app._stream(_ErrProc(_claude_err_lines, 1), ["claude", "-p"], ".", lambda x: x, lambda _: None, None, on_stderr=_claude_err_captured.append)
+assert _rc == 1
+assert app.is_auth_error("".join(_claude_err_captured)), _claude_err_captured
+
+# CloudLoginManager lifecycle: URL capture, success, error, cancel, invalid cloud
+orig_login_cmds = dict(app.CLOUD_LOGIN_CMD)
+try:
+    mgr = app.CloudLoginManager(timeout=10.0)
+    app.CLOUD_LOGIN_CMD["claude"] = ["sh", "-c", "echo 'Open https://claude.ai/oauth/authorize?code=1'; sleep 0.1; exit 0"]
+    st0 = mgr.start("claude")
+    assert st0["state"] == "running" and st0["cloud"] == "claude", st0
+    for _ in range(40):
+        st = mgr.status("claude")
+        if st["state"] != "running":
+            break
+        time.sleep(0.05)
+    assert st["state"] == "ok", st
+    assert st["url"] == "https://claude.ai/oauth/authorize?code=1", st
+
+    app.CLOUD_LOGIN_CMD["claude"] = ["sh", "-c", "echo 'network error'; exit 2"]
+    mgr.start("claude")
+    for _ in range(40):
+        st = mgr.status("claude")
+        if st["state"] != "running":
+            break
+        time.sleep(0.05)
+    assert st["state"] == "error" and "network error" in st["detail"], st
+
+    app.CLOUD_LOGIN_CMD["claude"] = ["sh", "-c", "sleep 10"]
+    mgr.start("claude")
+    st_c = mgr.cancel()
+    assert st_c["state"] == "cancelled", st_c
+
+    try:
+        mgr.start("nonexistent")
+        raise AssertionError("must reject unknown cloud")
+    except ValueError:
+        pass
+finally:
+    app.CLOUD_LOGIN_CMD.clear()
+    app.CLOUD_LOGIN_CMD.update(orig_login_cmds)
 
 # Reactive auth_required event when cloud CLI exits non-zero with auth stderr
 with tempfile.TemporaryDirectory() as wd_auth:

@@ -435,3 +435,61 @@ listing = ns.list_files()
 assert "Zwahlen" not in listing and "[FILE_1].txt" in listing and "Rezept_Zopf.txt" in listing and "notiz.txt" in listing, listing
 assert ns.pseudo.restore("[FILE_1].txt") == "Lohn_Zwahlen_Rahel.txt"
 print("ok")
+
+# In-app /auth/login, /auth/status, /auth/cancel endpoints in Veilo UI
+orig_login = dict(app.CLOUD_LOGIN_CMD)
+orig_status = app.cloud_auth_status
+try:
+    app.CLOUD_LOGIN_CMD["claude"] = ["sh", "-c", "echo 'Sign in at https://claude.ai/oauth/authorize?x=1'; sleep 0.05; exit 0"]
+    app.cloud_auth_status = lambda cloud: (False, "not logged in") if cloud == "claude" else (True, "ok")
+    box_auth: dict = {}
+    ready_auth = threading.Event()
+    s_auth_ui = app.Session({"always_local": [], "upload_anyway": []}, [nd], NameGate())
+    cfg_auth_ui = dict(core.DEFAULTS, cloud="claude")
+    with tempfile.TemporaryDirectory() as wd_ui_auth:
+        th_auth = threading.Thread(
+            target=ui.run_ui,
+            args=(cfg_auth_ui, s_auth_ui, NameGate(), "http://127.0.0.1:1/mcp", wd_ui_auth),
+            kwargs={"open_browser": False, "ready": lambda u, srv: (box_auth.update(url=u, srv=srv), ready_auth.set())},
+            daemon=True,
+        )
+        th_auth.start()
+        assert ready_auth.wait(5)
+        base_auth, tok_auth = box_auth["url"].split("?t=")
+        base_auth = base_auth.rstrip("/")
+        # Initial status with check=1 reports logged_in=False
+        with urllib.request.urlopen(f"{base_auth}/auth/status?t={tok_auth}&check=1") as r:
+            st_init = json.loads(r.read())
+        assert st_init["cloud"] == "claude" and st_init["logged_in"] is False, st_init
+        # Start login via POST /auth/login
+        req_l = urllib.request.Request(
+            f"{base_auth}/auth/login?t={tok_auth}",
+            data=json.dumps({"cloud": "claude"}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_l) as r:
+            st_run = json.loads(r.read())
+        assert st_run["state"] in ("running", "ok") and st_run["cloud"] == "claude", st_run
+        # Poll until ok
+        st_done = st_run
+        for _ in range(40):
+            with urllib.request.urlopen(f"{base_auth}/auth/status?t={tok_auth}&cloud=claude") as r:
+                st_done = json.loads(r.read())
+            if st_done["state"] != "running":
+                break
+            time.sleep(0.05)
+        assert st_done["state"] == "ok", st_done
+        assert st_done["url"] == "https://claude.ai/oauth/authorize?x=1", st_done
+        # Reject unknown cloud
+        try:
+            urllib.request.urlopen(f"{base_auth}/auth/status?t={tok_auth}&cloud=bogus")
+            raise AssertionError("must reject unknown cloud")
+        except urllib.error.HTTPError as e:
+            assert e.code == 400
+        box_auth["srv"].shutdown()
+finally:
+    app.CLOUD_LOGIN_CMD.clear()
+    app.CLOUD_LOGIN_CMD.update(orig_login)
+    app.cloud_auth_status = orig_status
+print("ok")
