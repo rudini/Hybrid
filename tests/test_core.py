@@ -185,6 +185,12 @@ assert ("3 mars 1980", "private_date") in labels("née le 3 mars 1980")
 assert ("March 3, 1980", "private_date") in labels("born on March 3, 1980")
 assert not labels("Termin am 22.11.2026") and not labels("geb. Müller")
 assert keep_local("Patientin geb. 22.11.1961", regex_spans("Patientin geb. 22.11.1961"), [])
+# OCR / PDF whitespace artifacts: double spaces, non-breaking spaces, dot+space in AHV/IBAN/birth dates
+assert ("CH93  0076\u00a02011 6238 5295 7", "account_number") in labels("IBAN CH93  0076\u00a02011 6238 5295 7")
+assert ("756. 9217. 0769. 85", "other_pii") in labels("Nr. 756. 9217. 0769. 85")
+assert ("22.  11. 1961", "private_date") in labels("geb. 22.  11. 1961")
+assert ("3.  März  1980", "private_date") in labels("geboren am 3.  März  1980")
+
 # every pattern without a context word has no group: regex_spans takes group 0 for it
 from hybrid.core import _PATTERNS
 assert sum(rx.groups for _, rx, _ in _PATTERNS) == 2
@@ -196,6 +202,11 @@ assert cols == {("Anna", "private_person"), ("Keller", "private_person"), ("079 
                 ("Urs; jun.", "private_person"), ("Tanner", "private_person")}, cols  # quoted delimiter: one cell
 quoted = '"Name, Vorname",Ort\n"Tanner, Urs",Bern'
 assert {(quoted[s:e], l) for s, e, l in column_spans(quoted)} == {("Tanner, Urs", "private_person")}
+# multiline quoted CSV cell (e.g. Excel export with line break inside address) stays one cell; stray quote does not break later rows
+multiline = 'Vorname;Adresse;Telefon\nAnna;"Seestrasse 4\n8000 Zürich";079 555 12 34\nUrs;17" Hofweg 2;078 111 22 33\nLea;Dorfplatz 1;076 222 33 44'
+mcols = {(multiline[s:e], l) for s, e, l in column_spans(multiline)}
+assert ("Seestrasse 4\n8000 Zürich", "private_address") in mcols and ("079 555 12 34", "private_phone") in mcols, mcols
+assert ("Lea", "private_person") in mcols and ("076 222 33 44", "private_phone") in mcols, mcols
 # a value that cannot be what the header says is not taken: a price list's "Mobile" column
 assert not column_spans("Gerät;Mobile;E-Mail;Preis\nRouter;nein;ja;89.00")
 xlsx = "## Blatt1\nName\tStrasse\tPLZ\nMüller AG\tSeestrasse 4\t8000"

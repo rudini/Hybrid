@@ -291,10 +291,10 @@ _PATTERNS = [
         r"|glpat-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}"
         r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
         r"|AKIA[0-9A-Z]{16}|hf_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,})"), None),
-    ("account_number", re.compile(r"\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,3})?\b", re.IGNORECASE),
-     lambda m: _iban_ok(re.sub(r"[ -]", "", m))),
+    ("account_number", re.compile(r"\b[A-Z]{2}\d{2}(?:[ \u00a0-]{0,2}[A-Z0-9]{4}){2,7}(?:[ \u00a0-]{0,2}[A-Z0-9]{1,3})?\b", re.IGNORECASE),
+     lambda m: _iban_ok(re.sub(r"[\s-]", "", m))),
     ("card", re.compile(r"\b\d(?:[ -]?\d){12,18}\b"), lambda m: _luhn(re.sub(r"\D", "", m))),
-    ("other_pii", re.compile(r"\b756(?:[.\s-]\d{4}[.\s-]\d{4}[.\s-]\d{2}|\d{10})\b"), _ahv_ok),  # Swiss AHV number (formatted or 13 digits)
+    ("other_pii", re.compile(r"\b756(?:[.\s-]{1,2}\d{4}[.\s-]{1,2}\d{4}[.\s-]{1,2}\d{2}|\d{10})\b"), _ahv_ok),  # Swiss AHV number (formatted or 13 digits)
     # Context words (as in Presidio): IDs without a checksum we know (passport, ID card, insurance, tax, staff and
     # patient numbers of CH/DE/AT) count only right after a word that names them. Group 1 is the value.
     ("other_pii", re.compile(
@@ -306,8 +306,9 @@ _PATTERNS = [
     ("private_date", re.compile(
         r"(?i:\b(?:geb\.|geboren(?:\s+am)?|Geburtsdatum|Geb\.-?Datum|DOB|date\s+of\s+birth|born(?:\s+on)?|"
         r"née?\s+le|nat[oa]\s+il)\s*:?\s*)"
-        r"(\d{1,2}\.\s?\d{1,2}\.\s?\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}\.?\s?[A-ZÄÖÜa-zäöüéû]{3,}\.?\s\d{4}"
-        r"|[A-Z][a-z]{2,8}\.?\s\d{1,2},?\s\d{4})"), None),
+        r"(\d{1,2}\.[ \t\u00a0]{0,2}\d{1,2}\.[ \t\u00a0]{0,2}\d{2,4}|\d{4}-\d{2}-\d{2}"
+        r"|\d{1,2}\.?[ \t\u00a0]{0,2}[A-ZÄÖÜa-zäöüéû]{3,}\.?[ \t\u00a0]{1,2}\d{4}"
+        r"|[A-Z][a-z]{2,8}\.?[ \t\u00a0]{1,2}\d{1,2},?[ \t\u00a0]{1,2}\d{4})"), None),
     ("private_email", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b"), None),
     # international (+41 / 0041 / +43 (453) 14 ...) and Swiss national (079 555 12 34) numbers
     ("private_phone", re.compile(
@@ -608,15 +609,35 @@ def _cell_fits(value: str, label: str) -> bool:
     return digits > 0  # dates, AHV, IBAN
 
 
+def _logical_rows(text: str) -> list[tuple[int, str]]:
+    """Split text into (start_offset, row_without_eol), merging lines inside an unclosed quoted CSV cell."""
+    lines = text.splitlines(keepends=True)
+    rows: list[tuple[int, str]] = []
+    i, pos = 0, 0
+    while i < len(lines):
+        start, chunk = pos, lines[i]
+        pos += len(chunk)
+        j = i + 1
+        if chunk.count('"') % 2 == 1:
+            acc, end_pos = chunk, pos
+            while j < len(lines) and j - i < 6 and not lines[j].startswith("## "):
+                acc += lines[j]
+                end_pos += len(lines[j])
+                j += 1
+                if acc.count('"') % 2 == 0:
+                    chunk, pos, i = acc, end_pos, j - 1
+                    break
+        rows.append((start, chunk.rstrip("\r\n")))
+        i += 1
+    return rows
+
+
 def column_spans(text: str) -> list[Span]:
-    """Cells under a personal-data header, until a blank line or a sheet title ("## " from read_xlsx).
-    shortcut: a quoted cell with a line break in it ends the row early; use the csv module if such files matter."""
+    """Cells under a personal-data header, until a blank line or a sheet title ("## " from read_xlsx)."""
     out: list[Span] = []
     cols: dict[int, str] = {}
-    delim, pos = "", 0
-    for line in text.splitlines(keepends=True):
-        start, pos = pos, pos + len(line)
-        row = line.rstrip("\r\n")
+    delim = ""
+    for start, row in _logical_rows(text):
         if cols and row.strip() and not row.startswith("## "):
             for i, (a, b) in enumerate(_cells(row, delim)):
                 cell = row[a:b]
@@ -643,7 +664,7 @@ _SHORT = {
 }
 
 
-_SEP = r"[ \t.,'’`_/:-]*"  # never brackets or newlines, so a match cannot swallow part of a token
+_SEP = r"[ \t.,'’`_/:&+-]*"  # never brackets or newlines, so a match cannot swallow part of a token
 
 
 def _loose_patterns(value: str) -> list[re.Pattern]:

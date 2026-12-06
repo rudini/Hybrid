@@ -25,6 +25,12 @@ jobs:
         run: pip install "mcp>=1.12,<2" "pypdf>=5" "python-docx>=1.1" "rich>=13" "prompt-toolkit>=3.0" "huggingface_hub>=0.20"
       - name: Core (patterns, pseudonyms, path guard, config)
         run: PYTHONPATH=. python tests/test_core.py
+      - name: History, private terms and private mode
+        run: PYTHONPATH=. python tests/test_history.py
+      - name: Vision, scan PDFs and ZIP archives
+        run: PYTHONPATH=. python tests/test_vision.py
+      - name: MCP servers and skills isolation
+        run: PYTHONPATH=. python tests/test_extensions.py
       - name: UI and session (cloud CLI replaced by sh)
         run: PYTHONPATH=. python tests/test_ui.py
       - name: Antigravity adapter (fake agy runs the guard hooks)

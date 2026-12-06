@@ -1,0 +1,41 @@
+name: privacy-eval
+
+# Full PII-Tracer evaluation (torch + transformers + HuggingFace model).
+# Runs weekly and on manual dispatch so regular PR CI stays lightweight.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-pii-tracer-${{ hashFiles('hybrid/gate.py') }}
+          restore-keys: hf-pii-tracer-
+      - name: Install dependencies (incl. dev/eval)
+        run: uv sync --python 3.12
+      - name: German/Swiss PII-Tracer smoke check (strict exit code)
+        run: uv run python tests/eval_german.py
+      - name: Privacy Gate benchmark (~1500 documents)
+        run: uv run python -m eval.bench_gate
+      - name: Upload benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-gate-report
+          path: |
+            eval/results/bench_gate.md
+            eval/results/bench_gate.json
+          if-no-files-found: ignore

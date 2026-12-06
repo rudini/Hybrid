@@ -8,7 +8,7 @@ Zwei Läufe, beide ohne echtes Cloud-Modell und ohne echtes lokales LLM:
 | `uv run python -m eval.bench_gate` | `Gate.scan` + Lokal-Regel + `Pseudonyms.redact` auf ~1500 Dokumenten | – | ~5 min |
 | `uv run python -m eval.run_eval --split test --local-url http://localhost:1234/v1 --local-model <name>` | wie oben, dazu das echte lokale Modell (LM Studio, Ollama …) statt des Mocks | Cloud-Agent | ~25 s pro Dokument |
 
-Ergebnisse landen in `eval/results/` (nicht im Repo); ein Stand vom 22.11.2026 liegt in `eval/reports/`: `report.md`, `bench_gate.md`, plus JSON mit allen Details.
+Ergebnisse landen in `eval/results/` (nicht im Repo); ein Stand vom 06.12.2026 liegt in `eval/reports/`: `e2e.md`, `bench_gate.md`, plus ältere Seed-/Real-Model-Läufe.
 
 ## Daten
 

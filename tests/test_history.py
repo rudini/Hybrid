@@ -26,6 +26,10 @@ with tempfile.TemporaryDirectory() as tmp:
     (Path(tmp) / "frei.txt").write_text("Bericht Projekt Falke")
     terms_sess.cfg["upload_anyway"] = ["frei.txt"]
     assert terms_sess.read_file("frei.txt").startswith("Bericht [PII_")
+    # private_terms edge cases: umlauts (NFC + macOS NFD), special chars, word-boundary vs substring
+    edge_sess = app.Session({**load_config(), "private_terms": ["Müller & Söhne", "Falke"]}, [Path(tmp).resolve()], RegexOnlyGate())
+    out_u, n_u = edge_sess._redact("Rechnung Mu\u0308ller & So\u0308hne, Falke_2026, aber Falkenauge bleibt.", [], "Test")
+    assert "ller" not in out_u and "Falke_2026" not in out_u and "Falkenauge" in out_u and n_u == 2, out_u
 
 
 with tempfile.TemporaryDirectory() as tmp:

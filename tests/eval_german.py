@@ -4,6 +4,7 @@ A private value counts as LEAKED if it is still readable after redaction.
 Synthetic texts written for this test; they show tendencies, not a guarantee for real documents.
 """
 from collections import defaultdict
+import sys
 
 from hybrid.core import Pseudonyms
 from hybrid.gate import Gate
@@ -111,3 +112,5 @@ for text in CLEAN:
         replaced += 1
         print(f"  clean text touched (flagged={flagged}):", [text[s:e] for s, e, _ in spans])
 print(f"clean texts kept local by mistake: {false_flags} of {len(CLEAN)}; with replacements: {replaced}")
+if unflagged or false_flags or sum(leaked.values()):
+    sys.exit(1)

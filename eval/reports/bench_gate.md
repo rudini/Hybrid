@@ -1,13 +1,13 @@
 # Privacy Gate – Benchmark auf eigenen und vorhandenen Trainingsdaten
 
-1523 Dokumente, 164 s. Quellen: eigener Generator (eval/corpus.py) und [naeyn/nobody-pii-synth-de](https://huggingface.co/datasets/naeyn/nobody-pii-synth-de) (Apache-2.0) und [GraSCCo_PHI](https://zenodo.org/records/11502329) (CC BY 4.0, Arztbriefe, nur Test), nur Deutsch.
+1541 Dokumente, 157 s. Quellen: eigener Generator (eval/corpus.py) und [naeyn/nobody-pii-synth-de](https://huggingface.co/datasets/naeyn/nobody-pii-synth-de) (Apache-2.0) und [GraSCCo_PHI](https://zenodo.org/records/11502329) (CC BY 4.0, Arztbriefe, nur Test), nur Deutsch.
 
 ## Routing mit der aktuellen Regel
 
 | Quelle | Split | sensibel bleibt lokal | unbedenklich darf in die Cloud |
 |---|---|---|---|
 | eigen | train | 57/57 (100 %) | 57/57 (100 %) |
-| eigen | test | 81/81 (100 %) | 68/69 (99 %) |
+| eigen | test | 81/81 (100 %) | 86/87 (99 %) |
 | nobody | train | 529/529 (100 %) | 71/71 (100 %) |
 | nobody | test | 530/530 (100 %) | 66/66 (100 %) |
 | grascco | test | 63/63 (100 %) | – |
@@ -45,8 +45,8 @@ Beispiele nicht geschwärzter Werte:
 | Regel | Split | verpasst sensibel | Fehlalarme |
 |---|---|---|---|
 | aktuell | train | 0 / 586 | 0 / 128 |
-| aktuell | test | 0 / 674 | 1 / 135 |
+| aktuell | test | 0 / 674 | 1 / 153 |
 | kalibriert | train | 0 / 586 | 0 / 128 |
-| kalibriert | test | 0 / 674 | 1 / 135 |
+| kalibriert | test | 0 / 674 | 1 / 153 |
 
 Kalibrierte Regel: starke Labels ['private_address', 'private_email', 'private_person', 'private_phone', 'secret'], ab 2 Funden, Score-Schwelle None.
