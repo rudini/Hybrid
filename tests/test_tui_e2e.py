@@ -89,11 +89,20 @@ def run_pty_session(script_body: str, interactions: list[tuple[str, str]], extra
         time.sleep(0.08)
         os.write(master, to_send.encode("utf-8"))
 
-    try:
-        code = proc.wait(timeout=10)
-    except subprocess.TimeoutExpired:
+    # Keep reading while the TUI exits: on macOS a session leader's exit waits until its terminal output is read,
+    # so a plain proc.wait() with nobody reading the master can hang until the timeout.
+    end = time.time() + 10
+    while proc.poll() is None and time.time() < end:
+        r, _, _ = select.select([master], [], [], 0.05)
+        if r:
+            try:
+                c = os.read(master, 4096)
+            except OSError:
+                c = b""
+            raw_buf += c.decode("utf-8", "replace")
+    if proc.poll() is None:
         proc.terminate()
-        code = proc.wait(timeout=5)
+    code = proc.wait(timeout=5)
     # Drain remaining bytes
     while True:
         r, _, _ = select.select([master], [], [], 0.05)
