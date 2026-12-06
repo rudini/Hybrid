@@ -550,6 +550,10 @@ with tempfile.TemporaryDirectory() as wd_auth:
         with t_a.runner:
             t_a.print_banner()
             t_a.run_turn("Hallo Codex")
+            sids = {c["id"] for c in t_a.runner.convs.values()}
+            assert sids
+            t_a.run_turn("Nochmal")  # a failed first run must not reuse its session id
+            assert not sids & {c["id"] for c in t_a.runner.convs.values()}, sids
             assert t_a.handle_command("/cloud codex") is True
             assert t_a.handle_command("/status") is True
         out_a = core.sanitize_terminal(buf_a.getvalue())

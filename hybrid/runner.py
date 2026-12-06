@@ -362,10 +362,12 @@ class SessionRunner:
             c["locked"] = c.get("locked") or session.fetch_lock.exists()
             # Codex has no web page lock (app.cloud_command): do not show one
             q.put({"type": "fetchlock", "on": bool(c["locked"]) and self.cfg.get("cloud") != "codex"})
+            if (self.state["stopped"] or code) and c["first"]:
+                # a killed or failed first run may leave a half-made session behind: a retry with
+                # --session-id on the same id fails with "Session ID ... is already in use"
+                c["id"] = str(uuid.uuid4())
             if self.state["stopped"]:
                 q.put({"type": "stopped"})
-                if c["first"]:  # a killed first run may leave a half-made session behind
-                    c["id"] = str(uuid.uuid4())
             elif code:
                 err_text = ("".join(stderr_chunks) + "\n" + "".join(text_chunks)).strip()
                 cloud = self.cfg["cloud"]
