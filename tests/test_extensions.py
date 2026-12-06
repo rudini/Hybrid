@@ -384,5 +384,13 @@ ext({"kind": "skill", "name": "brief", "delete": True})  # only vorlage.docx lef
 assert (sk / "brief" / "vorlage.docx").exists()
 assert [s["name"] for s in ui.extensions(ext_cfg)["skills"]] == ["brief2"]
 ext({"kind": "skill", "name": "fehlt", "delete": True})  # deleting what is not there is no error
+# symlinked SKILL.md pointing outside skills_dir must be refused by load_skill
+outside_secret = TMP / "outside_secret.txt"
+outside_secret.write_text("TOP SECRET")
+(sk / "evil_sym").mkdir()
+(sk / "evil_sym" / "SKILL.md").symlink_to(outside_secret)
+ext_cfg["skills_dir"] = str(sk)
+session.cfg["skills_dir"] = str(sk)
+assert "no such skill" in call("load_skill", name="evil_sym")
 
 print("test_extensions: all passed")

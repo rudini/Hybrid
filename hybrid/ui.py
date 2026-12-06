@@ -61,7 +61,7 @@ def public_settings(cfg: dict) -> dict:
             "local_model": net["local_model"], "local_api_key_set": bool(net["local_api_key"]),
             "local_mode": "builtin" if cfg.get("local_mode") == "builtin" else "network",
             "local_builtin": cfg.get("local_builtin") or "",
-            "save_history": bool(cfg.get("save_history", True)), "history_days": cfg.get("history_days") or 0,
+            "save_history": bool(cfg.get("save_history", False)), "history_days": cfg.get("history_days") or 0,
             "save_private_history": bool(cfg.get("save_private_history")),
             "local_host": core.remote_host(cfg["local_url"]), "local_api_key_env": bool(os.environ.get(core.ENV_KEY)),
             "public_names": list(cfg.get("public_names") or []),
@@ -181,9 +181,11 @@ def check_server(conf, old: dict | None = None) -> dict:
             raise ValueError("«args» ist eine Liste von Texten.")
         out["args"] = [str(a) for a in args]
     else:
-        if urlparse(str(conf["url"])).scheme not in ("http", "https"):
+        url = str(conf["url"])
+        if urlparse(url).scheme not in ("http", "https"):
             raise ValueError("«url» beginnt mit https:// oder http://.")
-        out["url"] = str(conf["url"])
+        core.check_local_url(url)
+        out["url"] = url
     for k in ("env", "headers"):
         if k in conf:
             if not isinstance(conf[k], dict):
@@ -191,6 +193,8 @@ def check_server(conf, old: dict | None = None) -> dict:
             kept = (old or {}).get(k, {})
             out[k] = {str(n): kept.get(n, "") if v == MASK else str(v) for n, v in conf[k].items()}
     if conf.get("local") is True:
+        if out.get("url") and core.remote_host(out["url"]):
+            raise ValueError("«local: true» ist nur für lokale Programme oder localhost-URLs erlaubt.")
         out["local"] = True
     return out
 
@@ -280,7 +284,7 @@ def _apply_settings(cfg: dict, data: dict, path: Path) -> bool:
         if short := [t for t in terms if t and len(re.sub(r"[\W_]", "", t)) < 4]:
             raise ValueError(f"Zu kurz, mindestens 4 Buchstaben oder Ziffern: {short[0]}")
         new["private_terms"] = list(dict.fromkeys(t for t in terms if t))[:200]
-    for k in ("save_history", "save_private_history"):
+    for k in ("save_history", "save_private_history", "strict_privacy"):
         if k in data:
             new[k] = data[k] is True
     if "language" in data:
@@ -447,7 +451,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 return self._json({
                     "conversations": history.list_conversations(max_age_days=cfg.get("history_days") or None),
                     "dir": str(history.history_dir()),
-                    "save_history": bool(cfg.get("save_history", True)),
+                    "save_history": bool(cfg.get("save_history", False)),
                 })
             if is_hist_item:
                 conv_id = path.removeprefix("/history/")
@@ -534,7 +538,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
 
         def do_POST(self):
             path = urlparse(self.path).path
-            if path not in ("/ask", "/upload", "/stop", "/settings", "/settings/test", "/folders", "/folders/choose", "/history/delete", "/audit/clear", "/new", "/public-names", "/extensions", "/extensions/test"):
+            if path not in ("/ask", "/upload", "/stop", "/settings", "/settings/test", "/folders", "/folders/choose", "/history/delete", "/audit/clear", "/new", "/public-names", "/private-terms", "/extensions", "/extensions/test"):
                 return self.send_error(404)
             if not self._authorized():
                 return

@@ -30,6 +30,17 @@ with tempfile.TemporaryDirectory() as tmp:
     edge_sess = app.Session({**load_config(), "private_terms": ["Müller & Söhne", "Falke"]}, [Path(tmp).resolve()], RegexOnlyGate())
     out_u, n_u = edge_sess._redact("Rechnung Mu\u0308ller & So\u0308hne, Falke_2026, aber Falkenauge bleibt.", [], "Test")
     assert "ller" not in out_u and "Falke_2026" not in out_u and "Falkenauge" in out_u and n_u == 2, out_u
+    # scan_file caches spans, not redacted output, so newly added private_terms apply on re-read
+    (Path(tmp) / "memo.txt").write_text("Notiz zu Projekt Adler.")
+    out1, n1, _ = edge_sess.scan_file(Path(tmp) / "memo.txt", "Notiz zu Projekt Adler.")
+    assert "Adler" in out1 and n1 == 0
+    edge_sess.cfg["private_terms"] = [*edge_sess.cfg["private_terms"], "Projekt Adler"]
+    out2, n2, _ = edge_sess.scan_file(Path(tmp) / "memo.txt", "Notiz zu Projekt Adler.")
+    assert "Adler" not in out2 and n2 == 1, (out2, n2)
+    # redact_prompt protects NFD umlaut filenames (macOS APFS)
+    (Path(tmp) / "Mu\u0308ller.txt").write_text("AHV 756.9217.0769.85")
+    rp = edge_sess.redact_prompt("Prüfe Müller.txt bitte")
+    assert "Müller" not in rp and "[FILE_" in rp, rp
 
 
 with tempfile.TemporaryDirectory() as tmp:

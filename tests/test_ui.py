@@ -403,6 +403,16 @@ with tempfile.TemporaryDirectory() as d:
     assert c2["public_names"] == ["Tom Cruise"] and ui.tomllib.loads((Path(d) / "c.toml").read_text())["public_names"] == ["Tom Cruise"]
     ui.apply_settings(c2, {"private_terms": [" Projekt   Falke ", "Projekt Falke", ""]}, Path(d) / "c.toml")
     assert c2["private_terms"] == ["Projekt Falke"] and ui.tomllib.loads((Path(d) / "c.toml").read_text())["private_terms"] == ["Projekt Falke"]
+    # strict_privacy persists to config.toml when saved via apply_settings
+    ui.apply_settings(c2, {"strict_privacy": True}, Path(d) / "c.toml")
+    assert c2["strict_privacy"] is True and ui.tomllib.loads((Path(d) / "c.toml").read_text())["strict_privacy"] is True
+    # check_server rejects local:true on remote URLs and plaintext remote http://
+    for bad_srv in ({"url": "https://example.com/mcp", "local": True}, {"url": "http://192.168.1.5:8080/mcp"}):
+        try:
+            ui.check_server(bad_srv)
+            raise AssertionError(f"must reject {bad_srv}")
+        except ValueError:
+            pass
     try:
         ui.apply_settings(c2, {"private_terms": ["X-1"]}, Path(d) / "c.toml")
         raise AssertionError("a term the matcher cannot find must be refused")

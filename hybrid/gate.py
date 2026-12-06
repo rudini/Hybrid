@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-from .core import _ORG_LEGAL, SOFT_LABELS, Span, column_spans, company_imprint, counts, public_contact, regex_spans, sensitive_category, split_long
+from .core import SOFT_LABELS, Span, column_spans, company_imprint, counts, has_org_legal, public_contact, regex_spans, sensitive_category, split_long
 
 # account_number is not here: PII-Tracer gives it to product and error codes (E-42, AL1352, K-90385), which kept
 # harmless files local (eval/bench_gate.py). IBANs are caught by their checksum in core.regex_spans instead.
@@ -116,8 +116,12 @@ def clean(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], l
         if label == "private_person" and left_mid and not right_mid and (s == 1 or not text[s - 2].isalpha()):
             s -= 1
         out.append((s, e, label))
-    # Cells under a personal-data column header count like detector hits (same filters in effective()).
-    return hard, out + column_spans(text)
+    # Cells under a personal-data column header count like detector hits; account_number columns (Kontonummer/IBAN)
+    # go to hard so they keep the file local even when the value is not a checksummed IBAN.
+    col = column_spans(text)
+    col_hard = [s for s in col if s[2] == "account_number"]
+    col_found = [s for s in col if s[2] != "account_number"]
+    return hard + col_hard, out + col_found
 
 
 def effective(text: str, hard: list[Span], found: list[Span]) -> list[Span]:
@@ -142,7 +146,7 @@ def business_line(text: str, span: Span, hard: list[Span], eff: list[Span]) -> b
     a, b = text.rfind("\n", 0, s) + 1, text.find("\n", e)
     b = len(text) if b < 0 else b
     on_line = lambda spans: [l for ss, ee, l in spans if a <= ss and ee <= b]
-    return (("organization" in on_line(hard) or bool(_ORG_LEGAL.search(text, a, b)))
+    return (("organization" in on_line(hard) or has_org_legal(text[a:b]))
             and not {"private_person", "private_email", "private_date", "other_pii"} & set(on_line(eff)))
 
 

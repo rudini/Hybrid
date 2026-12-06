@@ -1089,7 +1089,7 @@ function gateStatus(msg) {
   if ((m = msg.match(/^an Cloud: (.+?) \((\d+) Stellen ersetzt\)$/)))
     return [m[1], "cloud", "an Cloud", m[2] === "0" ? L("geprüft an Cloud · nichts Privates gefunden", "checked, to cloud · nothing private found")
                                      : L(`geprüft an Cloud · ${m[2]} ${m[2] === "1" ? "Stelle" : "Stellen"} ersetzt`, `checked, to cloud · ${m[2]} ${pl(m[2] === "1" ? 1 : 2, "value", "values")} replaced`)];
-  if ((m = msg.match(/^bleibt lokal \(([^)]*)\): (.+)$/))) {
+  if ((m = msg.match(/^bleibt lokal \((.+)\): (.+)$/))) {
     if (m[1] === "Sperrliste") return [m[2], "local", "bleibt lokal", L("gesperrt (Sperrliste)", "locked (block list)")];
     if (m[1] === "Bild" || m[1] === "Scan-PDF" || m[1] === "ZIP-Archiv") {
       const kind = L(m[1], { Bild: "Image", "Scan-PDF": "Scanned PDF", "ZIP-Archiv": "ZIP archive" }[m[1]]);
@@ -1365,9 +1365,14 @@ function addTurn(question) {
     // save one sent text as a file, on this Mac only
     const b = e.target.closest("[data-save]"); if (!b || !outbox) return;
     const o = outbox[+b.dataset.save];
+    const filename = L("an-die-cloud-", "to-cloud-") + srv(o.label).toLowerCase().replace(/[^a-z0-9äöü]+/g, "-").replace(/^-|-$/g, "") + ".txt";
+    if (window.webkit?.messageHandlers?.hybridSave) {
+      window.webkit.messageHandlers.hybridSave.postMessage({ filename, text: o.text });
+      return;
+    }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([o.text], { type: "text/plain;charset=utf-8" }));
-    a.download = L("an-die-cloud-", "to-cloud-") + srv(o.label).toLowerCase().replace(/[^a-z0-9äöü]+/g, "-").replace(/^-|-$/g, "") + ".txt";
+    a.download = filename;
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
   const gate = (msg) => {

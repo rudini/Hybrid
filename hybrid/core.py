@@ -301,12 +301,12 @@ _PATTERNS = [
         r"(?i:\b(?:(?:Personal)?ausweis|Identitätskarte|ID-Karte|(?:Reise)?pass|Versicherten|Versicherungs|"
         r"(?:Sozial|Renten)versicherungs|SV|Personal|Pers\.|Patienten|Mitglied(?:s)?)-?\s?(?:nummer|nr\.?|no\.?)"
         r"|\b(?:Steuer-?ID|Steueridentifikationsnummer|IdNr\.?|KVNR|SVNR|AHV(?:-?Nr\.?|-?Nummer)?))\s*[:#]?\s*"
-        r"([A-Z0-9]*\d[A-Z0-9]*(?:[ ./-](?:[A-Z]*\d[A-Z0-9]*|[A-Z](?= \d)))*)"), _id_ok),
+        r"([A-Za-z0-9]*\d[A-Za-z0-9]*(?:[ ./-](?:[A-Za-z]*\d[A-Za-z0-9]*|[A-Za-z](?= \d)))*)"), _id_ok),
     # Birth date after a word that says so: a date alone is not personal, a birth date is.
     ("private_date", re.compile(
         r"(?i:\b(?:geb\.|geboren(?:\s+am)?|Geburtsdatum|Geb\.-?Datum|DOB|date\s+of\s+birth|born(?:\s+on)?|"
         r"née?\s+le|nat[oa]\s+il)\s*:?\s*)"
-        r"(\d{1,2}\.[ \t\u00a0]{0,2}\d{1,2}\.[ \t\u00a0]{0,2}\d{2,4}|\d{4}-\d{2}-\d{2}"
+        r"(\d{1,2}\.[ \t\u00a0]{0,2}\d{1,2}\.[ \t\u00a0]{0,2}\d{2,4}|\d{1,2}/\d{1,2}/\d{2,4}|\d{4}-\d{2}-\d{2}"
         r"|\d{1,2}\.?[ \t\u00a0]{0,2}[A-ZÄÖÜa-zäöüéû]{3,}\.?[ \t\u00a0]{1,2}\d{4}"
         r"|[A-Z][a-z]{2,8}\.?[ \t\u00a0]{1,2}\d{1,2},?[ \t\u00a0]{1,2}\d{4})"), None),
     ("private_email", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b"), None),
@@ -434,6 +434,12 @@ _IMPRINT_MARK = re.compile(
     re.IGNORECASE,
 )
 _ORG_LEGAL = re.compile(r"\b(?:AG|GmbH|SA|Sàrl|SARL|KlG|KmG|KG|Genossenschaft|Stiftung|e\.V\.|Ltd\.?|LLC|Inc\.)(?![\w])")
+_CANTON_AG = re.compile(r"\b\d{4}\s+[A-ZÄÖÜ][A-Za-zÀ-ÖØ-öø-ÿ-]{2,}\s+\(?AG\)?(?![\w])")
+
+
+def has_org_legal(text: str) -> bool:
+    """True when text contains a corporate legal form (excluding Swiss canton 'AG' after PLZ + city)."""
+    return bool(_ORG_LEGAL.search(_CANTON_AG.sub("", text)))
 
 
 def public_contact(value: str, label: str) -> bool:
@@ -527,7 +533,7 @@ def sensitive_category(text: str) -> bool:
 def company_imprint(text: str, hard: list[Span], eff: list[Span]) -> bool:
     """A bare public company imprint/footer (legal entity + Impressum/UID/HRB, no person, personal email, date or
     medical/other PII): its business street address and phone do not make it a private individual's record."""
-    if not ((any(l == "organization" for _, _, l in hard) or _ORG_LEGAL.search(text)) and _IMPRINT_MARK.search(text)):
+    if not ((any(l == "organization" for _, _, l in hard) or has_org_legal(text)) and _IMPRINT_MARK.search(text)):
         return False
     if any(l in {"private_person", "secret", "private_email", "private_date", "other_pii"} for _, _, l in eff):
         return False
@@ -559,12 +565,14 @@ def split_long(text: str, spans: list[Span], limit: int = 40) -> list[Span]:
 
 def regex_spans(text: str) -> list[Span]:
     """Pattern hits; a pattern with a group (a context word before the value) gives only the value."""
+    canton_ag = [(m.start(), m.end()) for m in _CANTON_AG.finditer(text)]
     return [
         (m.start(g), m.end(g), label)
         for label, rx, valid in _PATTERNS
         for g in [1 if rx.groups else 0]
         for m in rx.finditer(text)
-        if valid is None or valid(m.group(g))
+        if (valid is None or valid(m.group(g)))
+        and not (label == "organization" and any(a <= m.start(g) and m.end(g) <= b for a, b in canton_ag))
     ]
 
 
@@ -697,6 +705,22 @@ def _swapped_name(value: str) -> str | None:
 _TOKEN_RE = re.compile(r"\[[A-Z]+_\d+\]")
 
 
+def _sub_outside_tokens(text: str, rx: re.Pattern, repl) -> tuple[str, int]:
+    """Apply rx.subn only to segments outside existing [TOKEN_n] placeholders so tokens are never corrupted."""
+    parts = _TOKEN_RE.split(text)
+    tokens = _TOKEN_RE.findall(text)
+    total = 0
+    for i, part in enumerate(parts):
+        if part:
+            parts[i], k = rx.subn(repl, part)
+            total += k
+    out = [parts[0]]
+    for tok, part in zip(tokens, parts[1:]):
+        out.append(tok)
+        out.append(part)
+    return "".join(out), total
+
+
 class Pseudonyms:
     """Session table value <-> [LABEL_n]. Lives in memory only; the cloud sees tokens, the user sees values."""
 
@@ -743,7 +767,13 @@ class Pseudonyms:
         with self._lock:
             # Values already in the table count as spans too, so a shorter detector hit inside one ("Zurbuchen"
             # in "Beat Zurbuchen") cannot split it and let the rest ("Beat") through.
-            known = [(m.start(), m.end(), token) for rx, token in self._loose for m in rx.finditer(text)]
+            tok_ranges = [(m.start(), m.end()) for m in _TOKEN_RE.finditer(text)]
+            known = [
+                (m.start(), m.end(), token)
+                for rx, token in self._loose
+                for m in rx.finditer(text)
+                if not any(a < m.end() and m.start() < b for a, b in tok_ranges)
+            ]
             out, pos, n = [], 0, 0
             for start, end, label in sorted([*spans, *known], key=lambda s: (s[0], -s[1])):
                 if label == "private_person":  # "Herr Urs Tanner" and "Urs Tanner" must share one token
@@ -758,13 +788,13 @@ class Pseudonyms:
             # A value the detector caught once is replaced everywhere, also where it missed it this time
             # and where a model rewrote it (other case, other separators, digits only, reversed).
             for rx, token in self._loose:
-                result, k = rx.subn(token, result)
+                result, k = _sub_outside_tokens(result, rx, token)
                 n += k
             # Capitalised parts of a known multi-word person name ("Frau Lambert" after "Antoine Lambert")
             # are replaced case-sensitively with their own token so restore() stays exact.
             for part, rx in list(self._person_parts.items()):
                 if part in result:
-                    result, k = rx.subn(lambda _: self._part_token(part), result)
+                    result, k = _sub_outside_tokens(result, rx, lambda _: self._part_token(part))
                     n += k
             return result, n
 

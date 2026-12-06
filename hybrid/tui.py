@@ -1232,7 +1232,7 @@ class TuiApp:
                     self.console.print(MarkedMarkdown(str(turn.get("answer", "")), hyperlinks=False))
                 self.console.print()
                 return True
-            saving = self.cfg.get("save_history", True)
+            saving = self.cfg.get("save_history", False)
             if not convs:
                 self.console.print(self.t("history_none" if saving else "history_off"))
                 return True

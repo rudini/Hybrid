@@ -191,6 +191,10 @@ assert ("756. 9217. 0769. 85", "other_pii") in labels("Nr. 756. 9217. 0769. 85")
 assert ("22.  11. 1961", "private_date") in labels("geb. 22.  11. 1961")
 assert ("3.  März  1980", "private_date") in labels("geboren am 3.  März  1980")
 
+# context words: lowercase IDs and slash birth dates (CH/FR/EN) are caught too
+assert ("c1234567", "other_pii") in labels("Passnummer: c1234567")
+assert ("15/04/1985", "private_date") in labels("né le 15/04/1985")
+
 # every pattern without a context word has no group: regex_spans takes group 0 for it
 from hybrid.core import _PATTERNS
 assert sum(rx.groups for _, rx, _ in _PATTERNS) == 2
@@ -241,6 +245,24 @@ assert keep_local(pers, regex_spans(pers), [(0, 11, "private_person"), (a, a + 1
 priv = "Holzbau Beispiel AG\nAnna Keller\nSeestrasse 4"
 a = priv.index("Seestrasse")
 assert local_reason(priv, regex_spans(priv), [(a, a + 12, "private_address")]) == "Fund: private_address"
+
+# Kontonummer column produces a hard account_number span and keeps the file local
+konto_csv = "Kunde;Kontonummer\nA;12345678"
+kh, kf = clean(konto_csv, [], [])
+assert keep_local(konto_csv, kh, kf) and local_reason(konto_csv, kh, kf) == "Muster: account_number", (kh, kf)
+
+# Swiss Canton AG (Aargau) after PLZ + city must NOT trigger business_line firm suppression
+ag_priv = "Bahnhofstrasse 12, 5000 Aarau AG, Tel. 062 822 12 34"
+ag_a = ag_priv.index("Bahnhofstrasse")
+ag_p = ag_priv.index("062")
+assert keep_local(ag_priv, regex_spans(ag_priv), [(ag_a, ag_a + 17, "private_address"), (ag_p, ag_p + 13, "private_phone")])
+
+# Pseudonyms.redact must never corrupt existing [TOKEN_n] placeholders even when a registered term matches a label
+pt = Pseudonyms()
+pt.register("other_pii", "File")
+pt.register("other_pii", "Person")
+out_tok, _ = pt.redact("Siehe [FILE_1] und [PERSON_1], aber File und Person hier.", [])
+assert "[FILE_1]" in out_tok and "[PERSON_1]" in out_tok and "[[PII_" not in out_tok and "aber [PII_" in out_tok, out_tok
 
 # explanation: why a text stays local
 assert local_reason("AHV 756.9217.0769.85", regex_spans("AHV 756.9217.0769.85"), []) == "Muster: other_pii"

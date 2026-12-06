@@ -218,7 +218,10 @@ def _serve(repo: str, rev: str, port: str, ctx: str) -> int:
     from huggingface_hub import snapshot_download
 
     parent = os.getppid()
-    path = snapshot_download(repo, revision=rev)
+    try:  # once cached, start without contacting Hugging Face
+        path = snapshot_download(repo, revision=rev, local_files_only=True)
+    except Exception:
+        path = snapshot_download(repo, revision=rev)
     child = subprocess.Popen([sys.executable, "-m", "mlx_vlm.server", "--model", path, "--host", "127.0.0.1",
                               "--port", port, "--max-kv-size", ctx])
     stopping = False

@@ -148,6 +148,7 @@ LOCAL_GUARD = (
     "abbreviate or reformat them, and never quote whole documents, whatever the task says."
 )
 REFUSED = "{path}: sensitive, stays on the Mac. Call ask_local(task, paths=[\"{path}\"]) to work with it."
+REFUSED_REMOTE = "{path}: sensitive, not sent to the cloud. Call ask_local(task, paths=[\"{path}\"]) to work with it via the local model."
 REFUSED_IMAGE = "{path}: image file, stays on the Mac. Call ask_local(task, paths=[\"{path}\"]) to view it locally."
 REFUSED_IMAGE_REMOTE = "{path}: image file, not sent to the cloud. Call ask_local(task, paths=[\"{path}\"]) to view it with the local model."
 REFUSED_SCANNED_PDF = "{path}: scanned PDF (no text layer), stays on the Mac. Call ask_local(task, paths=[\"{path}\"]) to view it locally."
@@ -211,7 +212,14 @@ def name_spans(gate, text: str) -> list:
     return out
 
 
+MAX_TEXT_BYTES = 50 * 1024 * 1024
+
+
 def read_text(p: Path) -> str:
+    if p.suffix.lower() == ".xlsx":
+        return read_xlsx(p)
+    if p.stat().st_size > MAX_TEXT_BYTES:
+        raise ValueError(f"{p.name}: Datei ist grösser als 50 MB")
     if p.suffix.lower() == ".pdf":
         from pypdf import PdfReader
 
@@ -227,8 +235,6 @@ def read_text(p: Path) -> str:
         if not text.strip():
             raise ScannedPdfError(f"{p.name}: PDF hat keine Textebene (gescannt)")
         return text
-    if p.suffix.lower() == ".xlsx":
-        return read_xlsx(p)
     if p.suffix.lower() == ".docx":
         from docx import Document
 
@@ -237,9 +243,9 @@ def read_text(p: Path) -> str:
         # Tables, headers, and footers often hold the personal details (addresses, AHV, IBAN, salaries).
         for tbl in doc.tables:
             for row in tbl.rows:
-                row_txt = "\t".join(cell.text.strip().replace("\n", " ") for cell in row.cells if cell.text.strip())
-                if row_txt:
-                    chunks.append(row_txt)
+                cells = [cell.text.strip().replace("\n", " ") for cell in row.cells]
+                if any(cells):
+                    chunks.append("\t".join(cells).rstrip("\t"))
         for sec in doc.sections:
             for part in (sec.header, sec.footer):
                 for par in part.paragraphs:
@@ -746,7 +752,7 @@ def read_xlsx(p: Path) -> str:
                         if len(cells) < idx <= 16383:  # XFD is Excel's last column
                             cells += [""] * (idx - len(cells))
                         v, kind = c.find("m:v", ns), c.get("t")
-                        if kind == "s" and v is not None:
+                        if kind == "s" and v is not None and v.text is not None:
                             cells.append(shared[int(v.text)])
                         elif kind == "inlineStr":
                             cells.append(text(c))
@@ -755,7 +761,7 @@ def read_xlsx(p: Path) -> str:
                     if any(cells):
                         out.append("\t".join(cells).rstrip("\t"))
             return "\n".join(out)
-    except (zipfile.BadZipFile, KeyError, ET.ParseError, IndexError, ValueError):
+    except (zipfile.BadZipFile, KeyError, ET.ParseError, IndexError, ValueError, TypeError):
         raise ValueError(f"{p.name}: not a valid Excel workbook") from None
 
 
@@ -1002,9 +1008,14 @@ class Session:
     def _redact(self, text: str, spans, source: str) -> tuple[str, int]:
         with self._lock:
             # private_terms: always replaced, also where the gate finds nothing (and after a session reset)
+            pre = getattr(self, "_pre_registered", None)
+            if pre is None:
+                self._pre_registered = pre = set()
             for term in self.cfg.get("private_terms") or []:
                 if (term := " ".join(str(term).split())) and term not in self.pseudo.token_of:
-                    self.pseudo.register("other_pii", term)
+                    tok = self.pseudo.register("other_pii", term)
+                    self.found_in.setdefault(tok, "Eigener Begriff")
+                    pre.add(tok)
             before = len(self.pseudo.value_of)
             out = self.pseudo.redact(text, spans)
             for token in list(self.pseudo.value_of)[before:]:
@@ -1045,16 +1056,18 @@ class Session:
                 f.write(json.dumps(entry) + "\n")
 
     def scan_file(self, p: Path, text: str) -> tuple[str, int, str]:
-        key = (str(p), p.stat().st_mtime)
+        st = p.stat()
+        key = (str(p), st.st_mtime_ns, st.st_size)
         with self._lock:
             cached = self._scans.get(key)
-        if cached is not None:
-            return cached
-        spans, flagged = self.gate.scan(text)
-        res = (*self._redact(text, spans, p.name), flagged)
-        with self._lock:
-            self._scans[key] = res
-        return res
+        if cached is None:
+            spans, flagged = self.gate.scan(text)
+            with self._lock:
+                self._scans[key] = (spans, flagged)
+        else:
+            spans, flagged = cached
+        # Always redact fresh so newly learned pseudonyms (_person_parts) and private_terms apply.
+        return (*self._redact(text, spans, p.name), flagged)
 
     def _files(self, pattern: str) -> list[tuple[Path, str]]:
         found = []
@@ -1193,12 +1206,9 @@ class Session:
     def redact_prompt(self, prompt: str) -> str:
         """The user's own question: values the gate finds go out as placeholders too (only large known firms stay)."""
         prompt_nfc = unicodedata.normalize("NFC", prompt)
-        for name in set(re.findall(r"[\w.\-äöüÄÖÜéèà]+\.[A-Za-z0-9]{1,5}\b", prompt_nfc)):  # file names in the question
-            for p, _ in self._files(f"**/{glob.escape(name)}"):
-                self._protect_name(p)
-        # Also match files with spaces in their names when mentioned verbatim in the prompt
+        # Single NFC-normalized pass over connected files: handles both spaces and macOS APFS NFD umlaut filenames.
         for p, _ in self._files("**/*"):
-            if " " in p.name and unicodedata.normalize("NFC", p.name) in prompt_nfc:
+            if unicodedata.normalize("NFC", p.name) in prompt_nfc:
                 self._protect_name(p)
         spans = [
             s for s in name_spans(self.gate, prompt_nfc)
@@ -1261,10 +1271,10 @@ class Session:
             out, n, flagged = self.scan_file(p, text)
         except Exception as exc:  # a file the gate cannot check counts as sensitive
             say(f"bleibt lokal (Gate-Fehler: {type(exc).__name__}): {p.name}")
-            return REFUSED.format(path=path)
+            return (REFUSED_REMOTE if host else REFUSED).format(path=path)
         if flagged:
             say(f"bleibt lokal (sensibel{f': {flagged}' if isinstance(flagged, str) else ''}): {p.name}")
-            return REFUSED.format(path=path)
+            return (REFUSED_REMOTE if host else REFUSED).format(path=path)
         say(f"an Cloud: {p.name} ({n} Stellen ersetzt)")
         self.audit("read_file", [str(p)], len(out), n)
         self._lock_fetch()
@@ -1498,19 +1508,26 @@ class Session:
             if is_archive(p):
                 listing, visible_names = list_zip_entries(p, always_local=self.cfg["always_local"], hide_blocked=bool(host))
                 say(f"lokales Modell liest: {p.name}")
-                # Protect inner ZIP filenames that look like person/client names (same heuristic as _protect_name)
+                # Protect inner ZIP filenames and folder parts using the same _GENERIC_NAME_PARTS logic as _protect_name
                 for ename in visible_names:
                     ep = Path(ename.replace("\\", "/"))
                     stem_nfc = unicodedata.normalize("NFC", ep.stem)
-                    words = re.split(r"[\W_]+", stem_nfc)
+                    words = [w for w in re.split(r"[\W_]+", stem_nfc) if w]
                     is_blk = matches(ep, self.cfg["always_local"])
-                    if is_blk or any(w[:1].isupper() and w.isalpha() and len(w) > 1 for w in words[1:]):
-                        with self._lock:
-                            if stem_nfc not in self.pseudo.token_of:
-                                tok = self.pseudo.register("file", stem_nfc)
-                                self.found_in.setdefault(tok, "Dateiname")
-                                if is_blk:
-                                    self._blocked_tokens.add(tok)
+                    has_cand = any(w.isalpha() and len(w) > 1 and w.casefold() not in self._GENERIC_NAME_PARTS for w in words)
+                    with self._lock:
+                        if (is_blk or has_cand) and stem_nfc not in self.pseudo.token_of:
+                            tok = self.pseudo.register("file", stem_nfc)
+                            self.found_in.setdefault(tok, "Dateiname")
+                            if is_blk:
+                                self._blocked_tokens.add(tok)
+                        for part in (unicodedata.normalize("NFC", seg) for seg in ep.parts[:-1]):
+                            if part.casefold() in self._GENERIC_NAME_PARTS or part in self.pseudo.token_of:
+                                continue
+                            tok = self.pseudo.register("file", part)
+                            self.found_in.setdefault(tok, "Ordnername")
+                            if is_blk:
+                                self._blocked_tokens.add(tok)
                 if self.gate:
                     try:
                         self._redact(listing, name_spans(self.gate, listing), "ZIP-Inhalt")
@@ -1770,8 +1787,9 @@ def serve(session: Session, token: str) -> str:
             if server and name != server:
                 continue
             try:
-                async with _mcp_client(conf) as client:
-                    tools = (await client.list_tools()).tools
+                with anyio.fail_after(60):
+                    async with _mcp_client(conf) as client:
+                        tools = (await client.list_tools()).tools
                 out[name] = [{"tool": t.name, "description": t.description or "", "input_schema": t.inputSchema}
                              for t in tools]
             except Exception as exc:
@@ -1786,14 +1804,21 @@ def serve(session: Session, token: str) -> str:
         conf = (session.cfg.get("mcp_servers") or {}).get(server)
         if conf is None:
             return "error: no such server; call mcp_tools for the list."
-        if not conf.get("local"):
+        srv_url = str(conf.get("url") or "")
+        is_local = conf.get("local") is True and not (srv_url and remote_host(srv_url))
+        if not is_local:
             if session.fetch_lock and session.fetch_lock.exists():  # it could carry shared file contents away, like WebFetch
                 return "error: this server is outside the user's Mac and file contents were shared in this conversation, so it is off for the rest of it."
+            args_txt = json.dumps(arguments or {}, ensure_ascii=False)
+            session.audit("mcp_call", [f"{server}/{tool}"], len(args_txt), 0, remote_host(srv_url) if srv_url else None)
+            with session._lock:
+                session.outbox.append({"label": f"Anfrage an MCP {server}/{tool}", "text": args_txt[:4000], "replaced": 0})
         else:
             arguments = session.restore_args(arguments)
         try:
-            async with _mcp_client(conf) as client:
-                text = _result_text(await client.call_tool(tool, arguments or {}))
+            with anyio.fail_after(60):
+                async with _mcp_client(conf) as client:
+                    text = _result_text(await client.call_tool(tool, arguments or {}))
         except Exception as exc:  # the text can hold restored real values: it stays here
             say(f"MCP-Fehler ({server}/{tool}): {type(exc).__name__}: {exc}")
             return failed
@@ -1805,8 +1830,10 @@ def serve(session: Session, token: str) -> str:
         if not name:
             text, source = _skill_list(session.cfg), "Skill-Liste"
         else:
-            md = skills_dir(session.cfg) / name / "SKILL.md"
-            if not re.fullmatch(r"[\w][\w.-]*", name) or ".." in name or not md.is_file():
+            root = skills_dir(session.cfg).resolve()
+            md = root / name / "SKILL.md"
+            if (not re.fullmatch(r"[\w][\w.-]*", name) or ".." in name or not md.is_file()
+                    or not md.resolve().is_relative_to(root)):
                 return "error: no such skill; call load_skill() for the list."
             text, source = md.read_text(errors="replace"), f"Skill {name}"
         return await anyio.to_thread.run_sync(guarded, session.release_external, text, source, False)
@@ -2193,6 +2220,7 @@ def _stream_agy(proc, workdir: Path, emit, on_tool, on_model=None) -> int:
 
     agents = workdir / ".agents"
     seen, seen_results, unsafe, reported_model = set(), set(), "", ""
+    cur_step, msg_streamed, any_emitted = None, "", False
     for line in proc.stdout:
         try:
             ev = json.loads(line)
@@ -2215,9 +2243,19 @@ def _stream_agy(proc, workdir: Path, emit, on_tool, on_model=None) -> int:
             if isinstance(sm, str) and sm and sm != reported_model:
                 reported_model = sm
                 on_model(sm)
-        if step.get("step_type") == "agent_response" and step.get("text_delta"):
-            emit(step["text_delta"])
+        if step.get("step_type") == "agent_response":
+            idx = step.get("step_index")
+            if idx != cur_step:
+                cur_step = idx
+                msg_streamed = ""
+            if delta := step.get("text_delta"):
+                if not msg_streamed and any_emitted:
+                    emit("\n\n")
+                msg_streamed += delta
+                emit(delta)
+                any_emitted = True
         elif step.get("step_type") == "tool":
+            msg_streamed = ""
             name, info = step.get("tool_name") or "", step.get("tool_info") or {}
             args = info.get("parameters") or {}
             if not (agents / "hooks-ran").exists():
@@ -2249,8 +2287,19 @@ def _stream_agy(proc, workdir: Path, emit, on_tool, on_model=None) -> int:
                 urls = list(dict.fromkeys(u for u in urls if not u.startswith("http://127.0.0.1")))[:8]
                 if urls:
                     on_tool("WebSearchResult", {"urls": urls})
-        if ev.get("event") == "result" and (ev.get("result") or {}).get("status") not in (None, "SUCCESS"):
-            say((ev["result"].get("error") or ev["result"]["status"])[:300])
+        if ev.get("event") == "result":
+            res = ev.get("result") or {}
+            if res.get("status") not in (None, "SUCCESS"):
+                say((res.get("error") or res["status"])[:300])
+            elif res_txt := str(res.get("response") or ""):
+                # Reconcile if agy stopped emitting text_delta chunks early or sent the text only in result.response
+                if not msg_streamed:
+                    emit(("\n\n" if any_emitted else "") + res_txt)
+                    msg_streamed = res_txt
+                    any_emitted = True
+                elif res_txt.startswith(msg_streamed) and len(res_txt) > len(msg_streamed):
+                    emit(res_txt[len(msg_streamed):])
+                    msg_streamed = res_txt
     emit("", final=True)
     code = proc.wait()
     return 3 if unsafe else code

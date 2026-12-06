@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     private var startupLogs: [String] = []
     private var isShuttingDown = false
     private var extraDirs: [String] = []
+    private var pendingRuntimeDirs: [String] = []
 
     // MARK: - App Lifecycle
 
@@ -37,10 +38,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     func application(_ application: NSApplication, open urls: [URL]) {
         let folders = urls.filter { $0.hasDirectoryPath }.map { $0.path }
         guard !folders.isEmpty else { return }
-        if backendProcess == nil {
-            extraDirs.append(contentsOf: folders)
-        } else if let url = backendURL {
+        if let url = backendURL {
             connectFoldersAtRuntime(folders, backendURL: url)
+        } else if backendProcess == nil {
+            extraDirs.append(contentsOf: folders)
+        } else {
+            pendingRuntimeDirs.append(contentsOf: folders)
         }
     }
 
@@ -54,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             var req = URLRequest(url: postURL)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = try? JSONSerialization.data(withJSONObject: ["path": folder, "on": true])
+            req.httpBody = try? JSONSerialization.data(withJSONObject: ["path": folder, "connect": true])
             URLSession.shared.dataTask(with: req) { _, _, _ in group.leave() }.resume()
         }
         group.notify(queue: .main) { [weak self] in
@@ -89,6 +92,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         config.preferences.setValue(devExtras, forKey: "developerExtrasEnabled")
         let contentController = WKUserContentController()
         contentController.add(RetryHandler { [weak self] in self?.restartBackend() }, name: "hybridRetry")
+        contentController.add(SaveHandler { [weak self] filename, text in
+            guard let self = self else { return }
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = filename
+            panel.beginSheetModal(for: self.window) { resp in
+                if resp == .OK, let url = panel.url {
+                    try? text.write(to: url, atomically: true, encoding: .utf8)
+                }
+            }
+        }, name: "hybridSave")
         // The page runs under a transparent title bar; this class lets its CSS keep the traffic lights free.
         contentController.addUserScript(WKUserScript(
             source: "document.documentElement.classList.add('macapp')",
@@ -356,7 +369,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
             do {
                 try proc.run()
-                self.backendProcess = proc
+                DispatchQueue.main.async {
+                    self.backendProcess = proc
+                }
             } catch {
                 DispatchQueue.main.async {
                     self.showErrorScreen(title: "Start fehlgeschlagen", detail: error.localizedDescription)
@@ -379,6 +394,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                 self.backendURL = url
                 self.backendPort = url.port
                 self.webView.load(URLRequest(url: url))
+                if !self.pendingRuntimeDirs.isEmpty {
+                    let dirs = self.pendingRuntimeDirs
+                    self.pendingRuntimeDirs.removeAll()
+                    self.connectFoldersAtRuntime(dirs, backendURL: url)
+                }
                 return
             }
         }
@@ -572,6 +592,17 @@ final class RetryHandler: NSObject, WKScriptMessageHandler {
     init(_ action: @escaping () -> Void) { self.action = action }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         action()
+    }
+}
+
+final class SaveHandler: NSObject, WKScriptMessageHandler {
+    private let action: (String, String) -> Void
+    init(_ action: @escaping (String, String) -> Void) { self.action = action }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any],
+              let filename = body["filename"] as? String,
+              let text = body["text"] as? String else { return }
+        action(filename, text)
     }
 }
 

@@ -406,7 +406,8 @@ class SessionRunner:
             val_map = dict(session.pseudo.value_of)
             sent_all = set(getattr(session, "sent", ()))
             sent_turn = set(getattr(session, "sent_this_turn", ())) | (sent_all - sent_before)
-            new_tokens = list(val_map)[known:]
+            pre_reg = set(getattr(session, "_pre_registered", ()))
+            new_tokens = [t for t in list(val_map)[known:] if t not in pre_reg or t in sent_turn]
             tokens = [t for t in new_tokens + sorted(sent_turn - set(new_tokens)) if t in val_map]
             if tokens:
                 found = getattr(session, "found_in", {})

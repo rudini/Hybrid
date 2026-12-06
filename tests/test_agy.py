@@ -94,6 +94,14 @@ if mode in ("ok", "nohooks"):
     tool("run_command", {{"CommandLine": "cat /etc/passwd"}})
 if mode == "ignore":
     tool("run_command", {{"CommandLine": "cat /etc/passwd"}})
+if mode == "truncated":
+    out({{"event": "step_update", "step_update": {{"step_index": 2, "state": "ACTIVE", "step_type": "agent_response", "text_delta": "Hier ist eine kurze Zusa"}}}})
+    out({{"event": "result", "result": {{"status": "SUCCESS", "conversation_id": "conv-42", "response": "Hier ist eine kurze Zusammenfassung für [PERSON_1]."}}}})
+    sys.exit(0)
+if mode == "result_only":
+    tool("mcp_hybrid_read_file", {{"path": "[PERSON_1].txt"}})
+    out({{"event": "result", "result": {{"status": "SUCCESS", "conversation_id": "conv-42", "response": "Vollständige Antwort für [PERSON_1]."}}}})
+    sys.exit(0)
 out({{"event": "step_update", "step_update": {{"step_index": 2, "state": "ACTIVE", "step_type": "agent_response", "text_delta": "Antwort für [PERS"}}}})
 out({{"event": "step_update", "step_update": {{"step_index": 2, "state": "DONE", "step_type": "agent_response", "text_delta": "ON_1]."}}}})
 out({{"event": "result", "result": {{"status": "SUCCESS", "conversation_id": "conv-42"}}}})
@@ -115,6 +123,10 @@ def run(mode):
 
 code, text, tools = run("ok")
 assert code == 0 and text == "Antwort für Hans.", (code, text, logs)
+code, text, _ = run("truncated")
+assert code == 0 and text == "Hier ist eine kurze Zusammenfassung für Hans.", (code, text)
+code, text, _ = run("result_only")
+assert code == 0 and text == "Vollständige Antwort für Hans.", (code, text)
 assert tools == ["mcp__hybrid__read_file"], tools  # the blocked run_command was refused by the hook, not shown
 assert (work / ".agents/conversation-sid-1").read_text() == "conv-42"
 again = app.cloud_command(cfg, "Weiter", "http://127.0.0.1:9/mcp", str(work), "sid-1", False, None)
