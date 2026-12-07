@@ -11,6 +11,7 @@ import socket
 import socketserver
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -62,30 +63,41 @@ class Gate:
     """Client. Fixed patterns run here; the model runs in the resident process."""
 
     def __init__(self, on_start=lambda: None) -> None:
-        if _alive():
-            return
-        on_start()
-        HOME.mkdir(mode=0o700, exist_ok=True)
-        log_path = HOME / "gate.log"
-        try:
-            if log_path.exists() and log_path.stat().st_size > 2_000_000:
-                log_path.replace(HOME / "gate.log.1")
-        except OSError:
-            pass
-        fd = os.open(str(log_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        os.chmod(fd, 0o600)
-        with os.fdopen(fd, "ab") as log:
-            proc = subprocess.Popen([sys.executable, "-m", "hybrid.gate"], stdin=subprocess.DEVNULL,
-                                    stdout=log, stderr=log, start_new_session=True)
-        deadline = time.time() + 900  # first start downloads 1.2 GB
-        while not _alive():
-            if proc.poll() is not None or time.time() > deadline:
-                raise RuntimeError(f"Privacy Gate did not start, see {HOME / 'gate.log'}")
-            time.sleep(0.3)
+        self._lock = threading.Lock()
+        self._on_start = on_start
+        self._ensure_started(notify=True)
+
+    def _ensure_started(self, *, notify: bool = False) -> None:
+        with self._lock:
+            if _alive():
+                return
+            if notify:
+                self._on_start()
+            HOME.mkdir(mode=0o700, exist_ok=True)
+            log_path = HOME / "gate.log"
+            try:
+                if log_path.exists() and log_path.stat().st_size > 2_000_000:
+                    log_path.replace(HOME / "gate.log.1")
+            except OSError:
+                pass
+            fd = os.open(str(log_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            os.chmod(fd, 0o600)
+            with os.fdopen(fd, "ab") as log:
+                proc = subprocess.Popen([sys.executable, "-m", "hybrid.gate"], stdin=subprocess.DEVNULL,
+                                        stdout=log, stderr=log, start_new_session=True)
+            deadline = time.time() + 900  # first start downloads 1.2 GB
+            while not _alive():
+                if proc.poll() is not None or time.time() > deadline:
+                    raise RuntimeError(f"Privacy Gate did not start, see {HOME / 'gate.log'}")
+                time.sleep(0.3)
 
     def scan(self, text: str) -> tuple[list[Span], bool]:
         """Return (spans, flagged). flagged is "" or why the text as a whole must not leave the Mac."""
-        resp = _request({"text": text})
+        try:
+            resp = _request({"text": text})
+        except (OSError, json.JSONDecodeError):
+            self._ensure_started(notify=False)
+            resp = _request({"text": text})
         if "error" in resp:
             raise RuntimeError(resp["error"])
         return prepare(text, regex_spans(text), [tuple(s) for s in resp["spans"]])

@@ -163,11 +163,11 @@ def start(repo: str = "") -> None:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     key = secrets.token_urlsafe(32)
-    env = dict(os.environ, MLX_VLM_SERVER_API_KEY=key)  # the key goes by environment, not by command line (ps)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HYBRID_")} | {"MLX_VLM_SERVER_API_KEY": key}
     fd = os.open(LOG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as log:
         proc = _proc = subprocess.Popen([sys.executable, "-m", "hybrid.localmodel", tier["repo"], tier["rev"], str(port), str(ctx)],
-                                stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env)
+                                stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, start_new_session=True)
     _write_private_file(STATE, json.dumps({"pid": proc.pid, "port": port, "key": key, "repo": tier["repo"], "ctx": ctx}))
 
 
@@ -175,19 +175,28 @@ def stop() -> None:
     global _proc
     st = _state()
     if _proc is not None and _proc.poll() is None:
-        _proc.terminate()
         try:
-            _proc.wait(timeout=3)
+            os.killpg(_proc.pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            _proc.terminate()
+        try:
+            _proc.wait(timeout=6)
         except subprocess.TimeoutExpired:
-            _proc.kill()
+            try:
+                os.killpg(_proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                _proc.kill()
             _proc.wait(timeout=2)
         _proc = None
     elif st and _pid_alive(st.get("pid")) and _health(st) is not None:
         # Only signal a PID from state if the authenticated health check confirms it is still our server (no PID reuse).
         try:
-            os.kill(st["pid"], signal.SIGTERM)
-        except OSError:
-            pass
+            os.killpg(st["pid"], signal.SIGTERM)
+        except (ProcessLookupError, PermissionError, OSError):
+            try:
+                os.kill(st["pid"], signal.SIGTERM)
+            except OSError:
+                pass
     STATE.unlink(missing_ok=True)
 
 

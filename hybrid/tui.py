@@ -934,7 +934,11 @@ class TuiApp:
                 on = False
             self.cfg["strict_privacy"] = on
             if save:
-                ui.apply_settings(self.cfg, {"strict_privacy": on})
+                try:
+                    ui.apply_settings(self.cfg, {"strict_privacy": on})
+                except (ValueError, OSError) as exc:
+                    self.console.print(Text(f"Fehler: {exc}", style="red"))
+                    return True
                 self.console.print(self.t("strict_on_saved") if on else self.t("strict_off_saved"))
             else:
                 self.console.print(self.t("strict_on") if on else self.t("strict_off"))
@@ -1122,17 +1126,19 @@ class TuiApp:
                 bad_lines = 0
                 title = self.t("audit_title_turn")
             else:
+                app.prune_audit(self.cfg.get("history_days") or None)
                 backup = app.AUDIT_PATH.with_name(app.AUDIT_PATH.name + ".1")
-                if not app.AUDIT_PATH.exists() and not backup.exists():
-                    self.console.print(self.t("audit_none_file"))
-                    return True
+                all_lines: list[str] = []
+                with app._AUDIT_LOCK:
+                    if not app.AUDIT_PATH.exists() and not backup.exists():
+                        self.console.print(self.t("audit_none_file"))
+                        return True
+                    if backup.is_file():
+                        all_lines.extend(backup.read_text(encoding="utf-8", errors="replace").splitlines())
+                    if app.AUDIT_PATH.is_file():
+                        all_lines.extend(app.AUDIT_PATH.read_text(encoding="utf-8", errors="replace").splitlines())
                 limit = int(arg) if arg.isdigit() and int(arg) > 0 else 15
                 entries, bad_lines = [], 0
-                all_lines: list[str] = []
-                if backup.is_file():
-                    all_lines.extend(backup.read_text(encoding="utf-8", errors="replace").splitlines())
-                if app.AUDIT_PATH.is_file():
-                    all_lines.extend(app.AUDIT_PATH.read_text(encoding="utf-8", errors="replace").splitlines())
                 for raw in reversed(all_lines[-limit:]):
                     if not raw.strip():
                         continue
@@ -1373,7 +1379,11 @@ class TuiApp:
             self.last_outbox = []
             self.last_audit = []
             if save:
-                ui.apply_settings(self.cfg, {"cloud": new_cloud, "cloud_model": new_model})
+                try:
+                    ui.apply_settings(self.cfg, {"cloud": new_cloud, "cloud_model": new_model})
+                except (ValueError, OSError) as exc:
+                    self.console.print(Text(f"Fehler: {exc}", style="red"))
+                    save = False
             m_info = f" ({_esc(new_model)})" if new_model else ""
             self.console.print(self.t("cloud_switched_saved" if save else "cloud_switched", cloud=_esc(new_cloud), model=m_info))
             auth_ok, _ = app.cloud_auth_status(new_cloud)

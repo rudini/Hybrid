@@ -143,17 +143,30 @@ def apply_settings(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> bool
         cfg.update(cfg.pop("_network"))
     cfg.pop("local_label", None)
     was_builtin = cfg.get("local_mode") == "builtin"
+    prev_toml = path.read_text(encoding="utf-8") if path.exists() else None
     try:
-        return _apply_settings(cfg, data, path)
-    finally:
-        try:
-            if cfg.get("local_mode") == "builtin":
+        changed = _apply_settings(cfg, data, path)
+    except Exception:
+        if was_builtin and cfg.get("local_mode") == "builtin":
+            try:
                 localmodel.apply(cfg)
-            elif was_builtin:
-                localmodel.stop()
-        except RuntimeError as exc:
-            cfg["local_mode"] = "network"
-            raise ValueError(str(exc)) from None
+            except RuntimeError:
+                pass
+        raise
+    try:
+        if cfg.get("local_mode") == "builtin":
+            localmodel.apply(cfg)
+        elif was_builtin:
+            localmodel.stop()
+    except RuntimeError as exc:
+        cfg["local_mode"] = "network"
+        if prev_toml is not None:
+            core._write_private_file(path, prev_toml)
+        else:
+            stored = dict(core.DEFAULTS) | (tomllib.loads(path.read_text()) if path.exists() else {}) | {"local_mode": "network"}
+            core._write_private_file(path, "".join(f"{k} = {_toml(stored[k])}\n" for k in core.DEFAULTS if k != "local_api_key"))
+        raise ValueError(str(exc)) from None
+    return changed
 
 
 MASK = "••••••"  # stands for a saved secret in env/headers: the page never gets the value, and sends this back to keep it
@@ -186,11 +199,16 @@ def check_server(conf, old: dict | None = None) -> dict:
             raise ValueError("«url» beginnt mit https:// oder http://.")
         core.check_local_url(url)
         out["url"] = url
+    # Never carry saved secrets across a different host or across a stdio <-> HTTP mode switch.
+    keep_secrets = bool(old) and (
+        bool(old.get("url")) == bool(out.get("url"))
+        and (not out.get("url") or urlparse(str(old.get("url") or "")).netloc == urlparse(out["url"]).netloc)
+    )
     for k in ("env", "headers"):
         if k in conf:
             if not isinstance(conf[k], dict):
                 raise ValueError(f"«{k}» ist ein Objekt aus Namen und Texten.")
-            kept = (old or {}).get(k, {})
+            kept = (old or {}).get(k, {}) if keep_secrets else {}
             out[k] = {str(n): kept.get(n, "") if v == MASK else str(v) for n, v in conf[k].items()}
     if conf.get("local") is True:
         if out.get("url") and core.remote_host(out["url"]):
@@ -246,21 +264,25 @@ def apply_extension(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> Non
             servers[name] = check_server(data.get("config"), old)
         apply_settings(cfg, {"mcp_servers": servers}, path)
     elif kind == "skill":
-        if not data.get("delete") and name != old_name and _skill_path(cfg, name).exists():
-            raise ValueError(f"Einen Skill «{name}» gibt es schon.")
-        if old_name and old_name != name or data.get("delete"):
+        if data.get("delete"):
             gone = _skill_path(cfg, old_name or name)
             gone.unlink(missing_ok=True)  # only SKILL.md: other files the user put there stay
             if gone.parent.is_dir() and not any(gone.parent.iterdir()):
                 gone.parent.rmdir()
-            if data.get("delete"):
-                return
+            return
         md = _skill_path(cfg, name)
+        gone = _skill_path(cfg, old_name) if (old_name and old_name != name) else None
+        if name != old_name and md.exists():
+            raise ValueError(f"Einen Skill «{name}» gibt es schon.")
         text = str(data.get("text") or "")
         if not text.strip():
             raise ValueError("Der Skill ist leer.")
         md.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         core._write_private_file(md, text)
+        if gone is not None:
+            gone.unlink(missing_ok=True)
+            if gone.parent.is_dir() and not any(gone.parent.iterdir()):
+                gone.parent.rmdir()
     else:
         raise ValueError("unknown kind")
 
@@ -366,9 +388,10 @@ def cloud_models(cloud: str) -> list[dict]:
 
 def test_local(cfg: dict, data: dict) -> dict:
     """Ask the local server for its models, with the URL and key from the form (or the saved key)."""
-    url = str(data.get("local_url") or cfg["local_url"]).strip()
+    net = cfg | cfg.get("_network", {}) if data.get("local_url") else cfg
+    url = str(data.get("local_url") or net["local_url"]).strip()
     # the saved key only goes to the saved address, never to one just typed in
-    key = str(data.get("local_api_key") or (cfg["local_api_key"] if url == cfg["local_url"] else ""))
+    key = str(data.get("local_api_key") or (net["local_api_key"] if url == net["local_url"] else ""))
     try:
         core.check_local_url(url, cfg["allow_insecure_http"])
         req = urllib.request.Request(url.rstrip("/") + "/models", headers={"Authorization": f"Bearer {key}"} if key else {})
@@ -491,13 +514,14 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
             if path == "/audit":  # the full record of what left this Mac, newest first; shown locally only
                 app.prune_audit(cfg.get("history_days") or None)
                 entries, lines = [], []
-                if app.AUDIT_PATH.exists():
-                    lines = app.AUDIT_PATH.read_text().splitlines()
-                    for line in lines[-AUDIT_SHOWN:]:
-                        try:
-                            entries.append(json.loads(line))
-                        except ValueError:
-                            continue
+                with app._AUDIT_LOCK:
+                    if app.AUDIT_PATH.exists():
+                        lines = app.AUDIT_PATH.read_text(encoding="utf-8", errors="replace").splitlines()
+                for line in lines[-AUDIT_SHOWN:]:
+                    try:
+                        entries.append(json.loads(line))
+                    except ValueError:
+                        continue
                 return self._json({"path": str(app.AUDIT_PATH), "entries": entries[::-1], "total": len(lines)})
             if path == "/info":  # which folders the tools can see; shown on this Mac only
                 found = session._files("**/*") if hasattr(session, "_files") else []

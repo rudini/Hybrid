@@ -75,6 +75,7 @@ def save_turn(
     cloud: str = "",
     model: str = "",
     known: list[list[str]] | None = None,
+    known_blocked: list[list[str]] | None = None,
     max_age_days: int | None = None,
 ) -> dict | None:
     """Append a completed turn to the conversation's local JSON file (0o600)."""
@@ -121,6 +122,10 @@ def save_turn(
         # listed, a resumed conversation can make them known to the gate again before anything goes to a cloud.
         seen = [list(k) for k in data.get("known", []) if isinstance(k, list) and len(k) == 2]
         data["known"] = seen + [list(k) for k in (known or []) if list(k) not in seen]
+        seen_blocked = [list(k) for k in data.get("known_blocked", []) if isinstance(k, list) and len(k) == 2]
+        merged_blocked = seen_blocked + [list(k) for k in (known_blocked or []) if list(k) not in seen_blocked]
+        if merged_blocked:
+            data["known_blocked"] = merged_blocked
         _write_private_file(p, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
         _prune_old(max_age_days)
         return data

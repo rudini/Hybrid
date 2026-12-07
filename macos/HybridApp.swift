@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     private var stderrPipe: Pipe?
     private var startupLogs: [String] = []
     private var isShuttingDown = false
+    private var launchGeneration = 0
     private var extraDirs: [String] = []
     private var pendingRuntimeDirs: [String] = []
 
@@ -291,89 +292,92 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     }
 
     private func startBackend() {
+        launchGeneration += 1
+        let gen = launchGeneration
+        let initialDirs = self.extraDirs
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
             let shellPath = self.resolveShellPath()
-            guard let exe = self.findHybridExecutable(in: shellPath) else {
-                DispatchQueue.main.async {
+            let exe = self.findHybridExecutable(in: shellPath)
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, !self.isShuttingDown, gen == self.launchGeneration else { return }
+                guard let exe = exe else {
                     self.showErrorScreen(
                         title: "Veilo-Backend nicht gefunden",
                         detail: "Die Hintergrund-Komponente von Veilo wurde nicht gefunden. Bitte installieren Sie Veilo erneut oder prüfen Sie die Installation."
                     )
-                }
-                return
-            }
-
-            let proc = Process()
-            proc.executableURL = exe
-            var args = ["--ui", "--no-open", "--no-cwd", "--exit-with-parent"]  // no folder is connected until the user picks one
-            for dir in self.extraDirs {
-                args.append(contentsOf: ["--dir", dir])
-            }
-            proc.arguments = args
-
-            let docs = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents")
-            if FileManager.default.fileExists(atPath: docs.path) {
-                proc.currentDirectoryURL = docs
-            }
-
-            var env = ProcessInfo.processInfo.environment
-            env["PATH"] = shellPath
-            env["PYTHONUNBUFFERED"] = "1"
-            proc.environment = env
-
-            let errPipe = Pipe()
-            proc.standardOutput = FileHandle.nullDevice
-            proc.standardError = errPipe
-            self.stderrPipe = errPipe
-
-            var buffer = Data()
-            errPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-                guard let self = self else { return }
-                let chunk = handle.availableData
-                if chunk.isEmpty {
-                    handle.readabilityHandler = nil
                     return
                 }
-                buffer.append(chunk)
-                while let nl = buffer.firstIndex(of: UInt8(ascii: "\n")) {
-                    let lineData = buffer.subdata(in: 0..<nl)
-                    buffer.removeSubrange(0...nl)
-                    if let line = String(data: lineData, encoding: .utf8) {
-                        DispatchQueue.main.async {
-                            self.handleBackendLine(line)
+
+                let proc = Process()
+                proc.executableURL = exe
+                var args = ["--ui", "--no-open", "--no-cwd", "--exit-with-parent"]  // no folder is connected until the user picks one
+                for dir in initialDirs {
+                    args.append(contentsOf: ["--dir", dir])
+                }
+                proc.arguments = args
+
+                let docs = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents")
+                if FileManager.default.fileExists(atPath: docs.path) {
+                    proc.currentDirectoryURL = docs
+                }
+
+                var env = ProcessInfo.processInfo.environment
+                env["PATH"] = shellPath
+                env["PYTHONUNBUFFERED"] = "1"
+                proc.environment = env
+
+                let errPipe = Pipe()
+                proc.standardOutput = FileHandle.nullDevice
+                proc.standardError = errPipe
+                self.stderrPipe = errPipe
+
+                var buffer = Data()
+                errPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                    guard let self = self else { return }
+                    let chunk = handle.availableData
+                    if chunk.isEmpty {
+                        handle.readabilityHandler = nil
+                        return
+                    }
+                    buffer.append(chunk)
+                    while let nl = buffer.firstIndex(of: UInt8(ascii: "\n")) {
+                        let lineData = buffer.subdata(in: 0..<nl)
+                        buffer.removeSubrange(0...nl)
+                        if let line = String(data: lineData, encoding: .utf8) {
+                            DispatchQueue.main.async {
+                                guard gen == self.launchGeneration else { return }
+                                self.handleBackendLine(line)
+                            }
                         }
                     }
                 }
-            }
 
-            proc.terminationHandler = { [weak self] terminated in
-                guard let self = self, !self.isShuttingDown else { return }
-                DispatchQueue.main.async {
-                    let tail = self.startupLogs.suffix(12).joined(separator: "\n")
-                    if self.backendURL == nil {
-                        self.showErrorScreen(
-                            title: "Veilo konnte nicht gestartet werden (Code \(terminated.terminationStatus))",
-                            detail: tail.isEmpty ? "Keine Fehlerausgabe erhalten." : tail
-                        )
-                    } else {
-                        self.backendURL = nil
-                        self.backendPort = nil
-                        self.showErrorScreen(
-                            title: "Veilo-Hintergrundprozess unerwartet beendet (Code \(terminated.terminationStatus))",
-                            detail: tail.isEmpty ? "Bitte klicken Sie auf «Erneut versuchen», um Veilo neu zu starten." : tail
-                        )
+                proc.terminationHandler = { [weak self] terminated in
+                    DispatchQueue.main.async {
+                        guard let self = self, !self.isShuttingDown, self.backendProcess === terminated else { return }
+                        let tail = self.startupLogs.suffix(12).joined(separator: "\n")
+                        if self.backendURL == nil {
+                            self.showErrorScreen(
+                                title: "Veilo konnte nicht gestartet werden (Code \(terminated.terminationStatus))",
+                                detail: tail.isEmpty ? "Keine Fehlerausgabe erhalten." : tail
+                            )
+                        } else {
+                            self.backendURL = nil
+                            self.backendPort = nil
+                            self.showErrorScreen(
+                                title: "Veilo-Hintergrundprozess unerwartet beendet (Code \(terminated.terminationStatus))",
+                                detail: tail.isEmpty ? "Bitte klicken Sie auf «Erneut versuchen», um Veilo neu zu starten." : tail
+                            )
+                        }
                     }
                 }
-            }
 
-            do {
-                try proc.run()
-                DispatchQueue.main.async {
+                do {
                     self.backendProcess = proc
-                }
-            } catch {
-                DispatchQueue.main.async {
+                    try proc.run()
+                } catch {
+                    self.backendProcess = nil
                     self.showErrorScreen(title: "Start fehlgeschlagen", detail: error.localizedDescription)
                 }
             }
@@ -409,15 +413,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     }
 
     private func stopBackend() {
+        launchGeneration += 1
         stderrPipe?.fileHandleForReading.readabilityHandler = nil
-        if let proc = backendProcess, proc.isRunning {
-            proc.terminate()
-            let deadline = Date().addingTimeInterval(5.0)  // the backend stops its cloud CLI (up to 1.5 s) and removes uploads first
-            while proc.isRunning && Date() < deadline {
-                Thread.sleep(forTimeInterval: 0.05)
-            }
+        if let proc = backendProcess {
+            proc.terminationHandler = nil
             if proc.isRunning {
-                kill(proc.processIdentifier, SIGKILL)
+                proc.terminate()
+                let deadline = Date().addingTimeInterval(5.0)  // the backend stops its cloud CLI (up to 1.5 s) and removes uploads first
+                while proc.isRunning && Date() < deadline {
+                    Thread.sleep(forTimeInterval: 0.05)
+                }
+                if proc.isRunning {
+                    kill(proc.processIdentifier, SIGKILL)
+                }
             }
         }
         backendProcess = nil

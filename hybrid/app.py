@@ -8,6 +8,7 @@ import contextlib
 import glob
 import hmac
 import http.client
+import inspect
 import json
 import os
 import re
@@ -37,6 +38,7 @@ from .core import (CONFIG_PATH, HARD_LABELS, Pseudonyms, _write_private_file, ch
 
 AUDIT_PATH = gate_mod.HOME / "audit.jsonl"
 AUDIT_MAX_BYTES = 5 * 1024 * 1024  # rotate audit.jsonl -> audit.jsonl.1 once it reaches 5 MB
+_AUDIT_LOCK = threading.RLock()
 CLOUD_BINARY = {"claude": "claude", "codex": "codex", "opencode": "opencode", "antigravity": "agy"}
 CLOUD_LOGIN_CMD = {
     "claude": ["claude", "auth", "login"],
@@ -140,6 +142,8 @@ class CloudLoginManager:
             raise ValueError(f"`{cmd[0]}` ist nicht installiert oder nicht im PATH.")
         old_proc: subprocess.Popen | None = None
         with self._lock:
+            if self._state == "starting" and self._cloud == cloud:
+                return self._snapshot(cloud)
             if self._state == "running" and self._cloud == cloud and self._proc and self._proc.poll() is None:
                 return self._snapshot(cloud)
             old_proc = self._proc
@@ -147,30 +151,47 @@ class CloudLoginManager:
                 self._timer.cancel()
                 self._timer = None
             self._proc = None
+            self._cloud = cloud
+            self._state = "starting"
+            self._url = ""
+            self._detail = ""
             self._cancelled = False
             self._timed_out = False
         if old_proc is not None:
             stop(old_proc)
-        proc = subprocess.Popen(
-            cmd,
-            cwd=tempfile.gettempdir(),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-            env=_clean_env(),
-        )
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=tempfile.gettempdir(),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+                env=_clean_env(),
+            )
+        except Exception:
+            with self._lock:
+                if self._state == "starting":
+                    self._state = "idle"
+            raise
         with self._lock:
-            self._proc = proc
-            self._cloud = cloud
-            self._state = "running"
-            self._url = ""
-            self._detail = ""
-            timer = threading.Timer(self._timeout, self._on_timeout, args=(proc,))
-            timer.daemon = True
-            timer.start()
-            self._timer = timer
-            snap = self._snapshot(cloud)
+            if self._cancelled:
+                self._state = "cancelled"
+                snap = self._snapshot(cloud)
+                cancelled = True
+            else:
+                self._proc = proc
+                self._cloud = cloud
+                self._state = "running"
+                timer = threading.Timer(self._timeout, self._on_timeout, args=(proc,))
+                timer.daemon = True
+                timer.start()
+                self._timer = timer
+                snap = self._snapshot(cloud)
+                cancelled = False
+        if cancelled:
+            stop(proc)
+            return snap
         t = threading.Thread(target=self._watch, args=(proc, cloud), daemon=True)
         t.start()
         return snap
@@ -419,10 +440,21 @@ def read_text(p: Path) -> str:
                 if any(cells):
                     chunks.append("\t".join(cells).rstrip("\t"))
         for sec in doc.sections:
-            for part in (sec.header, sec.footer):
+            for part in (
+                sec.header, sec.footer,
+                getattr(sec, "first_page_header", None), getattr(sec, "first_page_footer", None),
+                getattr(sec, "even_page_header", None), getattr(sec, "even_page_footer", None),
+            ):
+                if part is None:
+                    continue
                 for par in part.paragraphs:
                     if par.text.strip():
                         chunks.append(par.text.strip())
+                for tbl in getattr(part, "tables", ()):
+                    for row in tbl.rows:
+                        cells = [cell.text.strip().replace("\n", " ") for cell in row.cells]
+                        if any(cells):
+                            chunks.append("\t".join(cells).rstrip("\t"))
         return "\n".join(chunks)
     if p.suffix.lower() in VIDEO_EXTS:
         raise ValueError(f"{p.name}: Videos werden nicht unterstützt")
@@ -939,12 +971,13 @@ def read_xlsx(p: Path) -> str:
 
 def clear_audit() -> None:
     """Clear audit.jsonl and its rotated backup audit.jsonl.1, recreating an empty 0o600 file."""
-    AUDIT_PATH.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    backup = AUDIT_PATH.with_name(AUDIT_PATH.name + ".1")
-    backup.unlink(missing_ok=True)
-    fd = os.open(str(AUDIT_PATH), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    os.fchmod(fd, 0o600)
-    os.close(fd)
+    with _AUDIT_LOCK:
+        AUDIT_PATH.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        backup = AUDIT_PATH.with_name(AUDIT_PATH.name + ".1")
+        backup.unlink(missing_ok=True)
+        fd = os.open(str(AUDIT_PATH), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)
+        os.close(fd)
 
 
 def prune_audit(max_age_days: int | None) -> None:
@@ -952,28 +985,29 @@ def prune_audit(max_age_days: int | None) -> None:
     if not max_age_days or max_age_days <= 0:
         return
     cutoff = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - max_age_days * 86400))
-    for path in (AUDIT_PATH, AUDIT_PATH.with_name(AUDIT_PATH.name + ".1")):
-        if not path.is_file():
-            continue
-        try:
-            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-            kept = []
-            for line in lines:
-                if not line.strip():
-                    continue
-                try:
-                    ts = str(json.loads(line).get("ts") or "")
-                except ValueError:
-                    continue
-                if not ts or ts >= cutoff:
-                    kept.append(line)
-            if len(kept) != len(lines):
-                if path.name.endswith(".1") and not kept:
-                    path.unlink(missing_ok=True)
-                else:
-                    _write_private_file(path, "".join(f"{l}\n" for l in kept))
-        except OSError:
-            pass
+    with _AUDIT_LOCK:
+        for path in (AUDIT_PATH, AUDIT_PATH.with_name(AUDIT_PATH.name + ".1")):
+            if not path.is_file():
+                continue
+            try:
+                lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+                kept = []
+                for line in lines:
+                    if not line.strip():
+                        continue
+                    try:
+                        ts = str(json.loads(line).get("ts") or "")
+                    except ValueError:
+                        continue
+                    if not ts or ts >= cutoff:
+                        kept.append(line)
+                if len(kept) != len(lines):
+                    if path.name.endswith(".1") and not kept:
+                        path.unlink(missing_ok=True)
+                    else:
+                        _write_private_file(path, "".join(f"{l}\n" for l in kept))
+            except OSError:
+                pass
 
 
 def _parse_sse_stream(resp, on_delta, cancel_event: threading.Event | None) -> dict:
@@ -1107,7 +1141,11 @@ def local_chat(
         if on_delta is not None and "text/event-stream" in ctype:
             return _parse_sse_stream(resp, on_delta, cancel_event)
         raw = resp.read()
-        return json.loads(raw)["choices"][0]["message"]
+        data = json.loads(raw)
+        choices = data.get("choices") if isinstance(data, dict) else None
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict) or not isinstance(choices[0].get("message"), dict):
+            raise RuntimeError(f"local model returned unexpected response: {raw.decode('utf-8', 'replace')[:200]}")
+        return choices[0]["message"]
     except (OSError, http.client.HTTPException) as exc:
         if cancel_event and cancel_event.is_set():
             return {"role": "assistant", "content": ""}
@@ -1213,7 +1251,7 @@ class Session:
     def audit(self, tool: str, paths: list[str], chars_out: int, redacted: int, host: str | None = None) -> None:
         entry = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "tool": tool, "paths": paths,
                  "chars_out": chars_out, "redacted": redacted, **({"host": host} if host else {})}
-        with self._lock:
+        with _AUDIT_LOCK:
             AUDIT_PATH.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             try:
                 if AUDIT_PATH.exists() and AUDIT_PATH.stat().st_size >= AUDIT_MAX_BYTES:
@@ -1369,6 +1407,10 @@ class Session:
                     break
             shown_paths.append(unicodedata.normalize("NFC", label))
         # An empty result names the connected folders: patterns like **/<folder>/** never match a root's own name.
+        if not shown_paths and self.roots:
+            for r in self.roots:
+                if matches(r, self.cfg["always_local"]):
+                    self._protect_name(r)
         listing = "\n".join(shown_paths) or (
             "(no files) Connected folders: " + ", ".join(r.name for r in self.roots)
             + ". Patterns are relative to these folders; try **/*." if self.roots
@@ -1383,9 +1425,10 @@ class Session:
     def redact_prompt(self, prompt: str) -> str:
         """The user's own question: values the gate finds go out as placeholders too (only large known firms stay)."""
         prompt_nfc = unicodedata.normalize("NFC", prompt)
-        # Single NFC-normalized pass over connected files: handles both spaces and macOS APFS NFD umlaut filenames.
+        prompt_cf = prompt_nfc.casefold()
+        # Single NFC+casefold pass over connected files: handles spaces, APFS NFD umlauts, and case variants.
         for p, _ in self._files("**/*"):
-            if unicodedata.normalize("NFC", p.name) in prompt_nfc:
+            if unicodedata.normalize("NFC", p.name).casefold() in prompt_cf:
                 self._protect_name(p)
         spans = [
             s for s in name_spans(self.gate, prompt_nfc)
@@ -1397,8 +1440,18 @@ class Session:
         public = {" ".join(str(v).casefold().split()) for v in self.cfg.get("public_names") or []}
         if public:
             known = dict(self.pseudo.value_of)
-            out = re.sub(r"\[[A-Z]+_\d+\]", lambda m: known[m[0]] if " ".join(known.get(m[0], "").casefold().split()) in public
-                         else m[0], out)
+            restored_public = 0
+
+            def _restore_pub(m: re.Match) -> str:
+                nonlocal restored_public
+                val = known.get(m[0], "")
+                if " ".join(val.casefold().split()) in public:
+                    restored_public += 1
+                    return val
+                return m[0]
+
+            out = re.sub(r"\[[A-Z]+_\d+\]", _restore_pub, out)
+            n = max(0, n - restored_public)
         self.audit("prompt", [out[:80]], len(out), n)  # the start of what went out, to find the question again
         return self._release(out, "Ihre Frage", n)
 
@@ -1730,44 +1783,85 @@ class Session:
                 self.audit("local_read", [str(p)], len(text[offset:end]), 0, host)
             return text[offset:end] + more
         if name == "search":
-            rx, hits = re.compile(args["pattern"], re.IGNORECASE), []
-            say(f"lokales Modell sucht: {args['pattern']}")
+            pat = str(args.get("pattern") or "")
+            # Guard against ReDoS (overly long patterns or nested quantifiers) by falling back to literal search.
+            unsafe_rx = len(pat) > 200 or bool(re.search(r"\([^)]*[+*?][^)]*\)[+*{]", pat))
+            try:
+                rx = re.compile(re.escape(pat) if unsafe_rx else pat, re.IGNORECASE)
+            except re.error:
+                rx = re.compile(re.escape(pat), re.IGNORECASE)
+            hits = []
+            say(f"lokales Modell sucht: {pat}")
             for p, shown in self._files("**/*"):
+                if self.cancel_event.is_set():
+                    break
                 if host and matches(p, self.cfg["always_local"]):
                     continue
                 try:
                     lines = read_text(p).splitlines()
                 except Exception:
                     continue
-                hits += [f"{shown}:{i}: {line.strip()[:300]}" for i, line in enumerate(lines, 1) if rx.search(line)]
-                if len(hits) >= 60:
+                for i, line in enumerate(lines, 1):
+                    if self.cancel_event.is_set():
+                        break
+                    if rx.search(line):
+                        hits.append(f"{shown}:{i}: {line.strip()[:300]}")
+                        if len(hits) >= 60:
+                            break
+                if len(hits) >= 60 or self.cancel_event.is_set():
                     break
             result = "\n".join(hits[:60]) or "(no matches)"
             if host:
-                self.audit("local_search", [args["pattern"]], len(result), 0, host)
+                self.audit("local_search", [pat], len(result), 0, host)
             self._register(result)
             return result
         return f"error: unknown tool {name}"
 
     def _call_local(self, messages: list[dict], *, with_tools: bool = True, on_delta=None) -> dict:
         try:
-            return local_chat(
-                self.cfg, messages, cancel_event=self.cancel_event, on_conn=self._set_conn,
-                with_tools=with_tools, on_delta=on_delta,
-            )
-        except TypeError:  # test stubs with 2-arg signature local_chat(cfg, messages)
-            return local_chat(self.cfg, messages)
+            params = inspect.signature(local_chat).parameters
+        except (TypeError, ValueError):
+            params = {}
+        has_varkw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+        kw: dict = {}
+        for k, v in (
+            ("cancel_event", self.cancel_event),
+            ("on_conn", self._set_conn),
+            ("with_tools", with_tools),
+            ("on_delta", on_delta),
+        ):
+            if has_varkw or (k in params and params[k].kind is not inspect.Parameter.POSITIONAL_ONLY):
+                kw[k] = v
+        return local_chat(self.cfg, messages, **kw)
 
     def local_agent(self, messages: list[dict], *, on_delta=None) -> str:
         # shortcut: no context compaction for text; older image payloads are pruned to MAX_ACTIVE_IMAGES.
         if host := remote_host(self.cfg["local_url"]):  # the whole history is sent again with each step
             self.audit("local_task", _retained_image_names(messages), sum(_msg_chars(m) for m in messages), 0, host)
         attached_this_turn = False
+        streamed_any = [False]
+
+        def _step_delta():
+            if on_delta is None:
+                return None
+            need_sep = [streamed_any[0]]
+
+            def _emit(piece: str) -> None:
+                if not piece:
+                    return
+                if need_sep[0]:
+                    on_delta("\n\n")
+                    need_sep[0] = False
+                streamed_any[0] = True
+                on_delta(piece)
+
+            return _emit
+
         for _ in range(MAX_STEPS):
             if self.cancel_event.is_set():
                 return ""
             try:
-                msg = self._call_local(messages, on_delta=on_delta)
+                msg = self._call_local(messages, on_delta=_step_delta())
             except RuntimeError as exc:
                 err = str(exc)
                 is_vision_err = (
@@ -1789,7 +1883,7 @@ class Session:
                         ),
                     }
                     attached_this_turn = False
-                    msg = self._call_local(messages)
+                    msg = self._call_local(messages, on_delta=_step_delta())
                 else:
                     raise
             attached_this_turn = False
@@ -1838,7 +1932,7 @@ class Session:
                 ),
             })
             try:
-                msg = self._call_local(messages, with_tools=False)
+                msg = self._call_local(messages, with_tools=False, on_delta=_step_delta())
                 summary = re.sub(r"<think>[\s\S]*?</think>", "", msg.get("content") or "").strip()
                 if summary:
                     return summary
@@ -1879,6 +1973,7 @@ async def _mcp_client(conf: dict):
     (HOME, PATH, USER …) plus their own env, never HYBRID_TOKEN or the local model's key."""
     from mcp import ClientSession
     if conf.get("url"):
+        check_local_url(conf["url"])
         from mcp.client.streamable_http import streamablehttp_client
         cm = streamablehttp_client(conf["url"], headers=conf.get("headers") or None)
     else:
@@ -2029,8 +2124,12 @@ def serve(session: Session, token: str) -> str:
         await inner(scope, receive, send)
 
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
-    threading.Thread(target=server.run, daemon=True).start()
+    t = threading.Thread(target=server.run, daemon=True)
+    t.start()
+    deadline = time.monotonic() + 10.0
     while not server.started:
+        if not t.is_alive() or time.monotonic() > deadline:
+            raise RuntimeError(f"MCP server failed to start on 127.0.0.1:{port}")
         time.sleep(0.05)
     return f"http://127.0.0.1:{port}/mcp"
 
@@ -2056,7 +2155,7 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
         else:
             web = "WebSearch,WebFetch"
         allowed = f"mcp__hybrid,{web}" if web else "mcp__hybrid"
-        cmd = ["claude", "-p", prompt, "--tools", web, "--strict-mcp-config",
+        cmd = ["claude", "-p", "--tools", web, "--strict-mcp-config",
                "--mcp-config", str(mcp_path), "--allowedTools", allowed,
                "--append-system-prompt", brief,
                "--output-format", "stream-json", "--include-partial-messages", "--verbose"]
@@ -2071,7 +2170,7 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
             hooks = {"hooks": {"PreToolUse": [{"matcher": matcher, "hooks": [{"type": "command", "command": check}]}]}}
             cmd += ["--settings", json.dumps(hooks)]
         cmd += ["--session-id", session_id] if first else ["--resume", session_id]
-        return cmd + (["--model", model] if model else [])
+        return cmd + (["--model", model] if model else []) + ["--", prompt]
     if cloud == "codex":
         # Track Codex thread_id per hybrid session inside workdir so resume never crosses into another Codex session.
         (Path(workdir) / "codex-session").write_text(session_id)
@@ -2184,16 +2283,42 @@ def stop(proc: subprocess.Popen) -> None:
                 pass
 
 
+def _split_stdin_prompt(cmd: list[str]) -> tuple[list[str], str | None]:
+    """Move the trailing prompt argument to stdin for CLIs that read stdin, keeping prompts out of argv / `ps aux`."""
+    if len(cmd) >= 3 and cmd[-2] == "--":
+        bin_name = Path(cmd[0]).name
+        if bin_name == "claude":
+            return cmd[:-2], cmd[-1]
+        if bin_name == "codex":
+            return cmd[:-2] + ["-"], cmd[-1]
+    return cmd, None
+
+
 def run_cloud(cmd: list[str], cwd: str, restore, out=_stdout, on_tool=None, on_start=None, on_stderr=None, on_model=None) -> int:
     """Stream the agent's text to out, turning placeholders back into real values on the way."""
     # Own process group, so stop() reaches its children; Ctrl-C then no longer reaches it directly (see below).
     capture_err = say_quiet or (on_stderr is not None)
     stderr_target = subprocess.PIPE if capture_err else None
     keep_keys = ("HYBRID_TOKEN",) if cmd and Path(cmd[0]).name in ("codex", "opencode") else ()
+    exec_cmd, stdin_prompt = _split_stdin_prompt(cmd)
     proc = subprocess.Popen(
-        cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=stderr_target,
+        exec_cmd, cwd=cwd,
+        stdin=subprocess.PIPE if stdin_prompt is not None else None,
+        stdout=subprocess.PIPE, stderr=stderr_target,
         start_new_session=True, env=_clean_env(keep=keep_keys),
     )
+    if stdin_prompt is not None and proc.stdin is not None:
+        def _feed_stdin() -> None:
+            try:
+                proc.stdin.write(stdin_prompt.encode("utf-8"))
+            except OSError:
+                pass
+            finally:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+        threading.Thread(target=_feed_stdin, daemon=True).start()
     err_thread = None
     if capture_err and proc.stderr is not None:
         def _drain_stderr() -> None:
@@ -2538,6 +2663,7 @@ def main() -> None:
         ap.error("task required")
 
     cfg = load_config()
+    prune_audit(cfg.get("history_days") or None)
     cfg["cloud"] = args.cloud or cfg["cloud"]
     cfg["cloud_model"] = args.model or cfg["cloud_model"]
     if args.lang:

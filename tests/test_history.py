@@ -183,6 +183,36 @@ with tempfile.TemporaryDirectory() as tmp:
                     while q8.get() is not None:
                         pass
                 assert "ANTWORT-ANBIETER-A" not in sent[-1][0], sent[-1][0]
+
+                # S1 regression: always_local filename stems stay redacted & blocked across conversation resume
+                al_dir = tmp_path / "al_resume"
+                al_dir.mkdir()
+                al_file = al_dir / "zurbuchen_lohn.pdf"
+                al_file.write_text("Geheim", encoding="utf-8")
+                cfg_al = {**cfg, "always_local": [str(al_dir / "*")]}
+                s_al1 = app.Session(cfg_al, [al_dir], BlindGate())
+                s_al1.redact_prompt("Prüfe zurbuchen_lohn.pdf")
+                assert s_al1._blocked_tokens, "expected always_local token to be blocked"
+                r_al1 = SessionRunner(cfg_al, s_al1, BlindGate(), "http://127.0.0.1:9", str(tmp_path))
+                with r_al1:
+                    q_al1 = r_al1.start_turn("Prüfe zurbuchen_lohn.pdf", "session-al000001")
+                    while q_al1.get() is not None:
+                        pass
+                saved_al = history.load_conversation("session-al000001")
+                assert saved_al and saved_al.get("known_blocked"), saved_al
+                s_al2 = app.Session(cfg_al, [al_dir], BlindGate())
+                r_al2 = SessionRunner(cfg_al, s_al2, BlindGate(), "http://127.0.0.1:9", str(tmp_path))
+                with r_al2:
+                    q_al2 = r_al2.start_turn("Was stand da drin?", "session-al000001")
+                    while q_al2.get() is not None:
+                        pass
+                assert "zurbuchen_lohn" not in sent[-1][0], f"always_local filename leaked on resume: {sent[-1][0]}"
+                assert s_al2._blocked_tokens, "blocked tokens should be restored on resume"
+
+                # B15 regression: reset_session clears _pre_registered
+                s_al2._pre_registered.add("[PII_99]")
+                r_al2.reset_session()
+                assert not s_al2._pre_registered
             finally:
                 app.cloud_command, app.AUDIT_PATH = orig_cmd, orig_audit
         finally:

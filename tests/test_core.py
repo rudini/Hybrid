@@ -293,4 +293,25 @@ with tempfile.TemporaryDirectory() as d:
     assert read_env(env) == {"OTHER": "1"} and oct(env.stat().st_mode)[-3:] == "600"
 assert raises(PermissionError, resolve, "~/.config/hybrid/.env", [Path.home()])
 
+# Review regressions: Pseudonyms token boundaries, EN/FR/IT sensitive_category, PGP & Stripe secrets
+pt2 = Pseudonyms()
+pt2.register("other_pii", "Keller")
+pt2.register("private_person", "Anna Keller")
+out_br, _ = pt2.redact("Akte [KELLER_2025] für Anna Keller", [])
+assert "KELLER" not in out_br and "Keller" not in out_br, out_br
+# Detector span overlapping an already-issued placeholder must not nest-tokenize it
+tok_ak = pt2.token_of["Anna Keller"]
+out_ov, _ = pt2.redact(f"Siehe {tok_ak} bitte", [(6, 6 + len(tok_ak), "other_pii")])
+assert out_ov == f"Siehe {tok_ak} bitte" and pt2.restore(out_ov) == "Siehe Anna Keller bitte", out_ov
+
+# PGP private key block & Stripe live/test keys
+pgp = "-----BEGIN PGP PRIVATE KEY BLOCK-----\nabc123\n-----END PGP PRIVATE KEY BLOCK-----"
+assert any(l == "secret" for _, _, l in regex_spans(pgp)), regex_spans(pgp)
+assert any(l == "secret" for _, _, l in regex_spans("key sk_live_51AbCdEfGhIjKlMnOpQrStUvWxYz")), regex_spans("key sk_live_51AbCdEfGhIjKlMnOpQrStUvWxYz")
+
+# EN/FR/IT sensitive_category
+assert keep_local("Annual payslip and tax return for 2025", [], [])
+assert keep_local("Certificat de salaire 2025", [], [])
+assert keep_local("Referto medico: diagnosi e terapia", [], [])
+
 print("ok")

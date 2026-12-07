@@ -5,6 +5,7 @@ Runs one conversation turn (cloud+local hybrid or local-only), emitting structur
 """
 from __future__ import annotations
 
+import inspect
 import json
 import queue
 import re
@@ -68,6 +69,15 @@ def strip_marked(text: str) -> str:
     return _MARK_RE.sub(r"\2", text)
 
 
+def _accepts_kw(fn, name: str) -> bool:
+    """True if fn accepts keyword argument `name` (or **kwargs), without swallowing runtime TypeErrors."""
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(p.kind is inspect.Parameter.VAR_KEYWORD or (p.name == name and p.kind is not inspect.Parameter.POSITIONAL_ONLY) for p in params)
+
+
 class SessionRunner:
     """Orchestrates conversation turns and privacy/audit event streaming for any hybrid frontend."""
 
@@ -112,6 +122,8 @@ class SessionRunner:
             self.session.found_in.clear()
         if hasattr(self.session, "_blocked_tokens"):
             self.session._blocked_tokens.clear()
+        if hasattr(self.session, "_pre_registered"):
+            self.session._pre_registered.clear()
         if hasattr(self.session, "sent"):
             self.session.sent.clear()
         if hasattr(self.session, "sent_this_turn"):
@@ -287,9 +299,9 @@ class SessionRunner:
                         streamed[0] = True
                         q.put({"type": "text", "text": clean_piece})
 
-                try:
+                if _accepts_kw(session.local_agent, "on_delta"):
                     answer = session.local_agent(working_msgs, on_delta=_emit_local_delta)
-                except TypeError:  # test stubs overriding local_agent without on_delta
+                else:
                     answer = session.local_agent(working_msgs)
                 if self.state["stopped"]:
                     q.put({"type": "stopped"})
@@ -324,6 +336,10 @@ class SessionRunner:
                         # Re-apply always_local blocklist protection on resumed file tokens
                         if app.matches(Path(str(value)), self.cfg.get("always_local") or []):
                             session._blocked_tokens.add(tok)
+                for short, value in saved.get("known_blocked", []):
+                    tok = session.pseudo.register(_LABEL_OF.get(str(short), "other_pii"), str(value))
+                    if hasattr(session, "_blocked_tokens"):
+                        session._blocked_tokens.add(tok)
                 # Private-mode turns never go to a cloud, and neither does what an earlier turn sent to another cloud.
                 shareable = [t for t in saved.get("turns", [])
                              if not t.get("local_only") and t.get("cloud") == self.cfg.get("cloud")
@@ -345,20 +361,18 @@ class SessionRunner:
                 text_chunks.append(t)
                 q.put({"type": "text", "text": t})
 
-            try:
-                code = app.run_cloud(
-                    cmd, self.workdir, lambda t: restore_marked(session.pseudo, t),
-                    out=_emit_text,
-                    on_tool=self._on_tool, on_start=self._on_start,
-                    on_stderr=stderr_chunks.append,
-                    on_model=lambda m: q.put({"type": "model", "model": m}),
-                )
-            except TypeError:  # test stubs overriding app.run_cloud without on_stderr / on_model
-                code = app.run_cloud(
-                    cmd, self.workdir, lambda t: restore_marked(session.pseudo, t),
-                    out=_emit_text,
-                    on_tool=self._on_tool, on_start=self._on_start,
-                )
+            run_kw: dict = {
+                "out": _emit_text,
+                "on_tool": self._on_tool,
+                "on_start": self._on_start,
+            }
+            if _accepts_kw(app.run_cloud, "on_stderr"):
+                run_kw["on_stderr"] = stderr_chunks.append
+            if _accepts_kw(app.run_cloud, "on_model"):
+                run_kw["on_model"] = lambda m: q.put({"type": "model", "model": m})
+            code = app.run_cloud(
+                cmd, self.workdir, lambda t: restore_marked(session.pseudo, t), **run_kw,
+            )
             c["locked"] = c.get("locked") or session.fetch_lock.exists()
             # Codex has no web page lock (app.cloud_command): do not show one
             q.put({"type": "fetchlock", "on": bool(c["locked"]) and self.cfg.get("cloud") != "codex"})
@@ -396,7 +410,8 @@ class SessionRunner:
                 values = dict(session.pseudo.value_of)
                 self._save(conv_key, display_prompt, answer, local_only=False, cloud=str(self.cfg.get("cloud", "")),
                            model=str(self.cfg.get("cloud_model") or ""),
-                           known=[[t[1:].split("_")[0], values[t]] for t in sorted(used) if t in values])
+                           known=[[t[1:].split("_")[0], values[t]] for t in sorted(used) if t in values],
+                           known_blocked=[[t[1:].split("_")[0], values[t]] for t in sorted(blocked) if t in values])
         except Exception as exc:  # shown in the UI; the session keeps running
             q.put({"type": "error", "msg": f"{type(exc).__name__}: {exc}"})
         finally:

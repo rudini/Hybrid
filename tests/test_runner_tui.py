@@ -841,4 +841,111 @@ with tempfile.TemporaryDirectory() as td_reg:
     finally:
         tui.shutil.which = orig_which
 
+    # 9. Security, Privacy & Bug Review Regressions
+    # S2 & S3: Claude CLI `--` delimiter + stdin prompt splitting for claude & codex
+    os.environ["HYBRID_TOKEN"] = "test-token-review-regressions"
+    cmd_cl_dash = app.cloud_command(
+        {"cloud": "claude", "cloud_model": ""}, "--bare", "http://127.0.0.1:9/mcp", str(reg_root), "sid-d", True
+    )
+    assert cmd_cl_dash[-2:] == ["--", "--bare"], cmd_cl_dash
+    exec_cl, stdin_cl = app._split_stdin_prompt(cmd_cl_dash)
+    assert stdin_cl == "--bare" and "--bare" not in exec_cl and "--" not in exec_cl, (exec_cl, stdin_cl)
+    cmd_cx_dash = app.cloud_command(
+        {"cloud": "codex", "cloud_model": ""}, "Frage", "http://127.0.0.1:9/mcp", str(reg_root), "sid-x", False
+    )
+    exec_cx, stdin_cx = app._split_stdin_prompt(cmd_cx_dash)
+    assert stdin_cx == "Frage" and exec_cx[-1] == "-" and "Frage" not in exec_cx, (exec_cx, stdin_cx)
+
+    # B3: Gate.scan restarts resident gate once on OSError
+    import threading
+    from hybrid import gate as gate_mod
+    g_fake = object.__new__(gate_mod.Gate)
+    g_fake._lock = threading.Lock()
+    restarts = [0]
+    g_fake._ensure_started = lambda notify=False: restarts.__setitem__(0, restarts[0] + 1)
+    orig_req = gate_mod._request
+    calls_req = [0]
+    def _flaky_req(payload):
+        calls_req[0] += 1
+        if calls_req[0] == 1:
+            raise FileNotFoundError("gate exited on idle")
+        return {"spans": []}
+    gate_mod._request = _flaky_req
+    try:
+        spans_g, flagged_g = g_fake.scan("Harmloser Text")
+        assert restarts[0] == 1 and calls_req[0] == 2 and not flagged_g, (restarts, calls_req, spans_g, flagged_g)
+    finally:
+        gate_mod._request = orig_req
+
+    # S6 & P6: Case-insensitive APFS filename check in redact_prompt + public_names decrements n
+    ci_file = reg_root / "Keller_Steuern.pdf"
+    ci_file.write_text("Diagnose", encoding="utf-8")
+    s_ci = app.Session(
+        {"always_local": [str(ci_file)], "upload_anyway": [], "public_names": ["Max Muster"],
+         "local_url": "http://127.0.0.1:1234/v1", "local_model": "q"},
+        [reg_root],
+        FakeGate(),
+    )
+    q_ci = s_ci.redact_prompt("Prüfe keller_steuern.pdf für Max Muster")
+    assert "keller_steuern" not in q_ci.casefold() and "[FILE_" in q_ci and "Max Muster" in q_ci, q_ci
+
+    # S7: search respects cancel_event and does not crash on ReDoS-like pattern
+    s_ci.cancel_event.set()
+    assert s_ci._local_tool("search", {"pattern": "(a+)+$"}) == "(no matches)"
+    s_ci.cancel_event.clear()
+
+    # S4: ui.check_server drops saved MASK secrets when URL host changes or mode switches
+    from hybrid import ui
+    old_srv = {"url": "https://a.example/mcp", "headers": {"Authorization": "Bearer secret-a"}}
+    moved_srv = ui.check_server({"url": "https://b.example/mcp", "headers": {"Authorization": ui.MASK}}, old_srv)
+    assert moved_srv["headers"]["Authorization"] == "", moved_srv
+    same_srv = ui.check_server({"url": "https://a.example/mcp", "headers": {"Authorization": ui.MASK}}, old_srv)
+    assert same_srv["headers"]["Authorization"] == "Bearer secret-a", same_srv
+
+    # B9: apply_extension does not delete existing skill if renamed skill text is empty
+    skills_tmp = reg_root / "skills_test"
+    cfg_sk = {**core.DEFAULTS, "skills_dir": str(skills_tmp)}
+    ui.apply_extension(cfg_sk, {"kind": "skill", "name": "alpha", "text": "Anleitung Alpha"})
+    assert (skills_tmp / "alpha" / "SKILL.md").is_file()
+    try:
+        ui.apply_extension(cfg_sk, {"kind": "skill", "name": "beta", "old_name": "alpha", "text": "   "})
+        assert False, "empty skill text should raise ValueError"
+    except ValueError:
+        pass
+    assert (skills_tmp / "alpha" / "SKILL.md").is_file(), "old skill must survive validation failure"
+
+    # B8: test_local resolves saved _network API key when builtin mode is active
+    cfg_bi = {
+        **core.DEFAULTS,
+        "local_mode": "builtin",
+        "local_url": "http://127.0.0.1:9999/v1",
+        "local_api_key": "builtin-key",
+        "_network": {"local_url": "http://127.0.0.1:1234/v1", "local_model": "m", "local_api_key": "saved-net-key"},
+    }
+    captured_auth = []
+    orig_opener = ui.urllib.request.build_opener
+    class _FakeResp:
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read(self): return b'{"data":[{"id":"m"}]}'
+    class _FakeOpener:
+        def open(self, req, timeout=5):
+            captured_auth.append(req.get_header("Authorization"))
+            return _FakeResp()
+    ui.urllib.request.build_opener = lambda *a: _FakeOpener()
+    try:
+        res_tl = ui.test_local(cfg_bi, {"local_url": "http://127.0.0.1:1234/v1"})
+        assert res_tl.get("ok") and captured_auth == ["Bearer saved-net-key"], (res_tl, captured_auth)
+    finally:
+        ui.urllib.request.build_opener = orig_opener
+
+    # B13: TUI /strict --save handles ValueError without crashing
+    orig_apply = ui.apply_settings
+    ui.apply_settings = lambda *a, **kw: (_ for _ in ()).throw(ValueError("disk error"))
+    try:
+        assert t_sp.handle_command("/strict on --save") is True
+        assert "disk error" in buf_reg.getvalue()
+    finally:
+        ui.apply_settings = orig_apply
+
 print("ok")

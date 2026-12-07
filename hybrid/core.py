@@ -285,9 +285,9 @@ def _phone_ok(phone: str) -> bool:
 
 
 _PATTERNS = [
-    ("secret", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"), None),
+    ("secret", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"), None),
     ("secret", re.compile(
-        r"\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}"
+        r"\b(?:sk-[A-Za-z0-9_-]{20,}|sk_(?:live|test)_[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}"
         r"|glpat-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}"
         r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
         r"|AKIA[0-9A-Z]{16}|hf_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,})"), None),
@@ -497,23 +497,35 @@ def counts(value: str, label: str) -> bool:
 _SENSITIVE_SINGLE = re.compile(
     r"\b(?:Lohnausweis|Lohnabrechnung|Veranlagungsverfügung|Steuererklärung|Betreibungsregisterauszug|"
     r"Strafregisterauszug|Krankengeschichte|Arztbericht|Spitalaustrittsbericht|Austrittsbericht|"
-    r"Strafbefehl|Anklageschrift|ICD-?10(?:-GM)?)\b",
+    r"Strafbefehl|Anklageschrift|ICD-?10(?:-GM)?|"
+    r"payslip|pay\s+stub|tax\s+return|tax\s+assessment|criminal\s+record|medical\s+report|discharge\s+summary|"
+    r"certificat\s+de\s+salaire|fiche\s+de\s+paie|déclaration\s+d['’]impôt|casier\s+judiciaire|rapport\s+médical|"
+    r"certificato\s+di\s+salario|dichiarazione\s+fiscale|casellario\s+giudiziale|referto\s+medico)\b",
     re.IGNORECASE,
 )
 _SENSITIVE_HEALTH = re.compile(
     r"\b(?:Diagnose|Befund|Anamnese|Medikation|Dosierung|Therapie|Laborwerte|Blutbild|HbA1c|CRP|"
     r"Arbeitsunfähigkeit|Krankschreibung|Überweisung|Patient(?:in)?|Hausarzt|Hausärztin|Spital|"
+    r"diagnosis|medication|dosage|prescription|anamnesis|sick\s+leave|medical\s+certificate|hospital|"
+    r"diagnostic|médicament|posologie|ordonnance|arrêt\s+maladie|hôpital|"
+    r"diagnosi|terapia|ricetta\s+medica|ospedale|"
     r"[A-TV-Z]\d{2}\.\d{1,2})\b",
     re.IGNORECASE,
 )
 _SENSITIVE_FINANCE = re.compile(
     r"\b(?:Bruttolohn|Nettolohn|AHV-Beitrag|BVG-Beitrag|ALV-Beitrag|Quellensteuer|"
-    r"Steuerbares\s+Einkommen|Steuerbares\s+Vermögen|Sozialhilfe|IV-Rente|Betreibungsregister)\b",
+    r"Steuerbares\s+Einkommen|Steuerbares\s+Vermögen|Sozialhilfe|IV-Rente|Betreibungsregister|"
+    r"gross\s+salary|net\s+salary|taxable\s+income|withholding\s+tax|social\s+security|"
+    r"salaire\s+brut|salaire\s+net|revenu\s+imposable|impôt\s+à\s+la\s+source|aide\s+sociale|"
+    r"salario\s+lordo|salario\s+netto|reddito\s+imponibile)\b",
     re.IGNORECASE,
 )
 _SENSITIVE_LEGAL = re.compile(
     r"\b(?:Strafverfahren|Beschuldigte[rn]?|Angeklagte[rn]?|Verurteilte[rn]?|Staatsanwaltschaft|"
-    r"Freiheitsstrafe|Geldstrafe|Bewährung)\b",
+    r"Freiheitsstrafe|Geldstrafe|Bewährung|"
+    r"criminal\s+proceedings|indictment|prosecutor|defendant|conviction|imprisonment|probation|"
+    r"procédure\s+pénale|acte\s+d['’]accusation|ministère\s+public|prévenu|peine\s+privative\s+de\s+liberté|"
+    r"procedimento\s+penale|imputato)\b",
     re.IGNORECASE,
 )
 
@@ -705,19 +717,39 @@ def _swapped_name(value: str) -> str | None:
 _TOKEN_RE = re.compile(r"\[[A-Z]+_\d+\]")
 
 
-def _sub_outside_tokens(text: str, rx: re.Pattern, repl) -> tuple[str, int]:
-    """Apply rx.subn only to segments outside existing [TOKEN_n] placeholders so tokens are never corrupted."""
-    parts = _TOKEN_RE.split(text)
-    tokens = _TOKEN_RE.findall(text)
+def _is_placeholder(tok: str, issued=None) -> bool:
+    """True if tok is an issued placeholder or uses one of Hybrid's own token prefixes ([PERSON_1], [FILE_1], ...)."""
+    if issued is not None and tok in issued:
+        return True
+    prefix = tok[1:].split("_", 1)[0]
+    return prefix in _SHORT_VALUES or prefix == "PII"
+
+
+def _sub_outside_tokens(text: str, rx: re.Pattern, repl, issued=None) -> tuple[str, int]:
+    """Apply rx.subn only to segments outside Hybrid [TOKEN_n] placeholders so real tokens are never corrupted."""
+    protected = [
+        (m.start(), m.end())
+        for m in _TOKEN_RE.finditer(text)
+        if _is_placeholder(m.group(0), issued)
+    ]
+    if not protected:
+        return rx.subn(repl, text)
+    out: list[str] = []
+    pos = 0
     total = 0
-    for i, part in enumerate(parts):
-        if part:
-            parts[i], k = rx.subn(repl, part)
+    for start, end in protected:
+        seg = text[pos:start]
+        if seg:
+            seg, k = rx.subn(repl, seg)
             total += k
-    out = [parts[0]]
-    for tok, part in zip(tokens, parts[1:]):
-        out.append(tok)
-        out.append(part)
+        out.append(seg)
+        out.append(text[start:end])
+        pos = end
+    tail = text[pos:]
+    if tail:
+        tail, k = rx.subn(repl, tail)
+        total += k
+    out.append(tail)
     return "".join(out), total
 
 
@@ -767,7 +799,16 @@ class Pseudonyms:
         with self._lock:
             # Values already in the table count as spans too, so a shorter detector hit inside one ("Zurbuchen"
             # in "Beat Zurbuchen") cannot split it and let the rest ("Beat") through.
-            tok_ranges = [(m.start(), m.end()) for m in _TOKEN_RE.finditer(text)]
+            # Only protect Hybrid placeholders (issued tokens or known prefixes like [FILE_1]), not arbitrary [NAME_1] text.
+            tok_ranges = [
+                (m.start(), m.end())
+                for m in _TOKEN_RE.finditer(text)
+                if _is_placeholder(m.group(0), self.value_of)
+            ]
+            safe_spans = [
+                s for s in spans
+                if not any(a < s[1] and s[0] < b for a, b in tok_ranges)
+            ]
             known = [
                 (m.start(), m.end(), token)
                 for rx, token in self._loose
@@ -775,7 +816,7 @@ class Pseudonyms:
                 if not any(a < m.end() and m.start() < b for a, b in tok_ranges)
             ]
             out, pos, n = [], 0, 0
-            for start, end, label in sorted([*spans, *known], key=lambda s: (s[0], -s[1])):
+            for start, end, label in sorted([*safe_spans, *known], key=lambda s: (s[0], -s[1])):
                 if label == "private_person":  # "Herr Urs Tanner" and "Urs Tanner" must share one token
                     start += _TITLES.match(text[start:end]).end()
                 value = text[start:end].strip()
@@ -788,13 +829,13 @@ class Pseudonyms:
             # A value the detector caught once is replaced everywhere, also where it missed it this time
             # and where a model rewrote it (other case, other separators, digits only, reversed).
             for rx, token in self._loose:
-                result, k = _sub_outside_tokens(result, rx, token)
+                result, k = _sub_outside_tokens(result, rx, token, self.value_of)
                 n += k
             # Capitalised parts of a known multi-word person name ("Frau Lambert" after "Antoine Lambert")
             # are replaced case-sensitively with their own token so restore() stays exact.
             for part, rx in list(self._person_parts.items()):
                 if part in result:
-                    result, k = _sub_outside_tokens(result, rx, lambda _: self._part_token(part))
+                    result, k = _sub_outside_tokens(result, rx, lambda _: self._part_token(part), self.value_of)
                     n += k
             return result, n
 

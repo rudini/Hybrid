@@ -1486,13 +1486,15 @@ function addTurn(question) {
   };
 
   const answer = el.querySelector(".answer");
-  let pending = false;
+  let latestRaw = "", rafId = 0;
   const render = (raw) => {
-    if (pending) return; pending = true;
-    requestAnimationFrame(() => { pending = false; typed = esc(question); linkless = localonly || replay; answer.innerHTML = md(linkless ? raw : noSourceList(raw)); });
+    latestRaw = raw;
+    if (rafId) return;
+    rafId = requestAnimationFrame(() => { rafId = 0; typed = esc(question); linkless = localonly || replay; answer.innerHTML = md(linkless ? latestRaw : noSourceList(latestRaw)); });
   };
   const stopping = () => { el.querySelector(".nowtxt").textContent = L("Wird gestoppt …", "Stopping …"); };
   const done = (raw, how) => {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     finished = true;
     el.classList.add("finished");
     typed = esc(question); linkless = localonly || replay; answer.innerHTML = md(linkless ? raw : noSourceList(raw)); answer.classList.remove("busy"); answer.removeAttribute("aria-busy");
