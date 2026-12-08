@@ -462,6 +462,7 @@ class TuiApp:
         self.detected_cloud_model = ""
         self._model_cache: dict[str, list[tuple[str, str]]] = {}
         self._model_fetching: set[str] = set()
+        self._model_retry_at: dict[str, float] = {}  # after a failed CLI call: not before this time
         self._history_cache: tuple[float, list[dict]] = (0.0, [])
 
     @property
@@ -479,7 +480,8 @@ class TuiApp:
         """Return model (id, label) suggestions for `cloud`, combining live cached CLI models & curated defaults."""
         items: list[tuple[str, str]] = []
         seen: set[str] = set()
-        if cloud in ("antigravity", "opencode") and cloud not in self._model_cache and cloud not in self._model_fetching:
+        if cloud in ("antigravity", "opencode") and cloud not in self._model_cache and cloud not in self._model_fetching \
+                and time.monotonic() >= self._model_retry_at.get(cloud, 0.0):
             self._warm_cloud_models(cloud)
         if cloud == self.cfg.get("cloud"):
             active = self._active_cloud_model()
@@ -511,10 +513,10 @@ class TuiApp:
                 )
                 if r.returncode == 0:
                     self._model_cache[cloud] = _parse_cli_models(cloud, r.stdout)
-                else:
-                    self._model_cache[cloud] = []
+                else:  # e.g. not logged in yet: ask again later, not on every keystroke
+                    self._model_retry_at[cloud] = time.monotonic() + 60
             except (OSError, subprocess.TimeoutExpired):
-                self._model_cache[cloud] = []
+                self._model_retry_at[cloud] = time.monotonic() + 60
             finally:
                 self._model_fetching.discard(cloud)
 

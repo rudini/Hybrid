@@ -272,7 +272,10 @@ class SessionRunner:
             if override_msg:
                 app.say(override_msg)
         session.outbox.clear()  # one run at a time (busy): what this run sends, nothing older
-        audit_at = app.AUDIT_PATH.stat().st_size if app.AUDIT_PATH.exists() else 0
+        try:  # before the try below: an error here would leave busy held forever
+            audit_at = app.AUDIT_PATH.stat().st_size
+        except OSError:
+            audit_at = 0
         conv_key = str(c.get("conv_key") or "")
         display_prompt = prompt.split("\n\n(Es geht nur um ", 1)[0].strip() if override_roots is not None else prompt
         try:

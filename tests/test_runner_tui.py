@@ -989,10 +989,25 @@ with tempfile.TemporaryDirectory() as td_reg:
         except ValueError:
             pass
 
-    # B18: gate.clean tolerates out-of-bounds / empty spans without IndexError
+    # B18: gate.clean drops empty spans and clamps out-of-bounds ones (a hit that overshoots is still a hit)
     from hybrid import gate as gate_mod
-    ch, cf = gate_mod.clean("abc", [], [(3, 3, "private_person"), (0, 10, "private_person"), (-1, 2, "private_person")])
-    assert ch == [] and cf == []
+    ch, cf = gate_mod.clean("abc", [], [(3, 3, "private_person"), (0, 10, "private_person")])
+    assert ch == [] and cf == [(0, 3, "private_person")], (ch, cf)
+    assert gate_mod.clean("abc", [], [(-1, 2, "private_person")])[1] == [(0, 2, "private_person")]
+
+    # B21: a gate process that lost the start lock exits 0; the client must see that another one is still loading
+    import fcntl
+    real_home, gate_mod.HOME = gate_mod.HOME, reg_root / "gatehome"
+    gate_mod.HOME.mkdir()
+    try:
+        assert gate_mod._starting() is False
+        held = os.open(str(gate_mod.HOME / "gate.lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert gate_mod._starting() is True
+        os.close(held)
+        assert gate_mod._starting() is False
+    finally:
+        gate_mod.HOME = real_home
 
     # B19: ui.CONV_RE matches underscore IDs like history.CONV_ID_RE, and test_local reports non-JSON cleanly (not INSECURE)
     assert ui.CONV_RE.fullmatch("conv_2026_abc123")

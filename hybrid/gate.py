@@ -37,7 +37,7 @@ IDLE_SECONDS = 3600
 
 def _request(payload: dict) -> dict:
     with socket.socket(socket.AF_UNIX) as s:
-        s.settimeout(120)
+        s.settimeout(900)  # one request carries a whole file and waits behind the others
         s.connect(str(SOCK))
         with s.makefile("rwb") as f:
             f.write(json.dumps(payload).encode() + b"\n")
@@ -52,6 +52,21 @@ def _alive() -> bool:
         return True
     except OSError:
         return False
+
+
+def _starting() -> bool:
+    """True while another gate process holds the start lock (it is loading the model and not listening yet)."""
+    try:
+        fd = os.open(str(HOME / "gate.lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
 
 
 def stop() -> bool:
@@ -89,7 +104,8 @@ class Gate:
                                         stdout=log, stderr=log, start_new_session=True)
             deadline = time.time() + 900  # first start downloads 1.2 GB
             while not _alive():
-                if proc.poll() is not None or time.time() > deadline:
+                exited = proc.poll() is not None
+                if time.time() > deadline or (exited and not (proc.returncode == 0 and _starting())):
                     raise RuntimeError(f"Privacy Gate did not start, see {HOME / 'gate.log'}")
                 time.sleep(0.3)
 
@@ -97,6 +113,8 @@ class Gate:
         """Return (spans, flagged). flagged is "" or why the text as a whole must not leave the Mac."""
         try:
             resp = _request({"text": text})
+        except TimeoutError:  # the gate is alive and still on it: a retry would only queue the same work again
+            raise
         except (OSError, json.JSONDecodeError):
             self._ensure_started(notify=False)
             resp = _request({"text": text})
@@ -117,7 +135,8 @@ def clean(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], l
     # subword glitches ("ühr" inside "Geschäftsführer"), and expand a 1-letter-clipped person start ("erd" -> "Gerd").
     merged: list[Span] = []
     for s, e, label in split_long(text, found):
-        if not (0 <= s < e <= len(text)):
+        s, e = max(s, 0), min(e, len(text))  # clamp, not drop: a hit that overshoots is still a hit
+        if s >= e:
             continue
         if merged and merged[-1][2] == label and merged[-1][1] == s and s > 0 and text[s - 1].isalpha() and text[s].isalpha():
             merged[-1] = (merged[-1][0], e, label)
@@ -218,8 +237,11 @@ class _Model:
 
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
+        line = self.rfile.readline()
+        if not line.strip():  # the _alive() probe: it connects and hangs up, nobody waits for an answer
+            return
         try:
-            req = json.loads(self.rfile.readline())
+            req = json.loads(line)
             if req.get("stop"):
                 self.server.done = True
                 resp = {}
@@ -228,7 +250,10 @@ class _Handler(socketserver.StreamRequestHandler):
                 resp = {"spans": spans, "sensitivity": sensitivity}
         except Exception as exc:  # one bad request must not take the gate down
             resp = {"error": f"{type(exc).__name__}: {exc}"}
-        self.wfile.write(json.dumps(resp).encode() + b"\n")
+        try:
+            self.wfile.write(json.dumps(resp).encode() + b"\n")
+        except OSError:  # the client gave up (timeout, quit): nothing to tell it, nothing worth a traceback
+            pass
 
 
 def main() -> None:

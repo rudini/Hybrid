@@ -145,6 +145,8 @@ def apply_settings(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> bool
     was_builtin = cfg.get("local_mode") == "builtin"
     prev_cfg = dict(cfg)
     prev_toml = path.read_text(encoding="utf-8") if path.exists() else None
+    env_file = path.parent / ".env"
+    prev_key = core.read_env(env_file).get(core.ENV_KEY, "")
     try:
         changed = _apply_settings(cfg, data, path)
     except Exception:
@@ -163,6 +165,7 @@ def apply_settings(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> bool
         cfg.clear()
         cfg.update(prev_cfg)
         cfg["local_mode"] = "network"
+        core.write_env(env_file, core.ENV_KEY, prev_key)
         if prev_toml is not None and not was_builtin:
             core._write_private_file(path, prev_toml)
         else:

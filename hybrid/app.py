@@ -596,6 +596,23 @@ def _sips_dims(p: Path) -> tuple[int, int] | None:
     return (int(w.group(1)), int(h.group(1))) if w and h else None
 
 
+def _sips_jpeg(p: Path, downscale: bool = False) -> bytes:
+    """Re-encode an image as JPEG with macOS sips; that drops its metadata and repairs odd structure."""
+    with tempfile.TemporaryDirectory() as tmp:
+        dst = Path(tmp) / "out.jpg"
+        cmd = ["sips", "-s", "format", "jpeg", "-s", "formatOptions", "85"]
+        if downscale:
+            cmd += ["-Z", str(MAX_IMAGE_DIM)]
+        cmd += [str(p), "--out", str(dst)]
+        try:
+            r = subprocess.run(cmd, capture_output=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            r = None
+        if not (r and r.returncode == 0 and dst.is_file() and dst.stat().st_size > 0):
+            raise ValueError(f"{p.name}: Bild konnte nicht verarbeitet werden")
+        return dst.read_bytes()
+
+
 def read_image(p: Path) -> tuple[str, int]:
     """Read an image file and return (data_url, byte_size). Guards against decompression bombs,
     downscales/converts via macOS sips, and strips EXIF/GPS/PNG text metadata."""
@@ -612,6 +629,7 @@ def read_image(p: Path) -> tuple[str, int]:
     if size > MAX_IMAGE_FILE_BYTES:
         raise ValueError(f"{p.name}: Bilddatei zu gross ({size // (1024 * 1024)} MB)")
     data: bytes | None = None
+    reencoded = False
     mime = IMAGE_MIMES.get(ext, "image/jpeg")
     if shutil.which("sips"):
         dims = _sips_dims(p)
@@ -633,20 +651,7 @@ def read_image(p: Path) -> tuple[str, int]:
             or size > 1_000_000
         )
         if needs_reencode:
-            with tempfile.TemporaryDirectory() as tmp:
-                dst = Path(tmp) / "out.jpg"
-                cmd = ["sips", "-s", "format", "jpeg", "-s", "formatOptions", "85"]
-                if needs_downscale:
-                    cmd += ["-Z", str(MAX_IMAGE_DIM)]
-                cmd += [str(p), "--out", str(dst)]
-                try:
-                    r = subprocess.run(cmd, capture_output=True, timeout=20)
-                except (OSError, subprocess.SubprocessError):
-                    r = None
-                if not (r and r.returncode == 0 and dst.is_file() and dst.stat().st_size > 0):
-                    raise ValueError(f"{p.name}: Bild konnte nicht verarbeitet werden")
-                data = dst.read_bytes()
-                mime = "image/jpeg"
+            data, reencoded = _sips_jpeg(p, needs_downscale), True
     if data is None:
         if ext not in IMAGE_MIMES:
             raise ValueError(f"{p.name}: {ext}-Bild kann auf diesem System nicht konvertiert werden")
@@ -654,7 +659,14 @@ def read_image(p: Path) -> tuple[str, int]:
             raise ValueError(f"{p.name}: Bilddatei zu gross ohne Skalierung ({size // (1024 * 1024)} MB)")
         data = p.read_bytes()
         mime = IMAGE_MIMES[ext]
-    data = _strip_image_metadata(data, mime)
+    try:
+        data = _strip_image_metadata(data, mime)
+    except ValueError:  # an unusual but viewable file: a fresh encode has clean structure and no metadata
+        if reencoded or not shutil.which("sips"):
+            raise
+        data = _strip_image_metadata(_sips_jpeg(p), "image/jpeg")
+    # the type follows the bytes, not the file ending (a .png that holds a JPEG, or a re-encoded file)
+    mime = "image/jpeg" if data.startswith(b"\xff\xd8") else "image/png" if data.startswith(b"\x89PNG") else mime
     return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}", len(data)
 
 
