@@ -353,10 +353,24 @@ assert ps.restore(short) == "Herr Ott ging, Kellers Akte blieb. Otto und Kellerm
 pv = Pseudonyms()
 pv.redact("Jan van der Berg", [(0, 16, "private_person")])
 assert pv.redact("Der Bericht von der Bank", [])[0] == "Der Bericht von der Bank"  # name particles are no name parts
-# special categories without any name: one clear term, or two of belief / membership
-for hit in ("Sie hat Depressionen und nimmt Sertralin", "HIV positiv seit 2019", "Mitglied der Gewerkschaft Unia, reformiert"):
+# 3-letter common nouns/months (e.g. "Mai", "Amt") must not be replaced globally as name parts
+pm = Pseudonyms()
+pm.redact("Peter Mai", [(0, 9, "private_person")])
+assert pm.redact("Termin im Mai beim Amt", [])[0] == "Termin im Mai beim Amt"
+# special categories without any name: one record-specific term, or two of health / belief / membership
+for hit in (
+    "Diagnose: Depressionen, Medikation Sertralin",
+    "Befund: HIV positiv seit 2019",
+    "Mitglied der Gewerkschaft Unia, reformiert",
+    "Antrag auf Sozialhilfebezug",
+):
     assert sensitive_category(hit), hit
-for miss in ("Die Partei A liefert, die Partei B zahlt.", "Sitzung der Gewerkschaft am Montag"):
+for miss in (
+    "Zeitungsartikel über Depression im Winter",
+    "Vortrag über moderne Chemotherapie",
+    "Die Partei A liefert, die Partei B zahlt.",
+    "Sitzung der Gewerkschaft am Montag",
+):
     assert not sensitive_category(miss), miss
 
 print("ok")

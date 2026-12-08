@@ -428,8 +428,14 @@ _NAME_PART_STOP = _GENERIC_ROLES | {
     "brief", "text", "konto", "rechnung", "firma", "gruppe", "team", "service", "support", "büro",
     "bank", "post", "bahn", "praxis", "klinik", "spital", "schule", "verein", "kirche", "staat",
     "bund", "kanton", "gemeinde", "schweiz", "deutschland", "österreich",
-    "januar", "februar", "märz", "april", "juni", "juli", "august", "september", "oktober", "november", "dezember",
+    "januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember",
     "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag",
+    # Common 3-letter German words/nouns that also occur as surnames: must not be globally replaced as name parts.
+    "amt", "rat", "see", "hof", "weg", "bau", "gut", "alt", "neu", "rot", "art", "ort",
+    "zug", "tor", "tal", "bad", "eis", "hut", "mut", "not", "tat", "tod", "typ", "bar",
+    "bus", "eck", "rad", "ruf", "tee", "web", "zoo", "und", "die", "das", "mit", "für",
+    "auf", "aus", "bei", "vor", "bis", "wie", "wer", "was", "wir", "ihr", "sie", "man",
+    "nur", "ein", "mal", "pro", "per",
 }
 _IMPRINT_MARK = re.compile(
     r"\b(?:Impressum|CHE-\d{3}\.\d{3}\.\d{3}|HRB\s*\d+|HRA\s*\d+|USt-?Id(?:Nr)?\.?|Handelsregister|MWST-?Nr)\b",
@@ -500,10 +506,9 @@ _SENSITIVE_SINGLE = re.compile(
     r"\b(?:Lohnausweis|Lohnabrechnung|Veranlagungsverfügung|Steuererklärung|Betreibungsregisterauszug|"
     r"Strafregisterauszug|Krankengeschichte|Arztbericht|Spitalaustrittsbericht|Austrittsbericht|"
     r"Strafbefehl|Anklageschrift|ICD-?10(?:-GM)?|"
-    r"HIV|AIDS|Depression(?:en)?|depressiv\w*|Schizophren\w*|Suizid\w*|Chemotherapie|Psychotherap\w*|Psychiatr\w*|"
     r"Schwangerschaftsabbruch|Suchterkrankung|Alkoholabhängig\w*|Religionszugehörigkeit|Konfessionszugehörigkeit|"
     r"Gewerkschaftsmitglied\w*|Parteimitglied\w*|sexuelle\s+Orientierung|Asylgesuch|Sozialhilfebezug|"
-    r"depression|schizophreni\w*|chemotherapy|psychiatri\w*|sexual\s+orientation|trade\s+union\s+member\w*|"
+    r"sexual\s+orientation|trade\s+union\s+member\w*|"
     r"payslip|pay\s+stub|tax\s+return|tax\s+assessment|criminal\s+record|medical\s+report|discharge\s+summary|"
     r"certificat\s+de\s+salaire|fiche\s+de\s+paie|déclaration\s+d['’]impôt|casier\s+judiciaire|rapport\s+médical|"
     r"certificato\s+di\s+salario|dichiarazione\s+fiscale|casellario\s+giudiziale|referto\s+medico)\b",
@@ -512,7 +517,9 @@ _SENSITIVE_SINGLE = re.compile(
 _SENSITIVE_HEALTH = re.compile(
     r"\b(?:Diagnose|Befund|Anamnese|Medikation|Dosierung|Therapie|Laborwerte|Blutbild|HbA1c|CRP|"
     r"Arbeitsunfähigkeit|Krankschreibung|Überweisung|Patient(?:in)?|Hausarzt|Hausärztin|Spital|"
+    r"HIV|AIDS|Depression(?:en)?|depressiv\w*|Schizophren\w*|Suizid\w*|Chemotherapie|Psychotherap\w*|Psychiatr\w*|"
     r"diagnosis|medication|dosage|prescription|anamnesis|sick\s+leave|medical\s+certificate|hospital|"
+    r"depression|schizophreni\w*|chemotherapy|psychiatri\w*|"
     r"diagnostic|médicament|posologie|ordonnance|arrêt\s+maladie|hôpital|"
     r"diagnosi|terapia|ricetta\s+medica|ospedale|"
     r"[A-TV-Z]\d{2}\.\d{1,2})\b",

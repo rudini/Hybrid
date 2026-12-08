@@ -365,7 +365,7 @@ def _tool(name: str, description: str, **props: str) -> dict:
 
 LOCAL_TOOLS = [
     _tool("list_files", "List files matching a glob pattern (default **/*).", pattern="string"),
-    _tool("search", "Search all files for a word or phrase (plain text, case-insensitive; not a regular expression). Returns file:line: text.",
+    _tool("search", "Search all files for a word or phrase (plain text, case-insensitive; not a regular expression). Use | to search for several terms at once (e.g. Müller|Meier). Returns file:line: text.",
           pattern="string"),
     _tool("read_file", f"Read a text/PDF/DOCX/XLSX file, {READ_CHARS} characters per call starting at offset.",
           path="string", offset="integer"),
@@ -1982,9 +1982,11 @@ class Session:
             return text[offset:end] + more
         if name == "search":
             pat = str(args.get("pattern") or "")
-            # Literal, not a regex: the pattern comes from a model that reads untrusted files, and one
-            # backtracking pattern would hold the turn (and the busy lock) with no way to stop it.
-            rx = re.compile(re.escape(pat), re.IGNORECASE)
+            # Literal substring search (with | as plain OR), never a regex: the pattern comes from a model
+            # that reads untrusted files, and one backtracking regex would hold the turn with no way to stop it.
+            terms = [t.strip().casefold() for t in pat.split("|") if t.strip()]
+            if not terms:
+                terms = [pat.casefold()]
             hits = []
             say(f"lokales Modell sucht: {pat}")
             deadline = time.monotonic() + self.LOCAL_SEARCH_BUDGET_S
@@ -2008,7 +2010,8 @@ class Session:
                 for i, line in enumerate(lines, 1):
                     if self.cancel_event.is_set():
                         break
-                    if rx.search(line):
+                    line_cf = line.casefold()
+                    if any(t in line_cf for t in terms):
                         hits.append(f"{shown}:{i}: {line.strip()[:300]}")
                         if len(hits) >= 60:
                             break

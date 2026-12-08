@@ -1121,6 +1121,10 @@ with tempfile.TemporaryDirectory() as td_reg:
     s_f7.LOCAL_SEARCH_MAX_BYTES = 500
     res_f7 = s_f7._local_tool("search", {"pattern": "needle"})
     assert "small.txt" in res_f7 and "huge.txt" not in res_f7, res_f7
+    # Literal OR search with | matches multiple terms without regex backtracking
+    (f7_dir / "other.txt").write_text("beta value\n", encoding="utf-8")
+    res_f7_or = s_f7._local_tool("search", {"pattern": "needle|beta"})
+    assert "small.txt" in res_f7_or and "other.txt" in res_f7_or, res_f7_or
     s_f7.LOCAL_SEARCH_BUDGET_S = 0.0
     res_f7_to = s_f7._local_tool("search", {"pattern": "needle"})
     assert "time limit" in res_f7_to, res_f7_to
