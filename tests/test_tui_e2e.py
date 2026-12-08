@@ -121,6 +121,7 @@ def run_pty_session(script_body: str, interactions: list[tuple[str, str]], extra
 
 # Build isolated temp workspace exercising the real TuiApp + PromptSession + SessionRunner + MockGate inside a PTY!
 tmp = Path(tempfile.mkdtemp(prefix="hybrid-e2e-")).resolve()
+__import__("atexit").register(__import__("shutil").rmtree, tmp, ignore_errors=True)
 data_dir = tmp / "Steuern_2025"
 data_dir.mkdir()
 (data_dir / "geheim.txt").write_text("Beat Zurbuchen verdient CHF 120'000")

@@ -343,4 +343,20 @@ try:
 finally:
     gate_mod._request = orig_req
 
+# short surnames and the genitive of a known person are replaced too, and come back exactly
+from hybrid.core import sensitive_category
+ps = Pseudonyms()
+ps.redact("Urs Ott und Anna Keller", [(0, 7, "private_person"), (12, 23, "private_person")])
+short, _ = ps.redact("Herr Ott ging, Kellers Akte blieb. Otto und Kellermann nicht.", [])
+assert "Ott " not in short and "Kellers" not in short and "Otto" in short and "Kellermann" in short, short
+assert ps.restore(short) == "Herr Ott ging, Kellers Akte blieb. Otto und Kellermann nicht.", ps.restore(short)
+pv = Pseudonyms()
+pv.redact("Jan van der Berg", [(0, 16, "private_person")])
+assert pv.redact("Der Bericht von der Bank", [])[0] == "Der Bericht von der Bank"  # name particles are no name parts
+# special categories without any name: one clear term, or two of belief / membership
+for hit in ("Sie hat Depressionen und nimmt Sertralin", "HIV positiv seit 2019", "Mitglied der Gewerkschaft Unia, reformiert"):
+    assert sensitive_category(hit), hit
+for miss in ("Die Partei A liefert, die Partei B zahlt.", "Sitzung der Gewerkschaft am Montag"):
+    assert not sensitive_category(miss), miss
+
 print("ok")

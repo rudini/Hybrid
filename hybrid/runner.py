@@ -8,6 +8,7 @@ from __future__ import annotations
 import inspect
 import json
 import queue
+import shutil
 import re
 import threading
 import uuid
@@ -281,7 +282,7 @@ class SessionRunner:
         display_prompt = prompt.split("\n\n(Es geht nur um ", 1)[0].strip() if override_roots is not None else prompt
         try:
             if local:  # private mode: the local model answers; nothing goes to a cloud, so nothing needs redacting
-                app.say("Privat-Modus: nur das lokale Modell arbeitet, nichts geht in die Cloud")
+                app.say("Nur lokal: nur das lokale Modell arbeitet, nichts geht in die Cloud")
                 q.put({"type": "localonly"})
                 if "local_msgs" not in c:
                     seeded = [{"role": "system", "content": app.LOCAL_BRIEF}]
@@ -374,9 +375,17 @@ class SessionRunner:
                 run_kw["on_stderr"] = stderr_chunks.append
             if _accepts_kw(app.run_cloud, "on_model"):
                 run_kw["on_model"] = lambda m: q.put({"type": "model", "model": m})
-            code = app.run_cloud(
-                cmd, self.workdir, lambda t: restore_marked(session.pseudo, t), **run_kw,
-            )
+            try:
+                code = app.run_cloud(
+                    cmd, self.workdir, lambda t: restore_marked(session.pseudo, t), **run_kw,
+                )
+            except FileNotFoundError:
+                if shutil.which(cmd[0]):
+                    raise
+                q.put({"type": "error", "msg": (
+                    f"{cmd[0]} ist auf diesem Mac nicht installiert. Installieren Sie es, wählen Sie in den "
+                    "Einstellungen eine andere Online-KI oder fragen Sie mit «Nur lokal».")})
+                return
             c["locked"] = c.get("locked") or session.fetch_lock.exists()
             # Codex has no web page lock (app.cloud_command): do not show one
             q.put({"type": "fetchlock", "on": bool(c["locked"]) and self.cfg.get("cloud") != "codex"})

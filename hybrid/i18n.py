@@ -38,7 +38,8 @@ AUDIT_TOOL: dict[str, dict[str, str]] = {
            "local_search": "Suche des lokalen Modells", "local_task": "Auftrag an lokales Modell",
            "recap": "Kontext aus gespeichertem Gespräch an Cloud",
            "external": "Externes MCP-Tool an Cloud", "external_withheld": "Externes MCP-Ergebnis zurückgehalten",
-           "mcp_call": "Aufruf an externen MCP-Server"},
+           "mcp_call": "Aufruf an externen MCP-Server",
+           "audit_cleared": "Protokoll geleert"},
     "en": {"prompt": "Your question to cloud", "read_file": "File to cloud", "read_file_unchecked": "File to cloud, unchecked",
            "list_files": "File name list to cloud", "ask_local": "Local model result to cloud",
            "ask_local_withheld": "Local result withheld", "WebSearch": "Search term to search engine",
@@ -46,7 +47,8 @@ AUDIT_TOOL: dict[str, dict[str, str]] = {
            "local_search": "Local model search", "local_task": "Task to local model",
            "recap": "Context from a saved conversation to the cloud",
            "external": "External MCP tool to cloud", "external_withheld": "External MCP result withheld",
-           "mcp_call": "Call to external MCP server"},
+           "mcp_call": "Call to external MCP server",
+           "audit_cleared": "Audit log cleared"},
 }
 
 COMMANDS: dict[str, dict[str, str]] = {

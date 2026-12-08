@@ -555,7 +555,9 @@ class TuiApp:
             lines.append(f"[dim]{self.t('banner_always_local', n=len(self.cfg['always_local']))}[/]")
         if self.cfg.get("strict_privacy"):
             lines.append(f"[#0B6B43]{self.t('banner_strict')}[/]")
-        if not self.local_mode:
+        if not self.local_mode and not shutil.which(app.CLOUD_BINARY.get(str(self.cfg.get("cloud", "")), "")):
+            lines.append(f"[bold #B45F06]⚠ {self.t('not_installed', bin=_esc(app.CLOUD_BINARY.get(str(self.cfg.get('cloud', '')), cloud))).strip()} /cloud · /local[/]")
+        elif not self.local_mode:
             auth_ok, _ = app.cloud_auth_status(str(self.cfg.get("cloud", "")))
             if auth_ok is False:
                 lines.append(f"[bold #B45F06]{self.t('banner_not_logged_in', cloud=cloud)}[/]")

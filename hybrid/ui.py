@@ -66,6 +66,7 @@ def public_settings(cfg: dict) -> dict:
             "local_host": core.remote_host(cfg["local_url"]), "local_api_key_env": bool(os.environ.get(core.ENV_KEY)),
             "public_names": list(cfg.get("public_names") or []),
             "private_terms": list(cfg.get("private_terms") or []),
+            "strict_privacy": bool(cfg.get("strict_privacy")),
             "rules": {"strict": bool(cfg.get("strict_privacy")), "upload_anyway": len(cfg.get("upload_anyway") or []),
                       "always_local": len(cfg.get("always_local") or []), "insecure_http": bool(cfg.get("allow_insecure_http"))},
             "language": i18n.normalize_lang(cfg.get("language")),
@@ -133,12 +134,13 @@ def folder_card(p: Path, connected: bool, lang: str = "de") -> dict:
             "items": n, "connected": connected}
 
 
-def apply_settings(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> bool:
+def apply_settings(cfg: dict, data: dict, path: Path | None = None) -> bool:
     """Validate, save to the config file and apply in memory; returns True when the cloud agent changed.
     While the built-in model is active, cfg points at it in memory only: saving works on the network settings
     (address, model, key) the user stored, and the built-in model is switched on or off afterwards."""
     from . import localmodel
 
+    path = path or core.CONFIG_PATH  # looked up now, not at import: whoever redirects CONFIG_PATH must be obeyed
     if "_network" in cfg:
         cfg.update(cfg.pop("_network"))
     cfg.pop("local_label", None)
@@ -256,8 +258,9 @@ def test_server(cfg: dict, name: str) -> dict:
         return {"error": f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__}
 
 
-def apply_extension(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> None:
+def apply_extension(cfg: dict, data: dict, path: Path | None = None) -> None:
     """Add, change or delete one MCP server or one skill. Servers go to config.toml, skills to skills_dir."""
+    path = path or core.CONFIG_PATH
     kind, name, old_name = data.get("kind"), str(data.get("name") or ""), str(data.get("old_name") or "")
     if kind == "mcp":
         servers = dict(cfg.get("mcp_servers") or {})
@@ -339,7 +342,7 @@ def _apply_settings(cfg: dict, data: dict, path: Path) -> bool:
     merged = cfg | new
     if merged["cloud"] not in CLOUDS:
         raise ValueError("Online-KI: claude, codex, opencode oder antigravity")
-    if "cloud" in new and not shutil.which(app.CLOUD_BINARY[merged["cloud"]]):
+    if merged["cloud"] != cfg["cloud"] and not shutil.which(app.CLOUD_BINARY[merged["cloud"]]):
         raise ValueError(f"{app.CLOUD_BINARY[merged['cloud']]} ist auf diesem Mac nicht installiert")
     if merged.get("local_mode") != "builtin" and (not merged["local_url"] or not merged["local_model"]):
         raise ValueError("URL und Name des lokalen Modells sind nötig")
@@ -556,7 +559,10 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 return self._json({"path": str(app.AUDIT_PATH), "entries": entries[::-1], "total": len(lines)})
             if path == "/info":  # which folders the tools can see; shown on this Mac only
                 found = [x for x in (session._files("**/*") if hasattr(session, "_files") else []) if not x[0].is_relative_to(uploads)]
-                return self._json({"folders": [{"name": r.name, "path": str(r)} for r in runner.state.get("roots", session.roots) if r != uploads],
+                lang = i18n.normalize_lang(cfg.get("language"))
+                cards = [(r, folder_card(r, True, lang)) for r in runner.state.get("roots", session.roots) if r != uploads]
+                return self._json({"folders": [{"name": r.name, "path": str(r), "shown": c["name"], "items": c["items"]}
+                                               for r, c in cards],  # items None: macOS denied access
                                    "files": len(found), "capped": len(found) >= 500,
                                    "local_host": core.remote_host(cfg["local_url"]),
                                    "public_names": list(cfg.get("public_names") or []),
@@ -591,8 +597,11 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 size = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 return self.send_error(400, "invalid content length")
-            if not name or name in (".", "..") or name.startswith(".") or len(name) > 255 or not 0 < size <= MAX_UPLOAD or not CONV_RE.fullmatch(conv):
-                return self.send_error(400, "need a conversation, a file name and 1 byte to 50 MB")
+            why = ("Die Datei ist leer." if size == 0 else "Die Datei ist grösser als 50 MB." if size > MAX_UPLOAD
+                   else "Versteckte Dateien (Name beginnt mit einem Punkt) werden nicht angenommen." if name.startswith(".")
+                   else "Ungültiger Dateiname." if not name or len(name) > 255 or size < 0 or not CONV_RE.fullmatch(conv) else "")
+            if why:
+                return self._json({"error": why}, 400)
             try:
                 (uploads / conv).mkdir(mode=0o700, exist_ok=True)
                 fd = os.open(uploads / conv / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # a raw copy: this user only
@@ -610,7 +619,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
 
         def do_POST(self):
             path = urlparse(self.path).path
-            if path not in ("/ask", "/upload", "/stop", "/settings", "/settings/test", "/auth/login", "/auth/cancel", "/folders", "/folders/choose", "/history/delete", "/audit/clear", "/new", "/public-names", "/private-terms", "/extensions", "/extensions/test"):
+            if path not in ("/ask", "/upload", "/upload/delete", "/stop", "/settings", "/settings/test", "/auth/login", "/auth/cancel", "/folders", "/folders/choose", "/history/delete", "/audit/clear", "/new", "/public-names", "/private-terms", "/extensions", "/extensions/test"):
                 return self.send_error(404)
             if not self._authorized():
                 return
@@ -648,17 +657,31 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 try:
                     if data.get("all") is True:
                         n = history.clear_history()
+                        for d in uploads.iterdir():  # raw copies of attached files: gone with their conversations
+                            shutil.rmtree(d, ignore_errors=True)
                         return self._json({"ok": True, "deleted": n})
                     cid = str(data.get("id") or "")
                     if not cid:
                         return self.send_error(400)
                     removed = history.delete_conversation(cid)
                     runner.convs.pop(cid, None)
+                    if CONV_RE.fullmatch(cid):
+                        shutil.rmtree(uploads / cid, ignore_errors=True)
                     return self._json({"ok": removed})
                 finally:
                     runner.busy.release()
             if path == "/upload":
                 return self._upload()
+            if path == "/upload/delete":  # an attachment the user took back: its raw copy goes at once
+                try:
+                    data = self._body()
+                except ValueError:
+                    return self.send_error(400)
+                conv, name = str(data.get("conv") or ""), Path(str(data.get("name") or "")).name
+                if not CONV_RE.fullmatch(conv) or not name or name.startswith("."):
+                    return self.send_error(400)
+                (uploads / conv / name).unlink(missing_ok=True)
+                return self._json({"ok": True})
             if path == "/extensions/test":
                 try:
                     return self._json(test_server(cfg, str(self._body().get("name") or "")))

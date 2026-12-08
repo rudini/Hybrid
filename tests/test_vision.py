@@ -217,7 +217,7 @@ with tempfile.TemporaryDirectory() as tmp:
             assert "not sent to the cloud" in r_ref and "stays on the Mac" not in r_ref, r_ref
             pending: list[tuple[str, str]] = []
             blocked = remote_sess._local_tool("view_image", {"path": "geheim.png"}, images=pending)
-            assert "must stay on the user's Mac" in blocked and not pending
+            assert "block list" in blocked and not pending
             ok_msg = remote_sess._local_tool("view_image", {"path": "Screenshot 2026-11-21.png"}, images=pending)
             assert "Image loaded" in ok_msg and len(pending) == 1
             entries = [json.loads(line) for line in audit_file.read_text(encoding="utf-8").splitlines()]
@@ -366,9 +366,9 @@ with tempfile.TemporaryDirectory() as tmp:
         remote_toc = remote_zip_sess._local_tool("read_file", {"path": "unterlagen.zip"})
         assert "geheim_lohn.txt" not in remote_toc and "vertraulich.txt" not in remote_toc and "esc_" not in remote_toc and "brief.txt" in remote_toc, remote_toc
         blocked_entry = remote_zip_sess._local_tool("read_file", {"path": "unterlagen.zip::geheim_lohn.txt"})
-        assert "must stay on the user's Mac" in blocked_entry, blocked_entry
+        assert "block list" in blocked_entry, blocked_entry
         blocked_bs = remote_zip_sess._local_tool("read_file", {"path": r"unterlagen.zip::Steuern\vertraulich.txt"})
-        assert "must stay on the user's Mac" in blocked_bs, blocked_bs
+        assert "block list" in blocked_bs, blocked_bs
         # Inner ZIP person filename is registered in session pseudonyms
         assert "Lohn_Zwahlen_Rahel" in remote_zip_sess.pseudo.token_of
 

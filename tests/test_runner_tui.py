@@ -429,7 +429,8 @@ try:
         assert app.AUDIT_PATH.stat().st_size > 0 and backup.exists()
         app.AUDIT_PATH.chmod(0o644)  # an older, looser file must end up 0o600 too
         assert t_r.handle_command("/audit clear yes") is True
-        assert app.AUDIT_PATH.stat().st_size == 0 and not backup.exists()
+        left = [json.loads(l) for l in app.AUDIT_PATH.read_text().splitlines()]  # only the trace of the clearing itself
+        assert [e["tool"] for e in left] == ["audit_cleared"] and not backup.exists(), left
         assert stat.S_IMODE(app.AUDIT_PATH.stat().st_mode) == 0o600
         # /strict toggle + completer options
         assert t_r.handle_command("/strict") is True and t_r.cfg["strict_privacy"] is True
@@ -467,7 +468,7 @@ try:
         buf_a = StringIO()
         t_r.console = Console(file=buf_a, force_terminal=False, width=200)
         assert t_r.handle_command("/audit 2") is True
-        assert "die letzten 2 von 3" in buf_a.getvalue(), buf_a.getvalue()
+        assert "die letzten 2 von 4" in buf_a.getvalue(), buf_a.getvalue()  # 3 + the "cleared" trace from above
         t_r.console = con_s
 finally:
     app.AUDIT_PATH, app.AUDIT_MAX_BYTES = orig_audit, orig_max

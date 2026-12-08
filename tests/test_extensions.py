@@ -13,6 +13,7 @@ import urllib.request
 from pathlib import Path
 
 TMP = Path(tempfile.mkdtemp(prefix="hybrid-ext-")).resolve()
+__import__("atexit").register(__import__("shutil").rmtree, TMP, ignore_errors=True)
 
 from mcp import ClientSession  # noqa: E402
 from mcp.client.streamable_http import streamablehttp_client  # noqa: E402

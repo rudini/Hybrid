@@ -110,6 +110,8 @@
   .badge.raw { background: var(--warn-soft); color: var(--warn); }
   .filechip { padding: var(--s-1) var(--s-3); border-radius: var(--r-s); color: var(--text); font-weight: var(--w-ui); overflow-wrap: anywhere; }
   .filechip svg { width: var(--i-s); height: var(--i-s); }
+  .chipx { min-width: 24px; min-height: 24px; margin: -2px -6px -2px 2px; padding: 0; border: 0; border-radius: var(--r-xs); background: transparent; color: inherit; }
+  .chipx:hover { background: var(--tint-2); }
   .answer a.cite { display: inline-block; color: var(--text); font-weight: var(--w-ui); text-decoration: none; transition: background var(--fast), color var(--fast); }
   .answer a.cite:hover { background: var(--tint-2); color: var(--text); }
   /* a placeholder is a redaction: a black bar */
@@ -164,8 +166,7 @@
   .hrow.active .hopen { font-weight: var(--w-ui); }
   .hrow .hopen svg { width: 14px; height: 14px; margin: -2px 6px 0 0; vertical-align: middle; color: var(--safe); }
   .hgroup { margin: var(--s-3) 0 2px; padding: 0 var(--s-3); font-size: var(--t-xs); font-weight: var(--w-ui); letter-spacing: 0; color: var(--muted); }
-  .hrow .hdel { border: 0; background: transparent; color: var(--muted); min-width: 26px; min-height: 26px; padding: 4px 7px; margin-right: 2px; font-size: 14px; opacity: .45; border-radius: var(--r-s); }
-  .hrow:hover .hdel, .hrow .hdel:focus-visible { opacity: 1; }
+  .hrow .hdel { border: 0; background: transparent; color: var(--muted); min-width: 26px; min-height: 26px; padding: 4px 7px; margin-right: 2px; font-size: 14px; border-radius: var(--r-s); }
   .hrow .hdel:hover { color: var(--warn); }
   .status { display: grid; gap: var(--s-2); padding: var(--s-3) var(--s-3) var(--s-1); border-top: 1px solid var(--line);
             font-size: var(--t-xs); color: var(--muted); }
@@ -173,8 +174,10 @@
   .status > div, .status .row { display: flex; align-items: flex-start; gap: var(--s-2); line-height: 1.4; }
   .status button.row { border: 0; background: transparent; padding: 0; text-align: left; font-size: inherit; font-weight: var(--w-ui); color: var(--text); }
   body.private .status .cloudrow { color: var(--safe); }
-  .status .cloudrow.authbad { color: var(--warn); cursor: pointer; }
-  .status .cloudrow.authbad:hover { text-decoration: underline; }
+  .status .cloudrow { flex-wrap: wrap; }
+  .status .cloudrow.authbad { color: var(--warn); }
+  .status .cloudrow button { border: 0; background: transparent; padding: 0; text-align: left; font-size: inherit; font-weight: var(--w-ui); color: var(--warn); text-decoration: underline; }
+  body.private #cloudauth { display: none; }
   .status .warnrow { color: var(--warn); }
   .status button.row, .alert details > summary, .check { min-height: 24px; }
   .topbar { display: none; }
@@ -296,8 +299,9 @@
   .firstrun p { flex: 1; min-width: 0; color: var(--muted); }
   .firstrun b { display: block; color: var(--text); }
   body:not(.home) .firstrun { display: none; }
-  .disclose { display: flex; align-items: center; max-width: var(--measure); margin-inline: auto; gap: var(--s-2); margin-top: var(--s-5);
-              font-size: var(--t-s); font-weight: var(--w-ui); color: var(--safe); cursor: help; }
+  .disclose { max-width: var(--measure); margin-inline: auto; margin-top: var(--s-5); font-size: var(--t-s); font-weight: var(--w-ui); color: var(--safe); }
+  .disclose > summary { display: flex; align-items: center; gap: var(--s-2); }
+  .disclose > p { margin-top: var(--s-1); }
   .disclose svg { width: var(--i-s); height: var(--i-s); }
   .privnote { max-width: 68ch; margin-top: var(--s-2); font-size: var(--t-s); color: var(--muted); }
   body:not(.home) :is(.howto, .privnote), body.private .privnote { display: none; }
@@ -487,6 +491,12 @@
   .foot .msg { flex: 1 0 100%; }
   .foot .msg:empty { display: none; }
   .foot code { margin-right: auto; }
+  /* settings: the developer-facing parts stay folded away */
+  .adv > summary { display: flex; align-items: center; gap: var(--s-2); padding-top: var(--s-5); border-top: 1px solid var(--line); font-weight: var(--w-strong); }
+  .adv[open] { display: grid; gap: var(--s-5); }
+  /* something failed outside a dialog or a turn: said once, gone with the next click */
+  .toast { position: fixed; top: var(--s-4); left: 50%; transform: translateX(-50%); z-index: 8; width: max-content; max-width: calc(100vw - var(--s-6));
+           padding: var(--s-3) var(--s-4); border-radius: var(--r-m); background: var(--warn-soft); color: var(--warn); box-shadow: var(--e-3); font-size: var(--t-s); }
   .auditlist { max-height: 55vh; overflow: auto; }
   .ext { display: flex; gap: var(--s-2); align-items: center; font-size: var(--t-s); }
   .ext b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -501,8 +511,12 @@
   @media (max-width: 860px) {
     html { scroll-padding-top: 70px; }
     body { grid-template-columns: minmax(0, 1fr); }
-    aside { display: none; }
-    .topbar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-4);
+    /* the sidebar becomes a drawer, opened by the menu button at the right end of the top bar (so it never covers it) */
+    aside { display: none; position: fixed; inset: 0 auto 0 0; z-index: 7; width: min(320px, calc(100vw - 64px)); overflow-y: auto; box-shadow: var(--e-4); }
+    body.drawer aside { display: flex; }
+    .history { min-height: 120px; }
+    .modelwait { inset: 0; }
+    .topbar { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-4);
               background: var(--side); border-bottom: 1px solid var(--line); }
     .topbar .brand { padding: 0; font-size: var(--t-m); }
     .topbar .gate { display: flex; align-items: center; font-size: var(--t-xs); color: var(--muted); }
@@ -531,6 +545,10 @@
     .tool:not(.lock):not(.fetchoff)::after { content: none; }  /* icon only; title and aria-label still name it */
   }
 
+  @media (prefers-contrast: more) {
+    :root { --line: var(--field); --line-2: var(--text); --muted: var(--text); }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
@@ -542,8 +560,9 @@
   <span class="gate"><span class="dot"></span>Prüfung aktiv</span>
   <button class="newbtn" type="button" data-new>Neues Gespräch</button>
   <button class="gear" type="button" data-settings aria-label="Einstellungen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  <button class="gear" type="button" id="menubtn" aria-label="Menü" aria-expanded="false" aria-controls="side"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
 </header>
-<aside aria-label="Seitenleiste">
+<aside id="side" tabindex="-1" aria-label="Seitenleiste">
   <div class="brand">
     <svg class="eyes face" viewBox="0 0 30 26" aria-hidden="true"><rect class="scr" x="3" y="3" width="24" height="16" rx="4.5"/><g class="lid"><circle class="pupil" cx="11.5" cy="11" r="1.9"/><circle class="pupil" cx="18.5" cy="11" r="1.9"/></g><path class="stand" d="M7 23.5h16"/></svg>
     Veilo
@@ -559,7 +578,8 @@
     <div title="" id="folderrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z"/></svg><span id="foldertxt">Ordner …</span></div>
     <div id="strictrow" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7.5 7 9 4-1.5 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span id="stricttxt"></span></div>
     <div id="rulesrow" class="warnrow" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7.5 7 9 4-1.5 7-5 7-9V6z"/></svg><span id="rulestxt"></span></div>
-    <div class="cloudrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6-1.5A4.5 4.5 0 0 1 17.5 18z"/></svg><span class="cloudname"></span><span id="cloudoff" hidden>Online-KI aus (Privat-Modus)</span></div>
+    <div id="codexrow" class="warnrow" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2 20h20zM12 10v4M12 17v.5"/></svg><span id="codextxt"></span></div>
+    <div class="cloudrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6-1.5A4.5 4.5 0 0 1 17.5 18z"/></svg><span class="cloudname"></span><span id="cloudoff" hidden>Online-KI aus (Nur lokal)</span><button type="button" id="cloudauth" hidden></button></div>
   </div>
 </aside>
 <div class="modelwait" id="modelwait" hidden><div>
@@ -567,8 +587,9 @@
   <p id="mw-state" role="status"></p>
   <progress id="mw-bar" max="1"></progress>
   <p class="fine" id="mw-note"></p>
-  <div><button class="btn" type="button" id="mw-settings"></button></div>
+  <div class="actions"><button class="btn primary" type="button" id="mw-retry" hidden>Nochmals versuchen</button><button class="btn" type="button" id="mw-settings">Anderes Modell wählen …</button><button class="btn" type="button" id="mw-close" hidden>Schliessen</button></div>
 </div></div>
+<p class="toast" id="toast" hidden></p>
 <main>
   <section class="hero" id="hero">
     <h1>Was möchten Sie wissen?</h1>
@@ -593,7 +614,7 @@
           <button class="tool" type="button" id="webtool" data-q="Was gibt es Neues zu " data-l="Web" title="Im Web suchen" aria-label="Im Web suchen">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></button>
           <span class="sep" aria-hidden="true"></span>
-          <button class="tool lock" id="privmode" data-l="Privat" type="button" role="switch" aria-checked="false" aria-pressed="false" title="Privat-Modus: nur das lokale Modell antwortet, nichts geht in die Cloud" aria-label="Privat-Modus">
+          <button class="tool lock" id="privmode" data-l="Nur lokal" type="button" role="switch" aria-checked="false" aria-pressed="false" title="Nur lokal: nur das lokale Modell antwortet, nichts geht an die Online-KI" aria-label="Nur lokal">
             <span class="seg cloud"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6-1.5A4.5 4.5 0 0 1 17.5 18z"/></svg><span id="seg-cloud"></span></span>
             <span class="seg local"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path class="shackle" d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><span id="seg-local"></span></span></button>
           <button class="tool" id="attach" data-l="Anhang" type="button" title="Datei nur für dieses Gespräch hinzufügen (oder in die Seite ziehen)" aria-label="Datei hinzufügen">
@@ -601,7 +622,7 @@
         </div>
         <div class="sumtip" id="sumtip" hidden>
           <span id="sumtip-txt"></span>
-          <button class="btn" type="button" id="sumtip-go"></button>
+          <button class="btn" type="button" id="sumtip-go">Auf «Nur lokal» umschalten</button>
           <button class="iconbtn" type="button" id="sumtip-x" aria-label="Schliessen">×</button>
         </div>
         <div class="folderpanel" id="folderpanel" hidden>
@@ -620,8 +641,9 @@
         <div class="pane here"><span class="cap" id="demo-here"></span><p id="demo-real"></p><span class="fine" id="howlocal"></span></div>
         <div class="pane there"><span class="cap" id="demo-there"></span><p id="demo-sent"></p><span class="fine" id="demo-note"></span></div>
       </figure>
-      <p class="disclose" title="Frage und Dateiinhalte werden vor dem Senden automatisch geprüft; erkannte private Werte gehen nur als Platzhalter in die Cloud. Was die Prüfung nicht erkennt, geht so raus. Sensible Dateien liest nur das lokale Modell."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span id="disclosetxt">Erkannte private Werte gehen nur als Platzhalter in die Cloud – ausser bekannte Grossunternehmen, die Sie selbst tippen</span></p>
-      <p class="privnote">Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: <b>Privat</b> einschalten – dann geht nichts in die Cloud. Oder «Mandant A» statt des Firmennamens schreiben.</p>
+      <details class="disclose"><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span id="disclosetxt">Erkannte private Werte gehen nur als Platzhalter an die Online-KI – ausser bekannte Grossunternehmen, die Sie selbst tippen</span></summary>
+        <p class="fine" id="disclosemore">Frage und Dateiinhalte werden vor dem Senden automatisch geprüft; erkannte private Werte gehen nur als Platzhalter an die Online-KI. Was die Prüfung nicht erkennt, geht so raus. Sensible Dateien liest nur das lokale Modell.</p></details>
+      <p class="privnote">Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: <b>Nur lokal</b> einschalten – dann geht nichts an die Online-KI. Oder «Mandant A» statt des Firmennamens schreiben.</p>
     </div>
   </section>
   <div class="thread" id="thread"></div>
@@ -630,9 +652,9 @@
 <dialog id="auditdlg" aria-labelledby="audit-title">
   <div class="dlg">
     <h2 id="audit-title">Protokoll: was diesen Mac verlassen hat</h2>
-    <p class="note" id="auditnote">Jeder Eintrag ist ein Text, der an die Online-KI, eine Suchmaschine oder eine Webseite ging – mit Zeichenzahl und Anzahl ersetzter privater Werte. Läuft Ihr lokales Modell auf einem anderen Gerät, steht auch jede Datei darin, die es gelesen hat – auch im Privat-Modus.</p>
-    <div class="auditlist" id="auditlist"></div>
-    <div class="foot"><code id="auditpath" class="note"></code><button class="btn" type="button" id="clearaudit">Protokoll leeren</button><button class="btn primary" type="button" id="closeaudit">Schliessen</button></div>
+    <p class="note" id="auditnote">Jeder Eintrag ist ein Text, der an die Online-KI, eine Suchmaschine oder eine Webseite ging – mit Zeichenzahl und Anzahl ersetzter privater Werte. Läuft Ihr lokales Modell auf einem anderen Gerät, steht auch jede Datei darin, die es gelesen hat – auch mit «Nur lokal».</p>
+    <div class="auditlist" id="auditlist" tabindex="0" role="region" aria-labelledby="audit-title"></div>
+    <div class="foot"><p class="msg" id="auditmsg" role="status"></p><code id="auditpath" class="note"></code><button class="btn" type="button" id="clearaudit">Protokoll leeren</button><button class="btn primary" type="button" id="closeaudit" autofocus>Schliessen</button></div>
   </div>
 </dialog>
 <dialog id="settings" aria-labelledby="set-title">
@@ -651,7 +673,7 @@
           <option value="opencode">OpenCode</option><option value="antigravity">Antigravity</option></select></label>
         <label class="field"><span>Modell (optional)</span><select id="cloudpick"></select><input type="text" name="cloud_model" autocomplete="off" spellcheck="false" hidden></label>
       </div>
-      <p class="fine" id="cloudhelp">Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text – ausser Dateien auf Ihrer Ausnahmeliste (siehe «Weitere Regeln»). Sobald Dateiinhalte im Gespräch sind, öffnen Claude und Antigravity keine Webseiten mehr; OpenCode öffnet nie Webseiten; Codex hat keine solche Sperre. Codex, OpenCode und Antigravity sind experimentell. «Standardmodell» überlässt die Wahl dem Dienst; ein eigener Modellname lautet bei OpenCode anbieter/modell. Ein Wechsel von Dienst oder Modell beginnt ein neues Gespräch.</p>
+      <p class="fine" id="cloudhelp">Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text – ausser Dateien auf Ihrer Ausnahmeliste (siehe «Erweitert»). Sobald Dateiinhalte im Gespräch sind, öffnen Claude und Antigravity keine Webseiten mehr; OpenCode öffnet nie Webseiten; Codex hat keine solche Sperre. Codex, OpenCode und Antigravity sind experimentell. «Standardmodell» überlässt die Wahl dem Dienst; ein eigener Modellname lautet bei OpenCode anbieter/modell. Ein Wechsel von Dienst oder Modell beginnt ein neues Gespräch.</p>
       <div class="row" id="cloudauthrow"><button class="btn" type="button" id="cloudlogin">Neu anmelden</button><button class="btn" type="button" id="cloudcancel" hidden>Abbrechen</button><p class="msg" id="cloudauthmsg" role="status"></p></div>
     </div>
     <div class="set" role="group" aria-labelledby="local-legend">
@@ -693,6 +715,12 @@
       <div class="attached" id="publiclist"></div>
       <p class="fine" id="publicnote"></p>
     </div>
+    <div class="set" role="group" aria-labelledby="strict-legend">
+      <h3 id="strict-legend"></h3>
+      <label class="check"><input type="checkbox" name="strict_privacy"><span id="strict-check"></span></label>
+    </div>
+    <details class="adv">
+    <summary><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span id="adv-sum">Erweitert</span></summary>
     <div class="set" role="group" aria-labelledby="mcp-legend">
       <h3 id="mcp-legend"></h3>
       <div class="stack" id="mcplist"></div>
@@ -708,6 +736,7 @@
       <p class="fine" id="rulesnote"></p>
     </div>
     <p class="note" id="setnote">Gespeichert in <code id="cfgpath"></code>, der API-Key separat in <code id="envpath"></code> (Variable <code>HYBRID_LOCAL_API_KEY</code>). Beide nur für Ihr Benutzerkonto lesbar; der Key wird nie an diese Seite zurückgegeben.</p>
+    </details>
     <div class="foot"><p class="msg" id="savemsg" role="status"></p>
       <button class="btn" type="button" id="cancel">Abbrechen</button><button class="btn primary" type="submit" id="save">Speichern</button></div>
   </form>
@@ -733,22 +762,29 @@ const lbl = (s) => (LANG === "en" && EN[s]) || s;
 // shortcut: the server writes its log lines, labels and errors in German; the known ones are translated here and an
 // unknown one shows as sent. Move this to the server's i18n when the list grows.
 const SRV = [
-  [/^Privat-Modus: nur das lokale Modell arbeitet, nichts geht in die Cloud$/, "Private mode: only the local model is working, nothing goes to the cloud"],
+  [/^(?:Privat-Modus|Nur lokal): nur das lokale Modell arbeitet, nichts geht in die Cloud$/, "Local only: only the local model is working, nothing goes to the cloud"],
   [/^(\S+) arbeitet …$/, "$1 is working …"],
   [/^Webseiten-Abruf für dieses Gespräch gesperrt: Dateiinhalte gingen an die Cloud$/, "Web pages are locked for this conversation: file contents went to the cloud"],
   [/^lokales Ergebnis zurückgehalten: enthält kodierte Daten \((.*)\)$/, "Local result withheld: it contains encoded data ($1)"],
   [/^lokales Ergebnis an Cloud \((\d+) Stellen ersetzt\)$/, "Local result to cloud ($1 values replaced)"],
   [/^lokales Modell sucht: (.*)$/, "Local model searches: $1"],
   [/^lokales Modell unterstützt keine Bilder.*$/, "The local model does not support images (choose a vision model)"],
-  [/^Hinweis: (.*)$/, "Note: $1"],
-  [/^Tool-Fehler \((\w+)\): (.*)$/, "Tool error ($1): $2"],
+  [/^Hinweis: (.*)$/, (_, rest) => "Note: " + srv(rest)],  // the reason behind it has its own rule below
+  [/^Tool-Fehler \((\w+)\): (.*)$/, (_, kind, rest) => `Tool error (${kind}): ${srv(rest)}`],
   [/^Privacy Gate startet …$/, "Privacy gate is starting …"],
+  [/^Privacy Gate startet … \(beim ersten Start einmaliger Download von ca\. 1\.2 GB, das dauert einige Minuten\)$/, "Privacy gate is starting … (on the first start a one-time download of about 1.2 GB, this takes a few minutes)"],
+  [/^Die Datei ist leer\.$/, "The file is empty."],
+  [/^Die Datei ist grösser als 50 MB\.$/, "The file is larger than 50 MB."],
+  [/^Versteckte Dateien \(Name beginnt mit einem Punkt\) werden nicht angenommen\.$/, "Hidden files (name starts with a dot) are not accepted."],
+  [/^Ungültiger Dateiname\.$/, "Invalid file name."],
+  [/^(\S+) ist auf diesem Mac nicht installiert\. Installieren Sie es, wählen Sie in den Einstellungen eine andere Online-KI oder fragen Sie mit «Nur lokal»\.$/, "$1 is not installed on this Mac. Install it, pick another cloud AI in Settings, or ask with “Local only”."],
   [/^hochgeladen: (.*)$/, "Uploaded: $1"],
   [/^Ordner verbunden: (.*)$/, "Folder connected: $1"],
   [/^Ordner getrennt: (.*)$/, "Folder disconnected: $1"],
   [/^Nur die angehängten Dateien sind für diese Frage sichtbar$/, "Only the attached files are visible for this question"],
   [/^Einstellungen gespeichert \((.*), lokales Modell (.*)\)$/, "Settings saved ($1, local model $2)"],
-  [/^Nicht gesendet: der Prompt enthält ein Secret oder eine Kartennummer \((.*)\)\.$/, "Not sent: the prompt contains a secret or a card number ($1)."],
+  [/^Nicht gesendet: Ihre Frage enthält ein Passwort, einen Schlüssel oder eine Kartennummer \((.*)\)\.$/, "Not sent: your question contains a password, a key or a card number ($1)."],
+  [/^Nicht bei (\S+) angemeldet \(oder Sitzung abgelaufen\)\. Bitte anmelden mit (`.*`) \(in der TUI: `\/login`\)\.$/, "Not signed in to $1 (or the session expired). Sign in with $2 (in the TUI: `/login`)."],
   [/^(\S+) beendet mit Code (\d+)(.*)$/, "$1 exited with code $2$3"],
   [/^Bitte warten, bis die laufende Frage fertig ist\.$/, "Please wait until the running question is done."],
   [/^Dieser Ordner ist nicht verbunden\.$/, "This folder is not connected."],
@@ -770,6 +806,55 @@ const SRV = [
   [/^Ergebnis des lokalen Modells$/, "Local model's result"],
   [/^Suchbegriff an die Suchmaschine$/, "Search term to the search engine"],
   [/^Webseite abgerufen$/, "Web page fetched"],
+  // why a file was refused (after "Hinweis: ")
+  [/^(.+): keine reguläre Datei$/, "$1: not a regular file"],
+  [/^(.+): Datei ist grösser als 50 MB$/, "$1: the file is larger than 50 MB"],
+  [/^(.+): Videos werden nicht unterstützt$/, "$1: videos are not supported"],
+  [/^(.+): Dateiformat nicht unterstützt.*$/, "$1: file format not supported (only text, PDF, DOCX, XLSX, images and ZIP archives)"],
+  [/^(.+): zu gross für Schnellprüfung$/, "$1: too large for the quick check"],
+  [/^(.+): ohne pdftoppm \(Poppler\) kann nur Seite 1 eines gescannten PDFs angezeigt werden$/, "$1: without pdftoppm (Poppler) only page 1 of a scanned PDF can be shown"],
+  [/^(.+): gescanntes PDF konnte nicht als Bild gerendert werden$/, "$1: the scanned PDF could not be rendered as an image"],
+  [/^(.+): leeres PDF$/, "$1: empty PDF"],
+  [/^(.+): Seite (\d+) existiert nicht \(PDF hat (\d+) Seiten\)$/, "$1: page $2 does not exist (the PDF has $3 pages)"],
+  [/^(.+): passwortgeschütztes ZIP-Archiv wird nicht unterstützt$/, "$1: password-protected ZIP archives are not supported"],
+  [/^(.+): verschachtelte ZIP-Archive werden nicht entpackt$/, "$1: nested ZIP archives are not unpacked"],
+  [/^(.+): ungültiges oder beschädigtes ZIP-Archiv$/, "$1: invalid or damaged ZIP archive"],
+  [/^(.+): (Bilddatei|PDF-Datei|ZIP-Archiv|Datei im ZIP) zu gross \((\d+) MB\)$/,
+    (_, n, kind, mb) => `${n}: ${{ Bilddatei: "image", "PDF-Datei": "PDF", "ZIP-Archiv": "ZIP archive", "Datei im ZIP": "file in the ZIP" }[kind]} too large (${mb} MB)`],
+  [/^(.+): Bild konnte nicht verarbeitet werden$/, "$1: the image could not be processed"],
+  [/^(.+): nicht unterstütztes Bildformat$/, "$1: image format not supported"],
+  [/^(.+): ungültige oder beschädigte Bilddatei$/, "$1: invalid or damaged image file"],
+  // tools (MCP servers), skills, sign-in, the built-in model
+  [/^MCP-Server (\S+) nicht erreichbar: (.*)$/, "MCP server $1 not reachable: $2"],
+  [/^MCP-Fehler \((.*?)\): (.*)$/, "MCP error ($1): $2"],
+  [/^Anfrage an MCP (.*)$/, "Request to MCP $1"],
+  [/^(.+) an Cloud \((\d+) Stellen ersetzt\)$/, "$1 to cloud ($2 values replaced)"],
+  [/^(.+): zurückgehalten, enthält kodierte Daten$/, "$1: withheld, it contains encoded data"],
+  [/^Ein Server ist ein JSON-Objekt, z\. B\. (.*)\.$/, "A server is a JSON object, e.g. $1."],
+  [/^Unbekannte Felder: (.*)$/, "Unknown fields: $1"],
+  [/^Genau eines von «command» \(Programm auf diesem Mac\) oder «url» \(HTTP-Server\) angeben\.$/, "Give exactly one of “command” (a program on this Mac) or “url” (an HTTP server)."],
+  [/^«args» ist eine Liste von Texten\.$/, "“args” is a list of strings."],
+  [/^«url» beginnt mit https:\/\/ oder http:\/\/\.$/, "“url” starts with https:// or http://."],
+  [/^«(.+)» ist ein Objekt aus Namen und Texten\.$/, "“$1” is an object of names and strings."],
+  [/^«local: true» ist nur für lokale Programme oder localhost-URLs erlaubt\.$/, "“local: true” is only allowed for local programs or localhost URLs."],
+  [/^Name: Buchstaben, Ziffern, - und _, höchstens 40 Zeichen\.$/, "Name: letters, digits, - and _, at most 40 characters."],
+  [/^Keinen Server «(.*)» gefunden\.$/, "No server “$1” found."],
+  [/^Einen (Server|Skill) «(.*)» gibt es schon\.$/, (_, kind, n) => `A ${kind.toLowerCase()} “${n}” already exists.`],
+  [/^Der Skill ist leer\.$/, "The skill is empty."],
+  [/^«mcp_servers» ist ein Objekt aus Server-Namen und Konfigurationen\.$/, "“mcp_servers” is an object of server names and configurations."],
+  [/^Zu kurz, mindestens 4 Buchstaben oder Ziffern: (.*)$/, "Too short, at least 4 letters or digits: $1"],
+  [/^Unbekannte Online-KI: (.*)$/, "Unknown cloud AI: $1"],
+  [/^Unerwartete Antwort vom lokalen Server \(kein JSON-Objekt\)\.$/, "Unexpected answer from the local server (not a JSON object)."],
+  [/^Ungültige Antwort oder URL: (.*)$/, "Invalid answer or URL: $1"],
+  [/^Ungültiger Ordner\.$/, "Invalid folder."],
+  [/^`(.+)` ist nicht installiert oder nicht im PATH\.$/, "`$1` is not installed or not in the PATH."],
+  [/^Beendet mit Code (-?\d+)$/, "Exited with code $1"],
+  [/^(.+): Lauf gestoppt\. Prüfen Sie die Antigravity-Version \(Hooks in \.agents\/hooks\.json\)\.$/, "$1: run stopped. Check the Antigravity version (hooks in .agents/hooks.json)."],
+  [/^local model not reachable: das eingebaute Modell wird noch heruntergeladen \((.*) von (.*) GB\)$/, "local model not reachable: the built-in model is still downloading ($1 of $2 GB)"],
+  [/^local model not reachable: das eingebaute Modell wird noch geladen$/, "local model not reachable: the built-in model is still loading"],
+  [/^local model not reachable: das eingebaute Modell läuft nicht \((.*)\)$/, "local model not reachable: the built-in model is not running ($1)"],
+  [/^Eingebautes lokales Modell wird gestartet …$/, "The built-in local model is starting …"],
+  [/^Kein eingebautes Modell passt auf diesen Mac \(zu wenig Arbeitsspeicher oder Plattenplatz\)\.$/, "No built-in model fits this Mac (too little memory or disk space)."],
 ];
 const srv = (s) => { if (LANG === "en") for (const [re, en] of SRV) if (re.test(s)) return s.replace(re, en); return s; };
 
@@ -777,14 +862,14 @@ const I18N = {
   de: {
     gate: "Prüfung aktiv", newChat: "Neues Gespräch", settings: "Einstellungen", audit: "Protokoll",
     history: "Verlauf", noSave: "Auf diesem Mac gespeichert, mit echten Werten. Abschalten in den Einstellungen.", hero: "Was möchten Sie wissen?",
-    placeholder: "Frage stellen …", cloudOff: "Online-KI aus (Privat-Modus)",
-    tools: ["Ordner", "Zusammenfassen", "Web", "Privat", "Anhang"],
+    placeholder: "Frage stellen …", cloudOff: "Online-KI aus (Nur lokal)",
+    tools: ["Ordner", "Zusammenfassen", "Web", "Nur lokal", "Anhang"],
     chooseFolder: "Ordner wählen …",
     how1b: "Lokal gelesen", how1: "Ihr eigenes Modell liest die Dateien.",
     how2b: "Geprüft", how2: "Erkannte Namen, Nummern und Adressen werden ersetzt – automatisch, nicht lückenlos.",
     how3b: "Nur Platzhalter", how3: "Die Cloud sieht <span class='tok'>[PERSON_1]</span> statt Namen.",
-    disclose: "Erkannte private Werte gehen nur als Platzhalter in die Cloud – ausser bekannte Grossunternehmen, die Sie selbst tippen, und Namen, die Sie freigegeben haben",
-    privnote: "Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: <b>Nur lokal</b> einschalten – dann geht nichts in die Cloud. Oder «Mandant A» statt des Firmennamens schreiben.",
+    disclose: "Erkannte private Werte gehen nur als Platzhalter an die Online-KI – ausser bekannte Grossunternehmen, die Sie selbst tippen, und Namen, die Sie freigegeben haben",
+    privnote: "Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: <b>Nur lokal</b> einschalten – dann geht nichts an die Online-KI. Oder «Mandant A» statt des Firmennamens schreiben.",
     auditTitle: "Protokoll: was diesen Mac verlassen hat", close: "Schliessen",
     setTitle: "Einstellungen", cloudLegend: "Online-KI (plant und sucht im Web)",
     localLegend: "Lokales Modell (liest Ihre Dateien)", testBtn: "Verbindung testen",
@@ -793,15 +878,15 @@ const I18N = {
     saved: "Einstellungen gespeichert.",
     sidebar: "Seitenleiste", clear: "Leeren", foldersWait: "Ordner …", qLabel: "Frage", toolbar: "Werkzeuge",
     toolTitles: ["Ordner verbinden – Veilo liest nur verbundene Ordner", "Ordner oder Datei zusammenfassen", null,
-                 "Privat-Modus: nur das lokale Modell antwortet, nichts geht in die Cloud", "Datei nur für dieses Gespräch hinzufügen (oder in die Seite ziehen)"],
-    toolAria: ["Ordner", "Zusammenfassen", "Im Web suchen", "Privat-Modus", "Datei hinzufügen"],
+                 "Nur lokal: nur das lokale Modell antwortet, nichts geht an die Online-KI", "Datei nur für dieses Gespräch hinzufügen (oder in die Seite ziehen)"],
+    toolAria: ["Ordner", "Zusammenfassen", "Im Web suchen", "Nur lokal", "Datei hinzufügen"],
     sumQ: "Fassen Sie die hochgeladene Datei zusammen.", webQ: "Was gibt es Neues zu ",
     chooseTitle: "Einen beliebigen Ordner verbinden", howAria: "So schützt Veilo Ihre Daten",
-    discloseTitle: "Frage und Dateiinhalte werden vor dem Senden automatisch geprüft; erkannte private Werte gehen nur als Platzhalter in die Cloud. Was die Prüfung nicht erkennt, geht so raus. Sensible Dateien liest nur das lokale Modell.",
+    discloseTitle: "Frage und Dateiinhalte werden vor dem Senden automatisch geprüft; erkannte private Werte gehen nur als Platzhalter an die Online-KI. Was die Prüfung nicht erkennt, geht so raus. Sensible Dateien liest nur das lokale Modell.",
     drop: "Datei hier ablegen – sie wird nur auf diesem Mac gespeichert",
-    auditNote: "Jeder Eintrag ist ein Text, der an die Online-KI, eine Suchmaschine oder eine Webseite ging – mit Zeichenzahl und Anzahl ersetzter privater Werte. Läuft Ihr lokales Modell auf einem anderen Gerät, steht auch jede Datei darin, die es gelesen hat – auch im Privat-Modus.",
+    auditNote: "Jeder Eintrag ist ein Text, der an die Online-KI, eine Suchmaschine oder eine Webseite ging – mit Zeichenzahl und Anzahl ersetzter privater Werte. Läuft Ihr lokales Modell auf einem anderen Gerät, steht auch jede Datei darin, die es gelesen hat – auch mit «Nur lokal».",
     recommended: "Claude (empfohlen)", modelOpt: "Modell (optional)",
-    cloudHelp: "Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text – ausser Dateien auf Ihrer Ausnahmeliste (siehe «Weitere Regeln»). Sobald Dateiinhalte im Gespräch sind, öffnen Claude und Antigravity keine Webseiten mehr; OpenCode öffnet nie Webseiten; Codex hat keine solche Sperre. Codex, OpenCode und Antigravity sind experimentell. «Standardmodell» überlässt die Wahl dem Dienst; ein eigener Modellname lautet bei OpenCode anbieter/modell. Ein Wechsel von Dienst oder Modell beginnt ein neues Gespräch.",
+    cloudHelp: "Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text – ausser Dateien auf Ihrer Ausnahmeliste (siehe «Erweitert»). Sobald Dateiinhalte im Gespräch sind, öffnen Claude und Antigravity keine Webseiten mehr; OpenCode öffnet nie Webseiten; Codex hat keine solche Sperre. Codex, OpenCode und Antigravity sind experimentell. «Standardmodell» überlässt die Wahl dem Dienst; ein eigener Modellname lautet bei OpenCode anbieter/modell. Ein Wechsel von Dienst oder Modell beginnt ein neues Gespräch.",
     serverAddr: "Server-Adresse",
     urlHelp: "Zum Beispiel http://localhost:1234/v1 (LM Studio) oder http://localhost:11434/v1 (Ollama). Unverschlüsseltes HTTP nur auf diesem Mac oder über Tailscale.",
     trust: "Ich vertraue diesem Gerät; es darf meine Dateien ungeschwärzt lesen.",
@@ -811,14 +896,14 @@ const I18N = {
   en: {
     gate: "Privacy gate on", newChat: "New chat", settings: "Settings", audit: "Audit log",
     history: "History", noSave: "Saved on this Mac with real values. Turn off in Settings.", hero: "What would you like to know?",
-    placeholder: "Ask a question …", cloudOff: "Cloud AI off (Private mode)",
-    tools: ["Folders", "Summarize", "Web", "Private", "Attach"],
+    placeholder: "Ask a question …", cloudOff: "Cloud AI off (Local only)",
+    tools: ["Folders", "Summarize", "Web", "Local only", "Attach"],
     chooseFolder: "Choose folder …",
     how1b: "Read locally", how1: "Your own local model reads your files.",
     how2b: "Checked", how2: "Detected names, numbers, and addresses are replaced automatically (best-effort).",
     how3b: "Placeholders only", how3: "The cloud only sees <span class='tok'>[PERSON_1]</span> instead of names.",
-    disclose: "Detected private values only go to the cloud as placeholders – except well-known large companies you type yourself and names you released",
-    privnote: "For payroll, health and tax data or client names: turn on <b>Local only</b> – then nothing goes to the cloud. Or write “Client A” instead of the company name.",
+    disclose: "Detected private values only go to the cloud AI as placeholders – except well-known large companies you type yourself and names you released",
+    privnote: "For payroll, health and tax data or client names: turn on <b>Local only</b> – then nothing goes to the cloud AI. Or write “Client A” instead of the company name.",
     auditTitle: "Audit log: what left this Mac", close: "Close",
     setTitle: "Settings", cloudLegend: "Cloud AI (plans and searches the web)",
     localLegend: "Local model (reads your files)", testBtn: "Test connection",
@@ -827,15 +912,15 @@ const I18N = {
     saved: "Settings saved.",
     sidebar: "Sidebar", clear: "Clear", foldersWait: "Folders …", qLabel: "Question", toolbar: "Tools",
     toolTitles: ["Connect folders – Veilo only reads connected folders", "Summarize a folder or file", null,
-                 "Private mode: only the local model answers, nothing goes to the cloud", "Add a file to this conversation only (or drop it on the page)"],
-    toolAria: ["Folders", "Summarize", "Search the web", "Private mode", "Add a file"],
+                 "Local only: only the local model answers, nothing goes to the cloud AI", "Add a file to this conversation only (or drop it on the page)"],
+    toolAria: ["Folders", "Summarize", "Search the web", "Local only", "Add a file"],
     sumQ: "Summarize the uploaded file.", webQ: "What is new about ",
     chooseTitle: "Connect any folder", howAria: "How Veilo protects your data",
-    discloseTitle: "Your question and file contents are checked automatically before sending; detected private values only go to the cloud as placeholders. What the check does not detect goes out as it is. Sensitive files are read by the local model only.",
+    discloseTitle: "Your question and file contents are checked automatically before sending; detected private values only go to the cloud AI as placeholders. What the check does not detect goes out as it is. Sensitive files are read by the local model only.",
     drop: "Drop the file here – it is stored on this Mac only",
-    auditNote: "Each entry is a text that went to the cloud AI, a search engine or a web page – with its character count and the number of private values replaced. If your local model runs on another device, every file it read is listed too – also in Private mode.",
+    auditNote: "Each entry is a text that went to the cloud AI, a search engine or a web page – with its character count and the number of private values replaced. If your local model runs on another device, every file it read is listed too – also with “Local only”.",
     recommended: "Claude (recommended)", modelOpt: "Model (optional)",
-    cloudHelp: "Claude is made by Anthropic, Codex by OpenAI, Antigravity by Google (Google account or Google AI subscription); OpenCode connects other providers. All of them only get checked text – except files on your exception list (see “More rules”). Once file contents are in the conversation, Claude and Antigravity open no more web pages; OpenCode never opens web pages; Codex has no such lock. Codex, OpenCode and Antigravity are experimental. “Default model” leaves the choice to the service; your own model name for OpenCode is provider/model. Changing the service or the model starts a new conversation.",
+    cloudHelp: "Claude is made by Anthropic, Codex by OpenAI, Antigravity by Google (Google account or Google AI subscription); OpenCode connects other providers. All of them only get checked text – except files on your exception list (see “Advanced”). Once file contents are in the conversation, Claude and Antigravity open no more web pages; OpenCode never opens web pages; Codex has no such lock. Codex, OpenCode and Antigravity are experimental. “Default model” leaves the choice to the service; your own model name for OpenCode is provider/model. Changing the service or the model starts a new conversation.",
     serverAddr: "Server address",
     urlHelp: "For example http://localhost:1234/v1 (LM Studio) or http://localhost:11434/v1 (Ollama). Unencrypted HTTP only on this Mac or over Tailscale.",
     trust: "I trust this device; it may read my files unredacted.",
@@ -887,7 +972,7 @@ function applyLang(lang) {
   $("demo-sent").innerHTML = L("Lohnausweis für <span class='tok'>[PERSON_1]</span>, Konto <span class='tok'>[IBAN_1]</span>", "Salary statement for <span class='tok'>[PERSON_1]</span>, account <span class='tok'>[IBAN_1]</span>");
   $("howlocal").textContent = t.how1; $("demo-note").textContent = t.how2;
   $("fr-title").textContent = L("Noch kein Ordner verbunden", "No folder connected yet");
-  $("fr-text").textContent = L("Veilo sieht keine Ihrer Dateien, bis Sie einen Ordner verbinden. Fragen ans Web gehen schon jetzt.", "Veilo sees none of your files until you connect a folder. Web questions already work.");
+  $("fr-text").textContent = L("Veilo sieht keine Ihrer Dateien, bis Sie einen Ordner verbinden. Fragen ans Web brauchen keinen Ordner.", "Veilo sees none of your files until you connect a folder. Web questions need no folder.");
   $("fr-btn").textContent = L("Ordner verbinden", "Connect a folder");
   const pn = document.querySelector(".privnote");
   if (pn) pn.innerHTML = t.privnote;
@@ -903,7 +988,9 @@ function applyLang(lang) {
   if ($("test")) $("test").textContent = t.testBtn;
   if ($("cancel")) $("cancel").textContent = t.cancel;
   if ($("save")) $("save").textContent = t.save;
-  document.querySelector(".topbar .gear").setAttribute("aria-label", t.settings);
+  document.querySelector(".topbar .gear").setAttribute("aria-label", t.settings); $("menubtn").setAttribute("aria-label", L("Menü", "Menu"));
+  $("mw-retry").textContent = L("Nochmals versuchen", "Try again"); $("mw-settings").textContent = L("Anderes Modell wählen …", "Choose another model …"); $("mw-close").textContent = t.close;
+  $("sumtip-go").textContent = L("Auf «Nur lokal» umschalten", "Switch to Local only");
   $("send").setAttribute("aria-label", running ? L("Stoppen", "Stop") : L("Senden", "Send"));
   sf.local_api_key.previousElementSibling.textContent = L("API-Key", "API key");
   document.querySelector("aside").setAttribute("aria-label", t.sidebar);
@@ -912,7 +999,7 @@ function applyLang(lang) {
   document.querySelector(".tools").setAttribute("aria-label", t.toolbar);
   $("choosefolder").title = t.chooseTitle;
   document.querySelector(".howto").setAttribute("aria-label", t.howAria);
-  document.querySelector(".disclose").title = t.discloseTitle;
+  $("disclosemore").textContent = t.discloseTitle;
   document.body.dataset.drop = t.drop;
   $("auditnote").textContent = t.auditNote;
   sf.cloud.options[0].textContent = t.recommended;
@@ -924,9 +1011,7 @@ function applyLang(lang) {
   $("setnote").innerHTML = t.setNote; $("cfgpath").textContent = paths[0]; $("envpath").textContent = paths[1];
   syncState();  title($("hist-legend"), L("Verlauf (gespeicherte Gespräche)", "History (saved conversations)")); title($("lang-legend"), L("Sprache (Language)", "Language (Sprache)"));
   histText();
-  $("hist-private").textContent = L("Auch Gespräche aus dem Privat-Modus speichern", "Also save Private mode conversations");
-  $("hist-note").textContent = L("Gilt nur für diesen Verlauf. Das Protokoll (was den Mac verlassen hat) wird immer geführt, und der Online-Dienst behält seine eigenen Sitzungsdaten.",
-                                 "Applies to this history only. The audit log (what left the Mac) is always kept, and the cloud service keeps its own session data.");
+  $("hist-private").textContent = L("Auch Gespräche mit «Nur lokal» speichern", "Also save “Local only” conversations");
   $("mode-label").textContent = L("Wo es läuft", "Where it runs");
   sf.local_mode.options[0].textContent = L("Auf diesem Mac (eingebaut)", "On this Mac (built in)");
   sf.local_mode.options[1].textContent = L("Eigener Server (LM Studio, Ollama, Netzwerk)", "Your own server (LM Studio, Ollama, network)");
@@ -934,13 +1019,23 @@ function applyLang(lang) {
   $("termadd").textContent = L("Hinzufügen", "Add");
   title($("public-legend"), L("Freigegebene Namen (werden nicht ersetzt)", "Released names (not replaced)"));
   title($("rules-legend"), L("Weitere Regeln (nur in config.toml änderbar)", "More rules (change them in config.toml)"));
+  title($("strict-legend"), L("Strikter Modus", "Strict mode")); $("adv-sum").textContent = L("Erweitert", "Advanced");
+  $("strict-check").textContent = L("Keine Websuche mehr, sobald in einem Gespräch auf Dateien zugegriffen wurde", "No more web search once files were accessed in a conversation");
   title($("mcp-legend"), L("Tools (MCP-Server)", "Tools (MCP servers)"));
   title($("skill-legend"), L("Skills (Anleitungen für die Online-KI)", "Skills (instructions for the cloud AI)"));
   if (EXT) showExt(EXT);
   for (const turn of turns) turn.relang();
   loadHistory(); if (!$("folderpanel").hidden) loadFolders();
 }
-const showCloud = () => { for (const n of document.querySelectorAll(".cloudname")) n.textContent = CLOUD; };
+const showCloud = () => {
+  for (const n of document.querySelectorAll(".cloudname")) n.textContent = CLOUD;
+  // Codex is the one service that keeps opening web pages after it saw file contents: say so before, not after
+  $("codexrow").hidden = !/^codex/i.test(CLOUD);
+  $("codextxt").textContent = L("Codex hat keine Webseiten-Sperre: Es kann auch nach Dateizugriff Webseiten öffnen", "Codex has no web-page lock: it can still open web pages after file access");
+};
+// something failed where no dialog or turn can show it: visible until the next click, and read out
+const tell = (text) => { $("toast").textContent = text; $("toast").hidden = false; say(text); };
+document.addEventListener("click", () => { $("toast").hidden = true; });
 showCloud();
 const ICON = {
   search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>',
@@ -966,14 +1061,16 @@ const typeOf = (tok, val) => /\b(CHF|EUR|USD|Fr\.)\b|[€$£]/.test(val) ? L("Be
 const TYPE = { ORG: "Firma", PERSON: "Person", EMAIL: "E-Mail", PHONE: "Telefon", ADDRESS: "Adresse", URL: "Adresse/Pfad", DATE: "Datum",
                ACCOUNT: "Nummer/Konto", AHV: "AHV-Nummer", IBAN: "IBAN", SECRET: "Schlüssel", PII: "Persönliche Angabe", CARD: "Kartennummer" };
 const TOOL = { read_file: "Datei an Cloud", list_files: "Liste der Dateinamen an Cloud", ask_local: "Ergebnis des lokalen Modells an Cloud",
-               ask_local_withheld: "Lokales Ergebnis zurückgehalten",
+               ask_local_withheld: "Lokales Ergebnis zurückgehalten", external: "Tool-Ergebnis oder Skill an Cloud",
+               external_withheld: "Tool-Ergebnis zurückgehalten", mcp_call: "Anfrage an MCP-Server", audit_cleared: "Protokoll geleert",
                read_file_unchecked: "Datei ungeprüft an Cloud (Ausnahmeliste)", recap: "Kontext aus gespeichertem Gespräch an Cloud",
                prompt: "Ihre Frage an Cloud", WebSearch: "Suchbegriff an Suchmaschine", WebFetch: "Webseite abgerufen",
                local_read: "Datei an lokales Modell", local_image: "Bild an lokales Modell", local_search: "Suche des lokalen Modells", local_task: "Auftrag an lokales Modell" };
 const TYPE_EN = { ORG: "Company", PERSON: "Person", EMAIL: "Email", PHONE: "Phone", ADDRESS: "Address", URL: "Address/path", DATE: "Date",
                   ACCOUNT: "Number/account", AHV: "AHV number", IBAN: "IBAN", SECRET: "Key", PII: "Personal detail", CARD: "Card number" };
 const TOOL_EN = { read_file: "File to cloud", list_files: "List of file names to cloud", ask_local: "Local model's result to cloud",
-                  ask_local_withheld: "Local result withheld",
+                  ask_local_withheld: "Local result withheld", external: "Tool result or skill to cloud",
+                  external_withheld: "Tool result withheld", mcp_call: "Request to MCP server", audit_cleared: "Audit log cleared",
                   read_file_unchecked: "File to cloud unchecked (exception list)", recap: "Context from a saved conversation to the cloud",
                   prompt: "Your question to cloud", WebSearch: "Search term to search engine", WebFetch: "Web page fetched",
                   local_read: "File to local model", local_image: "Image to local model", local_search: "Local model's search", local_task: "Task for local model" };
@@ -1042,11 +1139,11 @@ function md(src) {
     const body = rows.map(text);
     const num = cells(head).map((_, i) => body.some((r) => /\d/.test(r[i] || "")) && body.every((r) => isNum(r[i] || "")));
     const cls = (i) => (num[i] ? ' class="num"' : "");
-    out.push("<table><thead><tr>" + cells(head).map((c, i) => `<th scope="col"${cls(i)}>${c}</th>`).join("") + "</tr></thead><tbody>"
+    out.push(`<table tabindex="0" aria-label="${L("Tabelle", "Table")}"><thead><tr>` + cells(head).map((c, i) => `<th scope="col"${cls(i)}>${c}</th>`).join("") + "</tr></thead><tbody>"
       + rows.map((r) => "<tr>" + cells(r).map((c, i) => `<td${cls(i)}>${c}</td>`).join("") + "</tr>").join("") + "</tbody></table>");
     table = null;
   };
-  const pre = (lines) => "<pre><code>" + marks(esc(lines.join("\n"))) + "</code></pre>";
+  const pre = (lines) => '<pre tabindex="0"><code>' + marks(esc(lines.join("\n"))) + "</code></pre>";
   for (const line of src.split("\n")) {
     if (code) { if (line.startsWith("```")) { out.push(pre(code)); code = null; } else code.push(line); continue; }
     if (line.startsWith("```")) { endPara(); endList(); endTable(); code = []; continue; }
@@ -1132,11 +1229,11 @@ function addTurn(question) {
   el.className = "turn"; el.id = "turn-" + n; el.setAttribute("aria-labelledby", el.id + "-q");
   el.innerHTML = `<h2 id="${el.id}-q">${esc(question)}</h2>
     <div class="tabs" role="tablist" aria-label="${L("Ansicht dieser Antwort", "View of this answer")}">
-      <button role="tab" type="button" data-tab="answer" aria-selected="true">${ICON.answer}${L("Antwort", "Answer")}</button>
-      <button role="tab" type="button" data-tab="sources" aria-selected="false" tabindex="-1">${ICON.sources}${L("Quellen", "Sources")} <span class="count">0</span></button>
-      <button role="tab" type="button" data-tab="steps" aria-selected="false" tabindex="-1">${ICON.steps}${L("Schritte", "Steps")} <span class="scount">0</span></button>
+      <button role="tab" type="button" data-tab="answer" aria-controls="${el.id}-answer" aria-selected="true">${ICON.answer}${L("Antwort", "Answer")}</button>
+      <button role="tab" type="button" data-tab="sources" aria-controls="${el.id}-sources" aria-selected="false" tabindex="-1">${ICON.sources}${L("Quellen", "Sources")} <span class="count">0</span></button>
+      <button role="tab" type="button" data-tab="steps" aria-controls="${el.id}-steps" aria-selected="false" tabindex="-1">${ICON.steps}${L("Schritte", "Steps")} <span class="scount">0</span></button>
     </div>
-    <div class="panel" data-panel="answer" role="tabpanel">
+    <div class="panel" id="${el.id}-answer" data-panel="answer" role="tabpanel">
       <div class="strip"></div>
       <details class="privacy"><summary>${ICON.shield}<span class="sumtxt"><strong class="verdict">${L("Datenschutz wird geprüft …", "Checking privacy …")}</strong><span class="sub"></span></span>
         <span class="stats"></span><span class="more">Details ${ICON.chev}</span></summary><div class="pbody"></div></details>
@@ -1145,8 +1242,8 @@ function addTurn(question) {
       <div class="answer busy" aria-busy="true"></div>
       <div class="actions"><button class="iconbtn copy" type="button">${ICON.copy}<span>${L("Kopieren", "Copy")}</span></button><button class="iconbtn again" type="button" hidden>${ICON.retry}<span>${L("Nochmals fragen", "Ask again")}</span></button><span class="note"></span></div>
     </div>
-    <div class="panel" data-panel="sources" role="tabpanel" hidden><div class="sources"></div></div>
-    <div class="panel" data-panel="steps" role="tabpanel" hidden><ol class="steplist"></ol></div>`;
+    <div class="panel" id="${el.id}-sources" data-panel="sources" role="tabpanel" hidden><div class="sources"></div></div>
+    <div class="panel" id="${el.id}-steps" data-panel="steps" role="tabpanel" hidden><ol class="steplist"></ol></div>`;
   $("thread").append(el);
   el.scrollIntoView({ behavior: smooth(), block: "start" });
 
@@ -1220,12 +1317,13 @@ function addTurn(question) {
   };
 
   const steplist = el.querySelector(".steplist");
-  let fails = 0;
+  let fails = 0, saidAt = Date.now();
   const log = (icon, text, cls) => {
     const li = document.createElement("li"); li.innerHTML = icon; li.append(text); if (cls) li.className = cls;
     steplist.append(li);
     el.querySelector(".scount").textContent = steplist.children.length;
     el.querySelector(".nowtxt").textContent = text;
+    if (Date.now() - saidAt > 5000) { saidAt = Date.now(); say(text); }  // screen reader: a step now and then, not every one
     if (cls === "fail") { fails++; el.querySelector('[data-tab="steps"]').classList.add("warn"); }
   };
 
@@ -1309,7 +1407,7 @@ function addTurn(question) {
             msgEl.textContent = L("Zeitüberschreitung bei der Anmeldung. Bitte nochmals versuchen.", "Sign-in timed out. Please try again.");
           } else {
             msgEl.className = "msg bad";
-            msgEl.textContent = L("Anmeldung fehlgeschlagen", "Sign-in failed") + (st.detail ? `: ${st.detail}` : ".");
+            msgEl.textContent = L("Anmeldung fehlgeschlagen", "Sign-in failed") + (st.detail ? `: ${srv(st.detail)}` : ".");
           }
         },
       });
@@ -1326,9 +1424,11 @@ function addTurn(question) {
       alert(L("Das lokale Modell ist nicht erreichbar", "The local model cannot be reached"),
         L(`Dateien, die es lesen sollte, haben ${DEV.left} nicht verlassen. Prüfen Sie unter Einstellungen die Verbindung und fragen Sie dann nochmals.`,
           `Files it was meant to read did not leave ${DEV.left}. Check the connection in Settings, then ask again.`),
-        msg, true);
+        srv(msg), true);
       checkLocal();
     }
+    // "Hinweis: <file>: <reason>": a file was refused. The answer goes on without it, so say it where the user reads
+    else if (/^Hinweis: /.test(msg)) alert(L("Nicht alles konnte gelesen werden", "Not everything could be read"), srv(msg.slice(9)), null, false, "notice");
   };
 
   // privacy ledger of this turn: a verdict sentence first, the evidence in the details
@@ -1347,7 +1447,7 @@ function addTurn(question) {
     const readLocally = local.filter(([, s]) => s[1] === "lokal gelesen" || s[1] === "lokal betrachtet").length;
     const p = el.querySelector(".privacy");
     let kind = "", verdict = L("Datenschutz wird geprüft …", "Checking privacy …");
-    if (replay) verdict = localonly ? L("Gespeicherte Antwort aus dem Privat-Modus.", "Saved answer from Private mode.")
+    if (replay) verdict = localonly ? L("Gespeicherte Antwort (Nur lokal).", "Saved answer (Local only).")
       : L("Gespeicherte Antwort – was damals an die Cloud ging, steht im Protokoll.", "Saved answer – what went to the cloud at the time is in the audit log.");
     // private mode with the model on another device: an early end does not mean nothing left this Mac
     else if (notRun && localonly && DEV.host) { kind = "warn"; verdict = L(`Vorzeitig beendet – Dateiinhalte können bereits an das Gerät ${DEV.host} gegangen sein.`, `Ended early – file contents may already have gone to the device ${DEV.host}.`); }
@@ -1355,8 +1455,8 @@ function addTurn(question) {
     else if (incomplete) { kind = "warn"; verdict = L("Unvollständig abgebrochen – was bis dahin gesendet wurde, steht im Protokoll.", "Ended early – what was sent until then is in the audit log."); }
     else if (localonly) {
       kind = DEV.host ? "mid" : "ok";
-      verdict = en ? "Private mode: nothing went to the cloud – only your local model answered" + (DEV.host ? ` (on the device ${DEV.host}; file contents went there).` : ".")
-        : "Privat-Modus: nichts ging in die Cloud – nur Ihr lokales Modell hat geantwortet" + (DEV.host ? ` (auf dem Gerät ${DEV.host}; Dateiinhalte gingen dorthin).` : ".");
+      verdict = en ? "Local only: nothing went to the cloud – only your local model answered" + (DEV.host ? ` (on the device ${DEV.host}; file contents went there).` : ".")
+        : "Nur lokal: nichts ging in die Cloud – nur Ihr lokales Modell hat geantwortet" + (DEV.host ? ` (auf dem Gerät ${DEV.host}; Dateiinhalte gingen dorthin).` : ".");
     }
     else if (raw.length) {
       kind = "warn";
@@ -1400,10 +1500,10 @@ function addTurn(question) {
           "Saved answer from history – per-turn details were not stored. All past transfers remain in the audit log.")
       : localonly
       ? (DEV.host
-        ? L(`Im Privat-Modus ging Ihre Frage ausschliesslich an Ihr lokales Modell auf ${esc(DEV.host)} – nichts ging an eine Online-KI.`,
-            `In Private mode your question went only to your local model on ${esc(DEV.host)} – nothing went to a cloud AI.`)
-        : L("Im Privat-Modus blieb Ihre Frage vollständig auf diesem Mac – nichts ging an eine Online-KI.",
-            "In Private mode your question stayed completely on this Mac – nothing went to a cloud AI."))
+        ? L(`Mit «Nur lokal» ging Ihre Frage ausschliesslich an Ihr lokales Modell auf ${esc(DEV.host)} – nichts ging an eine Online-KI.`,
+            `With “Local only” your question went only to your local model on ${esc(DEV.host)} – nothing went to a cloud AI.`)
+        : L("Mit «Nur lokal» blieb Ihre Frage vollständig auf diesem Mac – nichts ging an eine Online-KI.",
+            "With “Local only” your question stayed completely on this Mac – nothing went to a cloud AI."))
       : (en
         ? `Checked automatically before sending to ${esc(CLOUD)}: detected private values only went out as placeholders (below, “Found in: Your question”). Well-known large companies you type yourself go out unchanged (otherwise the web search would find nothing). Passwords, keys and card numbers are blocked. What the check does not detect goes out the way you type it.`
         : `Vor dem Senden an ${esc(CLOUD)} automatisch geprüft: erkannte private Werte gingen nur als Platzhalter raus (unten «Gefunden in: Ihre Frage»). Bekannte Grossunternehmen, die Sie selbst tippen, gehen unverändert raus (sonst fände die Websuche nichts). Passwörter, Schlüssel und Kartennummern werden blockiert. Was die Prüfung nicht erkennt, geht so raus, wie Sie es tippen.`);
@@ -1413,7 +1513,7 @@ function addTurn(question) {
       <div><h4>${L("Dateien als Text an die Cloud, nach automatischer Prüfung", "Files sent to the cloud as text, after the automatic check")}</h4>${list(cloud, summaries
         ? L("Keine Datei selbst – nur eine geprüfte Zusammenfassung (unten «Was genau an die Cloud ging»).", "No file itself – only a checked summary (below, “What exactly went to the cloud”).") : L("Keine Datei.", "No file."))}</div>
       ${raw.length ? `<div><h4>${L("An die Cloud, ungeprüft (Ausnahmeliste upload_anyway)", "To the cloud, unchecked (exception list upload_anyway)")}</h4>${list(raw, "")}</div>` : ""}
-      <div><h4>${L("Erkannte private Werte", "Detected private values")}</h4>${items.length ? `<div class="scroll"><table>
+      <div><h4>${L("Erkannte private Werte", "Detected private values")}</h4>${items.length ? `<div class="scroll" tabindex="0" role="region" aria-label="${L("Erkannte private Werte", "Detected private values")}"><table>
         <thead><tr><th scope="col">${L("Echter Wert (nur hier)", "Real value (only here)")}</th><th scope="col">${L("Erkannt als", "Detected as")}</th><th scope="col">${L("Gefunden in", "Found in")}</th><th scope="col">${L("An die Cloud", "To the cloud")}</th></tr></thead>
         <tbody>${items.map(([tok, val, src, sent]) => `<tr><td>${esc(val)}</td><td>${esc(typeOf(tok, val))}</td><td>${esc(lbl(src) || "–")}</td><td>${sent
           ? `${L("nur als Platzhalter", "only as placeholder")} <span class="tok">${esc(tok)}</span>` + (src === "Ihre Frage" && !replay
@@ -1428,9 +1528,9 @@ function addTurn(question) {
           ? 'The cloud never gets a file, only text. Here it is, character for character, as it was sent; <span class="tok">[PERSON_1]</span> etc. are placeholders.'
           : 'Die Cloud bekommt nie eine Datei, nur Text. Hier steht er Zeichen für Zeichen, wie er gesendet wurde; <span class="tok">[PERSON_1]</span> usw. sind Platzhalter.'}</p>
         ${outbox.map((o, i) => `<details data-i="${i}"><summary>${esc(srv(o.label))} <small>${o.text.length.toLocaleString(L("de-CH", "en"))} ${L("Zeichen", pl(o.text.length, "character", "characters"))}${o.replaced ? ` · ${o.replaced} ${L("ersetzt", "replaced")}` : ""}</small></summary>
-          <pre class="sent">${esc(o.text).replace(/\[[A-Z]+_\d+\]/g, '<span class="tok">$&</span>')}</pre>
+          <pre class="sent" tabindex="0" role="region" aria-label="${esc(srv(o.label))}">${esc(o.text).replace(/\[[A-Z]+_\d+\]/g, '<span class="tok">$&</span>')}</pre>
           <button class="btn save" type="button" data-save="${i}">${L("Als Textdatei speichern", "Save as text file")}</button></details>`).join("")}</div>` : ""}
-      ${audit ? `<div><h4>${L("Protokoll dieser Antwort", "Audit log of this answer")}</h4>${audit.entries.length ? `<div class="scroll"><table>
+      ${audit ? `<div><h4>${L("Protokoll dieser Antwort", "Audit log of this answer")}</h4>${audit.entries.length ? `<div class="scroll" tabindex="0" role="region" aria-label="${L("Protokoll dieser Antwort", "Audit log of this answer")}"><table>
         <thead><tr>${AUDIT_HEAD()}</tr></thead>
         <tbody>${audit.entries.map((e) => `<tr><td>${esc((e.ts || "").slice(11, 16))}</td><td>${esc(toolName(e.tool))}</td><td>${esc(what(e))}</td><td>${esc(fmtSize(e))}</td><td>${esc(String(e.redacted ?? 0))}</td></tr>`).join("")}</tbody>
         </table></div>` : `<p class="empty">${L("Keine Einträge.", "No entries.")}</p>`}
@@ -1442,8 +1542,8 @@ function addTurn(question) {
     const rel = e.target.closest("[data-release]");
     if (rel) {  // release the name, then ask again: this time it goes out as typed
       if (running) return;
-      const res = await api("/public-names", { add: rel.dataset.release });
-      if (!res.ok) return;
+      const res = await api("/public-names", { add: rel.dataset.release }).catch(() => null);
+      if (!res?.ok) return tell(srv((await res?.json().catch(() => null))?.error || "") || L("Der Name liess sich nicht freigeben.", "The name could not be released."));
       PUBLIC = (await res.json()).public_names || [];
       say(L(`«${rel.dataset.release}» wird in Ihren Fragen nicht mehr ersetzt. Die Frage wird nochmals gestellt.`, `“${rel.dataset.release}” is no longer replaced in your questions. Asking again.`));
       return submit(question);
@@ -1539,7 +1639,7 @@ function addTurn(question) {
       catch { btn.lastChild.textContent = L("Kopieren fehlgeschlagen", "Copy failed"); say(L("Kopieren fehlgeschlagen.", "Copy failed.")); }
       setTimeout(() => { btn.lastChild.textContent = L("Kopieren", "Copy"); }, 1800);
     };
-    say(lbl(how));
+    if (!replay) say(`${lbl(how)} ${el.querySelector(".verdict").textContent}`);
   };
   const api_ = { web, file, log, gate, fail, alert, authAlert, render, done, stopping,
            anonymized: (list) => { items = list; privacy(); },
@@ -1571,10 +1671,10 @@ const ph = (home = document.body.classList.contains("home")) => privateMode ? L(
   : home ? I18N[LANG].placeholder : L("Folgefrage stellen …", "Ask a follow-up …");
 // texts that depend on private mode and the web page lock, in the current language
 function syncState() {
-  $("disclosetxt").textContent = privateMode ? L("Privat-Modus: nichts geht in die Cloud", "Private mode: nothing goes to the cloud") : I18N[LANG].disclose;
+  $("disclosetxt").textContent = privateMode ? L("Nur lokal: nichts geht an die Online-KI", "Local only: nothing goes to the cloud AI") : I18N[LANG].disclose;
   const w = $("webtool");
   w.dataset.off = L("Web: nur Suche", "Web: search only");
-  w.title = privateMode ? L("Im Privat-Modus gibt es keine Websuche", "No web search in Private mode")  // the local model has no internet
+  w.title = privateMode ? L("Mit «Nur lokal» gibt es keine Websuche", "No web search with “Local only”")  // the local model has no internet
     : w.classList.contains("fetchoff") ? L("In diesem Gespräch nur Websuche: Dateiinhalte gingen an die Cloud, darum öffnet sie keine Webseiten mehr. Suchbegriffe stehen im Protokoll.",
                                            "Web search only in this conversation: file contents went to the cloud, so it no longer opens web pages. Search terms are in the audit log.")
     : L("Im Web suchen", "Search the web");
@@ -1588,7 +1688,7 @@ $("privmode").addEventListener("click", () => {
   document.querySelector(".cloudname").hidden = privateMode; $("cloudoff").hidden = !privateMode;
   $("webtool").disabled = privateMode;
   syncState();
-  say(privateMode ? L("Privat-Modus an: nur das lokale Modell antwortet.", "Private mode on: only the local model answers.") : L("Privat-Modus aus.", "Private mode off."));
+  say(privateMode ? L("Nur lokal an: nur das lokale Modell antwortet.", "Local only on: only the local model answers.") : L("Nur lokal aus.", "Local only off."));
 });
 let conv = crypto.randomUUID();  // this tab's conversation; a reload or "Neues Gespräch" starts a new one
 async function ask(question, note = "") {
@@ -1618,12 +1718,19 @@ async function ask(question, note = "") {
     function handleEvent(line) {
       let ev; try { ev = JSON.parse(line); } catch { return; }
       if (ev.type === "text") { raw += ev.text; t.render(raw); }
-      else if (ev.type === "log") { if (!gateStatus(ev.msg) && /not reachable|error|Fehler/i.test(ev.msg)) t.fail(ev.msg); else t.gate(ev.msg); }
+      else if (ev.type === "log") { if (!gateStatus(ev.msg) && /not reachable|error|Fehler|^Hinweis: /i.test(ev.msg)) t.fail(ev.msg); else t.gate(ev.msg); }
       else if (ev.type === "error") {
         how = "Fehler."; ended = true;
         if (ev.auth_required) t.authAlert((ev.cloud || CLOUD.split(" ")[0]).toLowerCase(), ev.login_cmd || "");
         else if (/local model not reachable/.test(ev.msg || "")) t.fail(ev.msg);
-        else t.alert(L("Das hat nicht geklappt", "That did not work"), srv(ev.msg), null, /Code/.test(ev.msg));
+        else {
+          const m = ev.msg || "";
+          const plainly = /^\S+ beendet mit Code -?\d+/.test(m) ? L("Die Online-KI hat die Anfrage mit einem Fehler abgebrochen.", "The cloud AI stopped with an error.")
+            : /^RuntimeError: local model HTTP/.test(m) ? L("Das lokale Modell hat einen Fehler gemeldet.", "The local model reported an error.")
+            : /^[A-Za-z]+Error: /.test(m) ? L("Unerwarteter Fehler.", "Unexpected error.") : "";
+          if (plainly) t.alert(L("Das hat nicht geklappt", "That did not work"), plainly, srv(m), true);
+          else t.alert(L("Das hat nicht geklappt", "That did not work"), srv(m), null, false);
+        }
       }
       else if (ev.type === "stopped") { how = "Abgebrochen."; ended = true; t.log(ICON.dot, L("Von Ihnen abgebrochen", "Stopped by you")); }
       else if (ev.type === "privacy") t.anonymized(ev.items);
@@ -1658,22 +1765,39 @@ async function ask(question, note = "") {
 }
 
 let attached = [];
+const addChip = (text) => {
+  const chip = document.createElement("span"); chip.className = "filechip"; chip.innerHTML = ICON.file;
+  const label = document.createTextNode(text); chip.append(label); $("attached").append(chip);
+  return [chip, label];
+};
+// × on a chip: an error just goes away, a file also leaves the next question.
+const removable = (chip, shown, name) => {
+  const x = document.createElement("button"); x.type = "button"; x.className = "chipx"; x.textContent = "×";
+  x.setAttribute("aria-label", L(`${shown} entfernen`, `Remove ${shown}`));
+  x.onclick = () => {
+    if (name) { attached = attached.filter((n) => n !== name); api("/upload/delete", { conv, name }).catch(() => {}); }  // the raw copy goes too
+    chip.remove(); $("q").focus();
+  };
+  chip.append(x);
+};
 async function upload(files) {
   const targetConv = conv;
   for (const f of files) {
     if (conv !== targetConv) break;
-    const chip = document.createElement("span"); chip.className = "filechip"; chip.innerHTML = ICON.file; chip.append(f.name + " …");
-    $("attached").append(chip);
+    const [chip, label] = addChip(f.name + " …");
     try {
       const res = await fetch(`/upload?t=${encodeURIComponent(TOKEN)}&conv=${targetConv}&name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
-      if (!res.ok) throw new Error(res.status === 400 ? L("zu gross (max. 50 MB) oder ungültig", "too large (max. 50 MB) or invalid") : `${L("Fehler", "Error")} ${res.status}`);
+      if (!res.ok) {
+        const why = res.status === 400 ? (await res.json().catch(() => ({}))).error : "";  // the server's own reason, when it gives one
+        throw new Error(why ? srv(why) : res.status === 400 ? L("zu gross (max. 50 MB) oder ungültig", "too large (max. 50 MB) or invalid") : `${L("Fehler", "Error")} ${res.status}`);
+      }
       const r = await res.json();
       if (conv !== targetConv) { chip.remove(); continue; }
-      attached.push(r.name); chip.lastChild.textContent = r.name; loadInfo();
+      attached.push(r.name); label.textContent = r.name; removable(chip, r.name, r.name); loadInfo();
       say(L(`${r.name} hinzugefügt.`, `${r.name} added.`));
     } catch (err) {
       if (conv !== targetConv) { chip.remove(); continue; }
-      chip.lastChild.textContent = `${f.name}: ${err.message}`; chip.style.color = "var(--warn)"; say(`${f.name}: ${err.message}`);
+      label.textContent = `${f.name}: ${err.message}`; chip.style.color = "var(--warn)"; removable(chip, f.name); say(`${f.name}: ${err.message}`);
     }
   }
   $("q").focus();
@@ -1686,7 +1810,13 @@ document.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; do
 document.addEventListener("dragover", (e) => e.preventDefault());
 document.addEventListener("drop", (e) => {
   e.preventDefault(); depth = 0; document.body.classList.remove("drag");
-  upload([...e.dataTransfer.files]);
+  // a dropped folder is not a file: it is connected, not uploaded
+  const entries = [...(e.dataTransfer.items || [])].filter((i) => i.kind === "file").map((i) => [i.webkitGetAsEntry?.(), i.getAsFile()]);
+  for (const [entry] of entries.filter(([en]) => en?.isDirectory)) {
+    const text = L(`«${entry.name}» ist ein Ordner: bitte über «Ordner verbinden» verbinden, nicht anhängen.`, `“${entry.name}” is a folder: connect it with “Connect a folder” instead of attaching it.`);
+    const [chip] = addChip(text); chip.style.color = "var(--warn)"; removable(chip, entry.name); say(text);
+  }
+  upload(entries.length ? entries.filter(([en, f]) => f && !en?.isDirectory).map(([, f]) => f) : [...e.dataTransfer.files]);
 });
 
 const stop = () => { if (!running) return; current?.stopping(); say(L("Wird gestoppt.", "Stopping.")); fetch("/stop?t=" + encodeURIComponent(TOKEN), { method: "POST" }); };
@@ -1793,7 +1923,7 @@ async function loadHistory() {
       btn.type = "button"; btn.className = "hopen";
       if (c.local_only) { btn.innerHTML = LOCK; btn.classList.add("priv"); }  // our own lock, not an emoji
       btn.append(c.title || c.id);
-      btn.title = `${c.title || c.id} (${c.turn_count || 0})` + (c.local_only ? L(" – Privat-Modus", " – Private mode") : "");
+      btn.title = `${c.title || c.id} (${c.turn_count || 0})` + (c.local_only ? L(" – Nur lokal", " – Local only") : "");
       btn.addEventListener("click", () => openConversation(c.id));
       const del = document.createElement("button");
       del.type = "button"; del.className = "hdel"; del.textContent = "×";
@@ -1820,7 +1950,7 @@ async function openConversation(id) {
   if (running) return;
   try {
     const res = await api("/history/" + encodeURIComponent(id));
-    if (!res.ok) return;
+    if (!res.ok) throw 0;
     const data = await res.json();
     await leave(data.id || id);
     if (document.body.classList.contains("home")) document.body.append($("dock"));
@@ -1841,7 +1971,7 @@ async function openConversation(id) {
     $("q").placeholder = ph(false);
     loadHistory();
     $("q").focus();
-  } catch {}
+  } catch { tell(L("Dieses Gespräch liess sich nicht öffnen.", "This conversation could not be opened.")); }
 }
 $("clearhist").addEventListener("click", async () => {
   if (running) return;
@@ -1928,7 +2058,7 @@ function showTerms(terms) {
 async function termApi(body) {
   const res = await api("/private-terms", body);
   const r = await res.json();
-  $("termmsg").textContent = res.ok ? "" : r.error || "";
+  $("termmsg").textContent = res.ok ? "" : srv(r.error || "");
   if (res.ok) { showTerms(r.private_terms || []); $("termnew").value = ""; }
 }
 $("termadd").onclick = () => { if ($("termnew").value.trim()) termApi({ add: $("termnew").value }); };
@@ -1950,8 +2080,8 @@ function showPublic(names) {
 }
 // MCP servers and skills: each one is saved on its own (POST /extensions), not with the form's Save button.
 let EXT = null;
-const MCP_TEMPLATE = '{\n  "command": "npx",\n  "args": ["-y", "paket-name"],\n  "env": {},\n  "local": false\n}';
-const SKILL_TEMPLATE = "---\nname: NAME\ndescription: Wofür der Skill ist und wann er passt.\n---\nAnleitung für die Online-KI …\n";
+const MCP_TEMPLATE = () => `{\n  "command": "npx",\n  "args": ["-y", "${L("paket-name", "package-name")}"],\n  "env": {},\n  "local": false\n}`;
+const SKILL_TEMPLATE = () => `---\nname: NAME\ndescription: ${L("Wofür der Skill ist und wann er passt.", "What the skill is for and when it fits.")}\n---\n${L("Anleitung für die Online-KI …", "Instructions for the cloud AI …")}\n`;
 function extRow(name, info, onEdit, onDelete, onTest) {
   const row = document.createElement("div"); row.className = "ext";
   const n = document.createElement("b"); n.textContent = name;
@@ -1967,7 +2097,7 @@ function extRow(name, info, onEdit, onDelete, onTest) {
       try {
         const res = await api("/extensions/test", { name });
         const r = await res.json();
-        if (r.error) { out.className = "msg bad"; out.textContent = L("Fehler: ", "Error: ") + r.error; }
+        if (r.error) { out.className = "msg bad"; out.textContent = L("Fehler: ", "Error: ") + srv(r.error); }
         else { out.className = "msg ok"; out.textContent = L(`Verbunden · ${r.tools.length} Tools: `, `Connected · ${r.tools.length} tools: `) + r.tools.join(", "); }
       } catch (err) {
         out.className = "msg bad"; out.textContent = L("Fehler: ", "Error: ") + (err?.message || L("Verbindung fehlgeschlagen", "Connection failed"));
@@ -2023,11 +2153,11 @@ function showExt(x) {
   const mb = $("mcplist");
   mb.replaceChildren(...Object.entries(x.mcp_servers).map(([n, c]) => extRow(n,
     (c.url ? c.url : [c.command, ...(c.args || [])].join(" ")).slice(0, 60) + (c.local ? L(" · lokal", " · local") : ""),
-    () => extEditor(mb, "mcp", n, JSON.stringify(c, null, 2)), () => extDelete("mcp", n), true)), add(mb, "mcp", MCP_TEMPLATE));
+    () => extEditor(mb, "mcp", n, JSON.stringify(c, null, 2)), () => extDelete("mcp", n), true)), add(mb, "mcp", MCP_TEMPLATE()));
   const sb = $("skilllist");
   sb.replaceChildren(...x.skills.map((k) => extRow(k.name,
     ((k.text.match(/^description:\s*(.*)$/m) || [])[1] || "").slice(0, 70),
-    () => extEditor(sb, "skill", k.name, k.text), () => extDelete("skill", k.name))), add(sb, "skill", SKILL_TEMPLATE));
+    () => extEditor(sb, "skill", k.name, k.text), () => extDelete("skill", k.name))), add(sb, "skill", SKILL_TEMPLATE()));
   $("mcpnote").textContent = L(
     "Die Online-KI kann diese Tools über Veilo aufrufen; jedes Ergebnis wird vorher geprüft und geschwärzt. «local»: true nur für einen Server, der Daten auf diesem Mac hält und nicht ins Netz geht – er bekommt dann echte Werte statt Platzhalter. Andere Server sind gesperrt, sobald Dateiinhalte im Gespräch sind. Gespeicherte Geheimnisse (env, headers) erscheinen als ••••••; so lassen, um sie zu behalten.",
     "The cloud AI can call these tools through Veilo; every result is checked and redacted first. \"local\": true only for a server that keeps data on this Mac and does not go online – it then gets real values instead of placeholders. Other servers are blocked once file contents are in the conversation. Saved secrets (env, headers) show as ••••••; leave them to keep them.");
@@ -2038,7 +2168,8 @@ function showExt(x) {
 // The built-in model: which one fits this Mac, and how far download and load are. Polled while the dialog shows it.
 let builtinTimer = null;
 const builtinText = (r) => r.state === "unsupported" ? L("Das eingebaute Modell braucht einen Mac mit Apple-Chip.", "The built-in model needs a Mac with an Apple chip.")
-  : r.state === "none" ? L(`Kein Modell passt auf diesen Mac (${r.ram_gb} GB Arbeitsspeicher, ${r.disk_gb} GB frei).`, `No model fits this Mac (${r.ram_gb} GB memory, ${r.disk_gb} GB free).`)
+  : r.state === "none" ? L(`Kein Modell passt auf diesen Mac (${r.ram_gb} GB Arbeitsspeicher, ${r.disk_gb} GB frei). Geben Sie Speicherplatz frei, oder wählen Sie oben «Eigener Server» (LM Studio, Ollama).`,
+                         `No model fits this Mac (${r.ram_gb} GB memory, ${r.disk_gb} GB free). Free some disk space, or choose “Your own server” above (LM Studio, Ollama).`)
   : r.state === "ready" ? L("Läuft auf diesem Mac.", "Running on this Mac.")
   : r.state === "loading" ? L("Wird in den Arbeitsspeicher geladen …", "Loading into memory …")
   : r.state === "downloading" ? L(`Wird heruntergeladen: ${r.done_gb} von ${r.size_gb} GB`, `Downloading: ${r.done_gb} of ${r.size_gb} GB`)
@@ -2074,7 +2205,11 @@ let historyWasOn = true;  // as saved when the dialog opened
 let savedUrl = "", savedKey = false;
 let historyDays = 90;      // history_days from the config
 const histText = () => { $("hist-check").textContent = L("Gespräche auf diesem Mac speichern (mit echten Werten; nach ${historyDays} Tagen gelöscht)", "Save conversations on this Mac (with real values; removed after ${historyDays} days)").replace("${historyDays}", historyDays)
-  .replace(/; nach 0 Tagen gelöscht|; removed after 0 days/, L("; ohne Ablauf", "; never removed")); };
+  .replace(/; nach 0 Tagen gelöscht|; removed after 0 days/, L("; ohne Ablauf", "; never removed"));
+  // the audit log follows the same retention as the history
+  $("hist-note").textContent = L("Gilt nur für diesen Verlauf. Das Protokoll (was den Mac verlassen hat) wird unabhängig davon geführt; ", "Applies to this history only. The audit log (what left the Mac) is kept independently of it; ")
+    + (historyDays ? L(`Einträge, die älter als ${historyDays} Tage sind, werden entfernt.`, `entries older than ${historyDays} days are removed.`) : L("seine Einträge haben keinen Ablauf.", "its entries never expire."))
+    + L(" Der Online-Dienst behält seine eigenen Sitzungsdaten.", " The cloud service keeps its own session data."); };
 const fill = (c) => {
   sf.language.value = c.language || LANG; sf.cloud.value = c.cloud; sf.local_mode.value = c.local_mode || "network";
   sf.local_builtin.replaceChildren(); sf.local_builtin.dataset.saved = c.local_builtin || "";
@@ -2092,17 +2227,18 @@ const fill = (c) => {
   showPublic(c.public_names || []);
   showTerms(c.private_terms || []);
   const R = c.rules || {}, yn = (b) => (b ? L("an", "on") : L("aus", "off"));
+  sf.strict_privacy.checked = (c.strict_privacy ?? R.strict) === true;
   $("rulesnote").textContent = L(
-    `Strikter Modus (keine Websuche nach Dateizugriff): ${yn(R.strict)}. Ausnahmeliste, Dateien gehen ungeprüft an die Cloud: ${R.upload_anyway || 0} Muster. Sperrliste, Dateien bleiben immer lokal: ${R.always_local || 0} Muster. Unverschlüsseltes HTTP im Netzwerk erlaubt: ${yn(R.insecure_http)}. Aufbewahrung des Verlaufs: ${c.history_days ? c.history_days + " Tage" : "ohne Ablauf"}.`,
-    `Strict mode (no web search after file access): ${yn(R.strict)}. Exception list, files go to the cloud unchecked: ${R.upload_anyway || 0} patterns. Block list, files always stay local: ${R.always_local || 0} patterns. Unencrypted HTTP on the network allowed: ${yn(R.insecure_http)}. History is kept: ${c.history_days ? c.history_days + " days" : "without limit"}.`);
+    `Ausnahmeliste, Dateien gehen ungeprüft an die Cloud: ${R.upload_anyway || 0} Muster. Sperrliste, Dateien bleiben immer lokal und sind nur im Modus «Nur lokal» nutzbar: ${R.always_local || 0} Muster. Unverschlüsseltes HTTP im Netzwerk erlaubt: ${yn(R.insecure_http)}. Aufbewahrung des Verlaufs: ${c.history_days ? c.history_days + " Tage" : "ohne Ablauf"}.`,
+    `Exception list, files go to the cloud unchecked: ${R.upload_anyway || 0} patterns. Block list, files always stay local and can only be used in “Local only” mode: ${R.always_local || 0} patterns. Unencrypted HTTP on the network allowed: ${yn(R.insecure_http)}. History is kept: ${c.history_days ? c.history_days + " days" : "without limit"}.`);
   $("cfgpath").textContent = c.config_path; $("envpath").textContent = c.env_path;
   loadCloudModels(); loadLocalModels();
 };
 async function openSettings() {
   if (running) return;
   $("testmsg").textContent = ""; $("savemsg").textContent = "";
-  const res = await api("/settings");
-  if (!res.ok) return;
+  const res = await api("/settings").catch(() => null);
+  if (!res?.ok) return tell(L("Die Einstellungen liessen sich nicht laden. Läuft Veilo noch?", "The settings could not be loaded. Is Veilo still running?"));
   fill(await res.json());
   const ext = await api("/extensions");
   if (ext.ok) showExt(await ext.json());
@@ -2111,9 +2247,9 @@ async function openSettings() {
   checkCloudAuth(sf.cloud.value, { inSettings: true });
 }
 for (const b of document.querySelectorAll("[data-settings], [data-settings-row]")) b.addEventListener("click", openSettings);
-$("openaudit").addEventListener("click", async () => {
+async function showAudit() {
   const r = await (await api("/audit")).json();
-  $("auditpath").textContent = r.path;
+  $("auditpath").textContent = r.path; $("auditmsg").textContent = "";
   // one group per question (a "prompt" entry starts it), newest first; times as 00:22, the date once per group
   const groups = [];
   for (const e of [...r.entries].reverse()) {
@@ -2124,43 +2260,50 @@ $("openaudit").addEventListener("click", async () => {
   $("auditlist").innerHTML = r.entries.length ? `<table><thead><tr>${AUDIT_HEAD()}</tr></thead><tbody>${
     groups.reverse().map((g) => `<tr class="group"><td colspan="5">${g[0].tool === "prompt" && (g[0].paths || [])[0] ? esc(g[0].paths[0].slice(0, 60)) + (g[0].paths[0].length > 60 ? " …" : "") + " · " : g[0].tool === "prompt" ? L("Frage · ", "Question · ") : L("Ohne Frage · ", "No question · ")}${esc(day(g[0].ts))}</td></tr>` +
       g.map((e) => `<tr><td>${esc((e.ts || "").slice(11, 16))}</td><td>${esc(toolName(e.tool))}</td><td>${esc(what(e))}</td><td>${esc(fmtSize(e))}</td><td>${esc(String(e.redacted ?? 0))}</td></tr>`).join("")).join("")
-  }</tbody></table>` + (r.total > r.entries.length ? `<p class="fine">${L(`Die letzten ${r.entries.length} von ${r.total} Einträgen. Ältere stehen in der Datei unten und in ihrer Vorgängerin mit der Endung «.1».`, `The last ${r.entries.length} of ${r.total} entries. All of them are in the file below.`)}</p>` : "")
+  }</tbody></table>` + (r.total > r.entries.length ? `<p class="fine">${L(`Die letzten ${r.entries.length} von ${r.total} Einträgen. Ältere stehen in der Datei unten und in ihrer Vorgängerin mit der Endung «.1».`, `The last ${r.entries.length} of ${r.total} entries. Older ones are in the file below and in its predecessor ending in “.1”.`)}</p>` : "")
     : `<p class="note">${L("Das Protokoll ist leer.", "The audit log is empty.")}</p>`;
-  $("auditdlg").showModal();
-});
+}
+$("openaudit").addEventListener("click", async () => { await showAudit(); $("auditdlg").showModal(); });
 $("closeaudit").addEventListener("click", () => $("auditdlg").close());
 $("clearaudit").addEventListener("click", async () => {
   if (!confirm(L("Das ganze Protokoll dessen, was diesen Mac verlassen hat, wirklich löschen?", "Really delete the entire audit log of what left this Mac?"))) return;
   try {
     const r = await api("/audit/clear", {});
-    if (r.ok) $("auditlist").innerHTML = `<p class="note">${L("Das Protokoll ist leer.", "The audit log is empty.")}</p>`;
-    else { const e = await r.json().catch(() => ({})); say(e.error || L("Konnte nicht gelöscht werden.", "Could not be cleared.")); }
-  } catch { say(L("Konnte nicht gelöscht werden.", "Could not be cleared.")); }
+    if (!r.ok) throw (await r.json().catch(() => ({}))).error;
+    await showAudit();  // the server notes the clearing itself: that one entry stays
+  } catch (why) {  // shown in the dialog: the page's live region cannot speak from behind a modal dialog
+    $("auditmsg").className = "msg bad"; $("auditmsg").textContent = (typeof why === "string" && srv(why)) || L("Das Protokoll konnte nicht gelöscht werden.", "The audit log could not be cleared.");
+  }
 });
 
 // folders: connect or disconnect with one click; the panel says what hybrid may read
 const FOLDER_ART = '<svg class="fold" viewBox="0 0 64 52" aria-hidden="true"><path class="back" d="M4 8a4 4 0 0 1 4-4h16l6 6h26a4 4 0 0 1 4 4v30a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z"/><path class="front" d="M2 18a4 4 0 0 1 4-4h52a4 4 0 0 1 4 4v26a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4z"/></svg>';
 const CHECK = '<svg class="fcheck" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>';
+const CARDS = new Map();  // path -> what /folders last said (shown name, items), for the sidebar
+const NOACCESS = () => L("Zugriff verweigert – Systemeinstellungen › Datenschutz & Sicherheit › Dateien und Ordner", "Access denied – System Settings › Privacy & Security › Files and Folders");
 async function loadFolders() {
   const r = await (await api("/folders")).json();
+  for (const f of r.folders) CARDS.set(f.path, f);
   $("fgrid").replaceChildren(...r.folders.map((f) => {
     const b = document.createElement("button");
     b.type = "button"; b.className = "ftile" + (f.connected ? " on" : ""); b.title = f.path;
     b.setAttribute("aria-pressed", String(f.connected));
-    b.setAttribute("aria-label", `${f.name}: ${f.connected ? L("verbunden, zum Trennen klicken", "connected, click to disconnect") : L("nicht verbunden, zum Verbinden klicken", "not connected, click to connect")}`);
+    const denied = f.connected && f.items === null;  // macOS refused: connected, but nothing can be read
+    b.setAttribute("aria-label", `${f.name}: ${denied ? NOACCESS() + ". " : ""}${f.connected ? L("verbunden, zum Trennen klicken", "connected, click to disconnect") : L("nicht verbunden, zum Verbinden klicken", "not connected, click to connect")}`);
     b.innerHTML = FOLDER_ART + CHECK + `<span class="fname"></span><span class="fcount"></span>`;
     b.querySelector(".fname").textContent = f.name;
-    b.querySelector(".fcount").textContent = f.connected ? L("Verbunden ✓", "Connected ✓") : f.items === null ? L("Zugriff erlauben", "Allow access") : L("Verbinden", "Connect");
+    b.querySelector(".fcount").textContent = denied ? L("Zugriff verweigert", "Access denied") : f.connected ? L("Verbunden ✓", "Connected ✓") : f.items === null ? L("Zugriff erlauben", "Allow access") : L("Verbinden", "Connect");
     if (f.connected) { const x = document.createElement("span"); x.className = "fremove"; x.textContent = L("Trennen", "Disconnect"); b.append(x); }
     b.onclick = () => setFolder(f.path, !f.connected, f.name);
     return b;
   }));
-  const on = r.folders.filter((f) => f.connected).length;
-  $("fmsg").className = "fmsg";
-  $("fmsg").textContent = on ? L(`Veilo liest nur ${on === 1 ? "den grünen Ordner" : "die " + on + " grünen Ordner"} – nichts sonst auf Ihrem Mac. Anhänge gelten nur für ein Gespräch.`,
-                                 `Veilo only reads ${on === 1 ? "the green folder" : "the " + on + " green folders"} – nothing else on your Mac. Attachments belong to one conversation only.`)
+  const on = r.folders.filter((f) => f.connected).length, locked = r.folders.filter((f) => f.connected && f.items === null).map((f) => f.name);
+  $("fmsg").className = "fmsg" + (locked.length ? " bad" : "");
+  $("fmsg").textContent = locked.length ? `${locked.join(", ")}: ${NOACCESS()}`
+                            : on ? L(`Veilo liest nur ${on === 1 ? "den verbundenen Ordner" : "die " + on + " verbundenen Ordner"} – nichts sonst auf Ihrem Mac. Anhänge gelten nur für ein Gespräch.`,
+                                 `Veilo only reads ${on === 1 ? "the connected folder" : "the " + on + " connected folders"} – nothing else on your Mac. Attachments belong to one conversation only.`)
                             : L("Kein Ordner verbunden – Veilo sieht keine Dateien.", "No folder connected – Veilo sees no files.");
-  connectedFolders = r.folders.filter((f) => f.connected).map((f) => f.name);
+  connectedFolders = r.folders.filter((f) => f.connected).map((f) => f.shown || f.name);
   return connectedFolders;
 }
 async function setFolder(path, connect, name) {
@@ -2199,6 +2342,8 @@ $("foldersbtn").addEventListener("click", async () => {
   if (open) {
     const names = await loadFolders();
     if (names.length) suggestFor(names);
+    // opened by keyboard: go on inside the panel (a mouse click leaves the button unfocused in Safari)
+    if (document.activeElement === $("foldersbtn")) ($("fgrid").querySelector("button") || $("choosefolder")).focus();
   }
 });
 $("choosefolder").addEventListener("click", async () => {
@@ -2211,16 +2356,28 @@ $("choosefolder").addEventListener("click", async () => {
 });
 
 // sidebar: is the local model reachable, and which folders can the tools see
-async function checkLocal() {
+let localOff = false, modelFailed = false;
+async function checkLocal(quiet) {
   const t = I18N[LANG];
-  $("localdot").className = "dot wait"; $("localtxt").textContent = t.localChecking;
+  if (quiet !== true) { $("localdot").className = "dot wait"; $("localtxt").textContent = t.localChecking; }
   try {
     const r = await (await api("/settings/test", {})).json();
+    localOff = !r.ok;
     $("localdot").className = "dot" + (r.ok ? "" : " bad");
     $("localtxt").textContent = (r.ok ? t.localReady : t.localOffline) + (DEV.host ? ` – ${DEV.host}` : "");
     const b = r.ok ? {} : await (await api("/local/status")).json();
     const waiting = !!b.active && (b.state === "downloading" || b.state === "loading");
-    $("modelwait").hidden = !waiting; document.querySelector("main").inert = waiting;  // no questions until the model is there
+    // it was being set up and its process is gone: say so, with a way to start it again
+    if (checkLocal.waiting && !waiting && b.active && b.state === "off") modelFailed = true;
+    else if (r.ok || waiting || !b.active) modelFailed = false;
+    checkLocal.waiting = waiting;
+    const over = waiting || modelFailed;
+    $("modelwait").hidden = !over; document.querySelector("main").inert = over;  // no questions until the model is there
+    $("mw-bar").hidden = $("mw-note").hidden = !waiting; $("mw-retry").hidden = $("mw-close").hidden = !modelFailed;
+    if (modelFailed) {
+      $("mw-title").textContent = L("Das lokale Modell ist nicht gestartet", "The local model did not start");
+      $("mw-state").textContent = L("Download oder Laden wurde unterbrochen. Versuchen Sie es nochmals, oder wählen Sie ein anderes Modell.", "The download or loading was interrupted. Try again, or choose another model.");
+    }
     if (waiting) {
       $("localdot").className = "dot wait"; $("localtxt").textContent = builtinText(b);
       $("mw-title").textContent = L(`${b.model} wird eingerichtet`, `Setting up ${b.model}`);
@@ -2228,20 +2385,34 @@ async function checkLocal() {
       b.state === "downloading" ? $("mw-bar").value = b.done_gb / b.size_gb : $("mw-bar").removeAttribute("value");
       $("mw-note").textContent = L("Einmaliger Download. Veilo ist bereit, sobald das Modell geladen ist. Sie können das Fenster offen lassen.",
                                    "One-time download. Veilo is ready as soon as the model has loaded. You can leave the window open.");
-      $("mw-settings").textContent = L("Anderes Modell wählen …", "Choose another model …");
       clearTimeout(checkLocal.timer); checkLocal.timer = setTimeout(checkLocal, 3000);
     }
-  } catch { $("localdot").className = "dot bad"; $("localtxt").textContent = L("Veilo-Server offline", "Veilo server offline"); }
+  } catch { localOff = true; $("localdot").className = "dot bad"; $("localtxt").textContent = L("Veilo-Server offline", "Veilo server offline"); }
 }
+// offline is not final: look again now and then, while someone can see it
+setInterval(() => { if (localOff && !checkLocal.waiting && !document.hidden) checkLocal(true); }, 15000);
+$("mw-close").addEventListener("click", () => { modelFailed = false; $("modelwait").hidden = true; document.querySelector("main").inert = false; $("q").focus(); });
+$("mw-retry").addEventListener("click", async () => {  // saving "built in" again is what starts the model
+  $("mw-state").textContent = L("Wird gestartet …", "Starting …");
+  try {
+    const res = await api("/settings", { local_mode: "builtin" });
+    if (!res.ok) { $("mw-state").textContent = srv((await res.json().catch(() => ({}))).error || "") || L("Start fehlgeschlagen.", "Starting failed."); return; }
+    checkLocal.waiting = true; checkLocal();  // if it is off again at once, that counts as failed
+  } catch { $("mw-state").textContent = L("Veilo-Server offline", "Veilo server offline"); }
+});
 async function loadInfo() {
   try {
     const r = await (await api("/info")).json();
-    connectedFolders = r.folders.map((f) => f.name);
+    // the same name as on the tile: from the server, else from the last /folders answer
+    const shown = (f) => f.shown || CARDS.get(f.path)?.name || f.name;
+    connectedFolders = r.folders.map(shown);
     const names = connectedFolders.join(", ");
     const unit = LANG === "en" ? (r.files === 1 ? "file" : "files") : (r.files === 1 ? "Datei" : "Dateien");
-    $("foldertxt").textContent = connectedFolders.length
-      ? `${names} – ${r.capped ? "500+" : r.files} ${unit}`
-      : (LANG === "en" ? "No folder connected" : "Kein Ordner verbunden");
+    const locked = r.folders.filter((f) => (f.items !== undefined ? f.items : CARDS.get(f.path)?.items) === null).map(shown);
+    $("foldertxt").textContent = !connectedFolders.length ? (LANG === "en" ? "No folder connected" : "Kein Ordner verbunden")
+      : locked.length === connectedFolders.length ? `${names}: ${NOACCESS()}`
+      : `${names} – ${r.capped ? "500+" : r.files} ${unit}` + (locked.length ? ` · ${locked.join(", ")}: ${NOACCESS()}` : "");
+    $("folderrow").classList.toggle("warnrow", locked.length > 0);
     $("folderrow").title = r.folders.map((f) => f.path).join("\n");
     $("firstrun").hidden = connectedFolders.length > 0;
     PUBLIC = r.public_names || [];
@@ -2269,11 +2440,11 @@ function setCloudAuthBadge(ok, cloud = "") {
   if (!row) return;
   row.classList.toggle("authbad", ok === false);
   const label = CLOUDS[cloud] || CLOUD;
-  row.title = ok === false ? L(`Nicht bei ${label} angemeldet – klicken zum Anmelden`, `Not signed in to ${label} – click to sign in`) : "";
+  $("cloudauth").hidden = ok !== false;
+  $("cloudauth").textContent = L("Nicht angemeldet – Anmeldung öffnen", "Not signed in – open sign-in");
+  $("cloudauth").setAttribute("aria-label", L(`Nicht bei ${label} angemeldet – Anmeldung in den Einstellungen öffnen`, `Not signed in to ${label} – open sign-in in Settings`));
 }
-document.querySelector(".status .cloudrow")?.addEventListener("click", () => {
-  if (document.querySelector(".status .cloudrow")?.classList.contains("authbad")) openSettings();
-});
+$("cloudauth").addEventListener("click", () => openSettings());
 function startCloudLogin(cloud, { onUpdate, onSuccess, onEnd } = {}) {
   let stopped = false, timer = null;
   const finish = (st) => {
@@ -2299,7 +2470,7 @@ function startCloudLogin(cloud, { onUpdate, onSuccess, onEnd } = {}) {
   api("/auth/login", { cloud }).then(async (res) => {
     const st = await res.json().catch(() => ({}));
     if (stopped) return;
-    if (!res.ok) return finish({ state: "error", detail: st.error || `HTTP ${res.status}` });
+    if (!res.ok) return finish({ state: "error", detail: srv(st.error || "") || `HTTP ${res.status}` });
     if (onUpdate) onUpdate(st);
     if (st.state === "running") timer = setTimeout(poll, 1200);
     else finish(st);
@@ -2360,7 +2531,7 @@ $("cloudlogin").addEventListener("click", () => {
       $("cloudauthmsg").className = st.state === "cancelled" ? "msg" : "msg bad";
       $("cloudauthmsg").textContent = st.state === "cancelled" ? L("Anmeldung abgebrochen.", "Sign-in cancelled.")
         : st.state === "timeout" ? L("Zeitüberschreitung bei der Anmeldung.", "Sign-in timed out.")
-        : L("Anmeldung fehlgeschlagen", "Sign-in failed") + (st.detail ? `: ${st.detail}` : ".");
+        : L("Anmeldung fehlgeschlagen", "Sign-in failed") + (st.detail ? `: ${srv(st.detail)}` : ".");
     },
   });
 });
@@ -2415,7 +2586,7 @@ $("test").addEventListener("click", async () => {
       ? L("Unter dieser Adresse läuft kein Server. Ist LM Studio bzw. Ollama gestartet?", "No server is running at this address. Is LM Studio or Ollama started?")
       : /401|403|Unauthorized|Forbidden/i.test(r.error) ? L("Der Server lehnt ab: API-Key fehlt oder ist falsch.", "The server refuses: the API key is missing or wrong.")
       : r.error === "INSECURE" ? srv("Diese Adresse ist unverschlüsseltes HTTP im Netzwerk: Ihre Dateien gingen ungeschützt dorthin. Nutzen Sie https, eine Tailscale-Adresse oder localhost.")
-      : L("Keine Verbindung: ", "No connection: ") + r.error;
+      : L("Keine Verbindung: ", "No connection: ") + srv(r.error);
   }
 });
 sf.addEventListener("submit", async (e) => {
@@ -2427,7 +2598,7 @@ sf.addEventListener("submit", async (e) => {
     ...(builtin ? { local_builtin: sf.local_builtin.value } : {}),
     ...(builtin ? {} : { local_url: sf.local_url.value, local_model: sf.local_model.value, local_api_key: sf.local_api_key.value,
                          clear_api_key: sf.clear_api_key.checked, confirm_remote: sf.confirm_remote.checked }),
-    save_history: sf.save_history.checked, save_private_history: sf.save_private_history.checked });
+    save_history: sf.save_history.checked, save_private_history: sf.save_private_history.checked, strict_privacy: sf.strict_privacy.checked });
   const r = await res.json();
   if (!res.ok) {
     const remote = (r.error || "").startsWith("REMOTE: ");
@@ -2450,9 +2621,21 @@ sf.addEventListener("submit", async (e) => {
   checkLocal(); checkCloudAuth(); loadInfo(); loadHistory();
 });
 for (const b of document.querySelectorAll("[data-new]")) b.addEventListener("click", newThread);
+// small screens: the sidebar is a drawer opened from the top bar
+const drawer = (open) => {
+  document.body.classList.toggle("drawer", open); $("menubtn").setAttribute("aria-expanded", String(open));
+  if (open) $("side").focus(); else if ($("side").contains(document.activeElement)) $("menubtn").focus();  // focus goes back only if it was inside
+};
+$("menubtn").addEventListener("click", () => drawer(!document.body.classList.contains("drawer")));
+document.addEventListener("click", (e) => {  // a click beside it, or on a conversation in it, closes it
+  if (document.body.classList.contains("drawer") && !e.target.closest("#menubtn") && (!e.target.closest("aside") || e.target.closest(".hopen, [data-new]"))) drawer(false);
+});
+const closeFolders = () => { $("folderpanel").hidden = true; $("foldersbtn").setAttribute("aria-expanded", "false"); $("foldersbtn").focus(); };
 document.addEventListener("keydown", (e) => {
   if (document.querySelector("dialog[open]")) return;  // the dialog owns the keys (Esc closes it)
-  if ((e.metaKey || e.ctrlKey) && e.key === "k") { e.preventDefault(); newThread(); }
+  if (e.key === "Escape" && document.body.classList.contains("drawer")) { e.preventDefault(); drawer(false); }
+  else if (e.key === "Escape" && !$("folderpanel").hidden) { e.preventDefault(); closeFolders(); }
+  else if ((e.metaKey || e.ctrlKey) && e.key === "k") { e.preventDefault(); newThread(); }
   else if (e.key === "Escape" && running) { e.preventDefault(); stop(); }
   else if (e.key === "/" && !/^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); $("q").focus(); }
 });

@@ -100,8 +100,9 @@ class Gate:
             fd = os.open(str(log_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             os.chmod(fd, 0o600)
             with os.fdopen(fd, "ab") as log:
+                env = {k: v for k, v in os.environ.items() if not k.startswith("HYBRID_")}
                 proc = subprocess.Popen([sys.executable, "-m", "hybrid.gate"], stdin=subprocess.DEVNULL,
-                                        stdout=log, stderr=log, start_new_session=True)
+                                        stdout=log, stderr=log, start_new_session=True, env=env)
             deadline = time.time() + 900  # first start downloads 1.2 GB
             while not _alive():
                 exited = proc.poll() is not None

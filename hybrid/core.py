@@ -75,7 +75,8 @@ DEFAULTS = {
 }
 
 
-def load_config(path: Path = CONFIG_PATH) -> dict:
+def load_config(path: Path | None = None) -> dict:
+    path = path or CONFIG_PATH  # looked up now, not at import, so a redirected CONFIG_PATH is obeyed
     cfg = dict(DEFAULTS)
     if path.exists():
         user = tomllib.loads(path.read_text())
@@ -146,7 +147,7 @@ def remote_host(url: str) -> str | None:
         return host
 
 
-DENIED_HOME_DIRS = (".ssh", ".aws", ".gnupg", "Library/Keychains", ".config/hybrid")
+DENIED_HOME_DIRS = (".ssh", ".aws", ".gnupg", "Library", ".config/hybrid")  # Library: keychains, mail, browser profiles
 
 
 def _path_is_under(p: Path, base: Path) -> bool:
@@ -176,7 +177,7 @@ def resolve(path: str, roots: list[Path]) -> Path:
         raise PermissionError(f"{path}: hidden files and folders are always blocked")
     home = Path.home().resolve()
     if any(_path_is_under(p, home / d) for d in DENIED_HOME_DIRS):
-        raise PermissionError(f"{path}: credential directories are always blocked")
+        raise PermissionError(f"{path}: credential and app-data directories are always blocked")
     return p
 
 
@@ -419,6 +420,7 @@ _GENERIC_ROLES = {
     "jahr", "jahre", "jahren", "monat", "monate", "monaten", "tag", "tage", "tagen",
     "woche", "wochen", "uhr", "chf", "eur", "usd",
 }
+_NAME_PARTICLES = frozenset({"van", "von", "vom", "der", "den", "del", "dal", "des", "dos", "ten", "ter", "zur", "zum"})
 _NAME_PART_STOP = _GENERIC_ROLES | {
     "herr", "herrn", "frau", "sehr", "geehrte", "geehrter", "guten", "liebe", "lieber",
     "auch", "oder", "aber", "nicht", "eine", "einen", "einem", "einer", "nach", "über", "unter",
@@ -498,6 +500,10 @@ _SENSITIVE_SINGLE = re.compile(
     r"\b(?:Lohnausweis|Lohnabrechnung|Veranlagungsverfügung|Steuererklärung|Betreibungsregisterauszug|"
     r"Strafregisterauszug|Krankengeschichte|Arztbericht|Spitalaustrittsbericht|Austrittsbericht|"
     r"Strafbefehl|Anklageschrift|ICD-?10(?:-GM)?|"
+    r"HIV|AIDS|Depression(?:en)?|depressiv\w*|Schizophren\w*|Suizid\w*|Chemotherapie|Psychotherap\w*|Psychiatr\w*|"
+    r"Schwangerschaftsabbruch|Suchterkrankung|Alkoholabhängig\w*|Religionszugehörigkeit|Konfessionszugehörigkeit|"
+    r"Gewerkschaftsmitglied\w*|Parteimitglied\w*|sexuelle\s+Orientierung|Asylgesuch|Sozialhilfebezug|"
+    r"depression|schizophreni\w*|chemotherapy|psychiatri\w*|sexual\s+orientation|trade\s+union\s+member\w*|"
     r"payslip|pay\s+stub|tax\s+return|tax\s+assessment|criminal\s+record|medical\s+report|discharge\s+summary|"
     r"certificat\s+de\s+salaire|fiche\s+de\s+paie|déclaration\s+d['’]impôt|casier\s+judiciaire|rapport\s+médical|"
     r"certificato\s+di\s+salario|dichiarazione\s+fiscale|casellario\s+giudiziale|referto\s+medico)\b",
@@ -520,6 +526,13 @@ _SENSITIVE_FINANCE = re.compile(
     r"salario\s+lordo|salario\s+netto|reddito\s+imponibile)\b",
     re.IGNORECASE,
 )
+_SENSITIVE_BELIEF = re.compile(  # religion, politics, union, origin: Art. 5 lit. c Ziff. 1 revDSG / Art. 9 DSGVO
+    r"\b(?:Konfession|Religion|reformiert|katholisch|muslimisch|jüdisch|konfessionslos|Kirchensteuer|Kirchenaustritt|"
+    r"Gewerkschaft|Parteizugehörigkeit|politische\s+Gesinnung|ethnische\s+Herkunft|Staatsangehörigkeit|Aufenthaltsstatus|"
+    r"religion|denomination|trade\s+union|political\s+opinion|ethnic\s+origin|"
+    r"confession|syndicat|opinion\s+politique|origine\s+ethnique|sindacato)\b",
+    re.IGNORECASE,
+)
 _SENSITIVE_LEGAL = re.compile(
     r"\b(?:Strafverfahren|Beschuldigte[rn]?|Angeklagte[rn]?|Verurteilte[rn]?|Staatsanwaltschaft|"
     r"Freiheitsstrafe|Geldstrafe|Bewährung|"
@@ -535,7 +548,7 @@ def sensitive_category(text: str) -> bool:
     social security, criminal/legal records) even when no person name or ID was detected."""
     if _SENSITIVE_SINGLE.search(text):
         return True
-    for rx in (_SENSITIVE_HEALTH, _SENSITIVE_FINANCE, _SENSITIVE_LEGAL):
+    for rx in (_SENSITIVE_HEALTH, _SENSITIVE_FINANCE, _SENSITIVE_LEGAL, _SENSITIVE_BELIEF):
         hits = {m.group().casefold() for m in rx.finditer(text)}
         if len(hits) >= 2:
             return True
@@ -783,9 +796,11 @@ class Pseudonyms:
                 words = re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿĀ-ž]+(?:-[A-Za-zÀ-ÖØ-öø-ÿĀ-ž]+)*", value)
                 if len(words) >= 2:
                     for w in words:
-                        if len(w) >= 4 and w[0].isupper() and w not in _SHORT_VALUES and w.casefold() not in _NAME_PART_STOP:
+                        if len(w) >= 3 and w[0].isupper() and w not in _SHORT_VALUES \
+                                and w.casefold() not in _NAME_PART_STOP and w.casefold() not in _NAME_PARTICLES:
+                            # "Kellers Akte": the genitive s stays outside the match, so restore() gives "Kellers" back
                             self._person_parts.setdefault(
-                                w, re.compile(r"(?<![^\W_])" + re.escape(w) + r"(?![^\W_])")
+                                w, re.compile(r"(?<![^\W_])" + re.escape(w) + r"(?=s?(?![^\W_]))")
                             )
             self._loose += [(rx, token) for rx in rxs]
             self._loose.sort(key=lambda p: len(p[0].pattern), reverse=True)

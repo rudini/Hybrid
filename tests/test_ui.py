@@ -108,7 +108,11 @@ with tempfile.TemporaryDirectory() as wd:
             upload(bad, b"x", bad_conv)
             raise AssertionError(f"accepted {bad!r} in {bad_conv!r}")
         except urllib.error.HTTPError as e:
-            assert e.code == 400
+            assert e.code == 400 and json.loads(e.read())["error"], bad  # with the reason, for the page to show
+    # an attachment the user takes back is deleted at once; a name with path parts cannot reach another file
+    upload("weg.txt", b"x")
+    post("/upload/delete", {"conv": "tab-one-0001", "name": "../tab-one-0001/weg.txt"})
+    assert not (mine / "weg.txt").exists() and (mine / "brief.txt").exists()
     # an attachment belongs to its conversation: never a standing root, visible there, invisible elsewhere
     assert uploads not in session.roots and mine not in session.roots
     post("/ask", {"prompt": "Was steht im Anhang?"})
@@ -325,13 +329,38 @@ assert enc.ask_local("Wer?").startswith("[withheld"), enc.ask_local("Wer?")
 root = Path(tempfile.mkdtemp()).resolve()
 (root / "geheim.txt").write_text("Diagnose"); (root / "ok.txt").write_text("Hallo")
 rs = app.Session({"always_local": ["*geheim*"], "upload_anyway": [], "local_url": "https://box.tail1.ts.net/v1"}, [root], FakeGate())
-assert "must stay" in rs._local_tool("read_file", {"path": str(root / "geheim.txt")})
+assert "block list" in rs._local_tool("read_file", {"path": str(root / "geheim.txt")})
 assert rs._local_tool("read_file", {"path": str(root / "ok.txt")}) == "Hallo"
 assert "Diagnose" not in rs._local_tool("search", {"pattern": "Diagnose"})
 last = [json.loads(l) for l in app.AUDIT_PATH.read_text().splitlines()][-2:]
 assert [e["tool"] for e in last] == ["local_read", "local_search"] and last[0]["host"] == "box.tail1.ts.net", last
 ls = app.Session({"always_local": ["*geheim*"], "upload_anyway": [], "local_url": "http://localhost:1234/v1"}, [root], FakeGate())
 assert ls._local_tool("read_file", {"path": str(root / "geheim.txt")}) == "Diagnose"  # on this Mac it may read it
+# ... but not for an answer that goes to the cloud: ask_local refuses the file, and the local model's own tool
+# calls during that task cannot reach it either (read, search, list)
+geheim = {"path": str(root / "geheim.txt")}
+asked = []
+def _nosy_agent(msgs):
+    asked.append(msgs[-1]["content"])
+    return " | ".join([ls._local_tool("read_file", geheim), ls._local_tool("search", {"pattern": "Diagnose"}),
+                       ls._local_tool("list_files", {"pattern": "*"})])
+ls.local_agent = _nosy_agent
+via_cloud = ls.ask_local("Was steht drin?", [str(root / "ok.txt")])
+assert "Diagnose" not in via_cloud and "block list" in via_cloud and via_cloud.endswith("| ok.txt"), via_cloud
+assert "block list" in ls.ask_local("Was steht drin?", [str(root / "geheim.txt")]) and len(asked) == 1, asked
+assert ls._local_tool("read_file", geheim) == "Diagnose"  # the guard ends with the task: private mode reads again
+assert "ask_local" not in ls.read_file(str(root / "geheim.txt"))  # the cloud is not pointed at a way around
+# the search of the local model is literal: a backtracking pattern from an untrusted file cannot hold the turn
+(root / "lang.txt").write_text("a" * 60 + "b")
+t0 = time.monotonic(); ls._local_tool("search", {"pattern": "(a|aa)+$"}); assert time.monotonic() - t0 < 2
+# ~/Library (mail, messages, browser profiles) is closed even when the home folder itself is connected
+for sub in ("Library/Mail/x", "Library/Application Support/x", "library/Keychains/x"):
+    try:
+        core.resolve(sub, [Path.home().resolve()]); raise AssertionError(f"read {sub}")
+    except PermissionError:
+        pass
+# the home path carries the login name: it never goes out, also when the local model quotes it
+assert str(Path.home()) not in ls._release(f"Datei {Path.home()}/Documents/a.txt gelesen") 
 assert core.remote_host("http://127.0.0.1:1234/v1") is None and core.remote_host("https://box.ts.net/v1") == "box.ts.net"
 
 # hidden files are blocked everywhere, also inside a connected folder
@@ -537,4 +566,37 @@ with tempfile.TemporaryDirectory() as td_rb:
         assert core.read_env(env_rb).get(core.ENV_KEY) == "old-secret", core.read_env(env_rb)
     finally:
         core._write_private_file = orig_wpf
+
+# Codex and OpenCode have no same-turn hook: once file contents went out, the next run of the conversation searches no more
+wd_lock = tempfile.mkdtemp()
+lk = Path(wd_lock) / "nofetch"
+for cl, off in (("codex", 'web_search="disabled"'), ("opencode", '"websearch": "deny"')):
+    cfg_l = {**core.DEFAULTS, "cloud": cl}
+    def _cmd_text(first):
+        cmd = app.cloud_command(cfg_l, "q", "http://127.0.0.1:9/mcp", wd_lock, "sess1", first, lk)
+        return " ".join(cmd) + "".join(f.read_text() for f in Path(wd_lock).rglob("opencode.json"))
+    lk.unlink(missing_ok=True)
+    assert off not in _cmd_text(True), cl
+    lk.touch()
+    assert off in _cmd_text(False), cl
+
+# a cloud CLI that is not installed blocks only a switch to it, not every other setting
+with tempfile.TemporaryDirectory() as td_nb:
+    cfg_nb = {**core.DEFAULTS, "local_url": "http://localhost:1234/v1", "local_model": "m"}
+    orig_which = ui.shutil.which
+    ui.shutil.which = lambda *_a, **_k: None
+    try:
+        ui._apply_settings(cfg_nb, {"language": "en", "cloud": cfg_nb["cloud"]}, Path(td_nb) / "config.toml")
+        assert cfg_nb["language"] == "en"
+        other = next(c for c in app.CLOUD_BINARY if c != cfg_nb["cloud"])
+        try:
+            ui._apply_settings(cfg_nb, {"cloud": other}, Path(td_nb) / "config.toml"); raise AssertionError("switched to a missing CLI")
+        except ValueError as exc:
+            assert "nicht installiert" in str(exc)
+    finally:
+        ui.shutil.which = orig_which
+
+# clearing the audit log leaves one entry saying so
+app.clear_audit()
+assert [json.loads(l)["tool"] for l in app.AUDIT_PATH.read_text().splitlines()] == ["audit_cleared"]
 print("ok")

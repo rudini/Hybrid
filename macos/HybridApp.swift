@@ -3,6 +3,11 @@ import WebKit
 
 /// Native macOS wrapper for Veilo (command and package are still `hybrid`): runs `hybrid --ui --no-open` in the background and renders
 /// its local UI (`hybrid/ui.html`) inside a native WKWebView window.
+/// The wrapper's own text: German is the source, every other system language gets English.
+func L(_ de: String, _ en: String) -> String {
+    Locale.preferredLanguages.first?.hasPrefix("de") == true ? de : en
+}
+
 /// Title-bar behaviour for the transparent title bar: drag moves the window, a double click zooms it.
 final class DragStrip: NSView {
     override func mouseDown(with event: NSEvent) {
@@ -32,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMenus()
         setupWindow()
-        showLoadingScreen(status: "Veilo startet …")
+        showLoadingScreen(status: L("Veilo startet …", "Veilo is starting …"))
         startBackend()
     }
 
@@ -52,11 +57,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         guard var comps = URLComponents(url: backendURL, resolvingAgainstBaseURL: false) else { return }
         comps.path = "/folders"
         guard let postURL = comps.url else { return }
+        var failures: [String] = []
         func sendNext(_ idx: Int) {
             if idx >= folders.count {
                 DispatchQueue.main.async { [weak self] in
-                    self?.window.makeKeyAndOrderFront(nil)
-                    self?.webView.evaluateJavaScript("if (typeof loadFolders === 'function') loadFolders(); if (typeof loadInfo === 'function') loadInfo();")
+                    guard let self = self else { return }
+                    self.window.makeKeyAndOrderFront(nil)
+                    self.webView.evaluateJavaScript("if (typeof loadFolders === 'function') loadFolders(); if (typeof loadInfo === 'function') loadInfo();")
+                    guard !failures.isEmpty else { return }
+                    let alert = NSAlert()
+                    alert.messageText = L("Ordner konnte nicht verbunden werden", "Could not connect folder")
+                    alert.informativeText = failures.joined(separator: "\n")
+                    alert.beginSheetModal(for: self.window)
                 }
                 return
             }
@@ -64,7 +76,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try? JSONSerialization.data(withJSONObject: ["path": folders[idx], "connect": true])
-            URLSession.shared.dataTask(with: req) { _, _, _ in
+            URLSession.shared.dataTask(with: req) { data, response, _ in
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                if !(200..<300).contains(status) {
+                    let said = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["error"] as? String
+                    let reason = said ?? L("Der Ordner konnte nicht verbunden werden.", "The folder could not be connected.")
+                    failures.append("\(URL(fileURLWithPath: folders[idx]).lastPathComponent): \(reason)")
+                }
                 sendNext(idx + 1)
             }.resume()
         }
@@ -103,7 +121,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             panel.nameFieldStringValue = filename
             panel.beginSheetModal(for: self.window) { resp in
                 if resp == .OK, let url = panel.url {
-                    try? text.write(to: url, atomically: true, encoding: .utf8)
+                    do {
+                        try text.write(to: url, atomically: true, encoding: .utf8)
+                    } catch {
+                        NSAlert(error: error).beginSheetModal(for: self.window)
+                    }
                 }
             }
         }, name: "hybridSave")
@@ -155,50 +177,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         // App menu
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Über Veilo", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: L("Über Veilo", "About Veilo"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Einstellungen …", action: #selector(openSettings), keyEquivalent: ",")
+        appMenu.addItem(withTitle: L("Einstellungen …", "Settings …"), action: #selector(openSettings), keyEquivalent: ",")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Neu laden", action: #selector(reloadPage), keyEquivalent: "r")
-        appMenu.addItem(withTitle: "Backend neu starten", action: #selector(restartBackend), keyEquivalent: "")
+        appMenu.addItem(withTitle: L("Neu laden", "Reload"), action: #selector(reloadPage), keyEquivalent: "r")
+        appMenu.addItem(withTitle: L("Backend neu starten", "Restart Backend"), action: #selector(restartBackend), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Veilo ausblenden", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        let hideOthers = appMenu.addItem(withTitle: "Andere ausblenden", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: L("Veilo ausblenden", "Hide Veilo"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = appMenu.addItem(withTitle: L("Andere ausblenden", "Hide Others"), action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
         hideOthers.keyEquivalentModifierMask = [.command, .option]
-        appMenu.addItem(withTitle: "Alle einblenden", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: L("Alle einblenden", "Show All"), action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Veilo beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: L("Veilo beenden", "Quit Veilo"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
 
         // Edit menu (enables Cmd+C/V/X/A/Z inside WKWebView)
         let editMenuItem = NSMenuItem()
-        let editMenu = NSMenu(title: "Bearbeiten")
-        editMenu.addItem(withTitle: "Widerrufen", action: Selector(("undo:")), keyEquivalent: "z")
-        editMenu.addItem(withTitle: "Wiederholen", action: Selector(("redo:")), keyEquivalent: "Z")
+        let editMenu = NSMenu(title: L("Bearbeiten", "Edit"))
+        editMenu.addItem(withTitle: L("Widerrufen", "Undo"), action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: L("Wiederholen", "Redo"), action: Selector(("redo:")), keyEquivalent: "Z")
         editMenu.addItem(.separator())
-        editMenu.addItem(withTitle: "Ausschneiden", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "Kopieren", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "Einsetzen", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "Alles auswählen", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenu.addItem(withTitle: L("Ausschneiden", "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: L("Kopieren", "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: L("Einsetzen", "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: L("Alles auswählen", "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenuItem.submenu = editMenu
         mainMenu.addItem(editMenuItem)
 
         // View menu (zoom)
         let viewMenuItem = NSMenuItem()
-        let viewMenu = NSMenu(title: "Darstellung")
-        viewMenu.addItem(withTitle: "Vergrössern", action: #selector(zoomIn), keyEquivalent: "+")
-        viewMenu.addItem(withTitle: "Verkleinern", action: #selector(zoomOut), keyEquivalent: "-")
-        viewMenu.addItem(withTitle: "Originalgrösse", action: #selector(zoomReset), keyEquivalent: "0")
+        let viewMenu = NSMenu(title: L("Darstellung", "View"))
+        viewMenu.addItem(withTitle: L("Vergrössern", "Zoom In"), action: #selector(zoomIn), keyEquivalent: "+")
+        viewMenu.addItem(withTitle: L("Verkleinern", "Zoom Out"), action: #selector(zoomOut), keyEquivalent: "-")
+        viewMenu.addItem(withTitle: L("Originalgrösse", "Actual Size"), action: #selector(zoomReset), keyEquivalent: "0")
         viewMenuItem.submenu = viewMenu
         mainMenu.addItem(viewMenuItem)
 
         // Window menu
         let windowMenuItem = NSMenuItem()
-        let windowMenu = NSMenu(title: "Fenster")
-        windowMenu.addItem(withTitle: "Schliessen", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        windowMenu.addItem(withTitle: "Im Dock ablegen", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        windowMenu.addItem(withTitle: "Zoomen", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        let windowMenu = NSMenu(title: L("Fenster", "Window"))
+        windowMenu.addItem(withTitle: L("Schliessen", "Close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenu.addItem(withTitle: L("Im Dock ablegen", "Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: L("Zoomen", "Zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         windowMenuItem.submenu = windowMenu
         mainMenu.addItem(windowMenuItem)
 
@@ -207,7 +229,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     }
 
     @objc private func openSettings() {
-        webView.evaluateJavaScript("document.querySelector('[data-settings]:not(:disabled)')?.click()", completionHandler: nil)
+        // The page locks its settings buttons while a question runs: say so instead of doing nothing.
+        webView.evaluateJavaScript("(() => { const b = document.querySelector('[data-settings]:not(:disabled)'); b?.click(); return !!b; })()") { opened, _ in
+            if opened as? Bool != true { NSSound.beep() }
+        }
     }
 
     @objc private func reloadPage() {
@@ -221,7 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         backendURL = nil
         backendPort = nil
         startupLogs.removeAll()
-        showLoadingScreen(status: "Veilo startet neu …")
+        showLoadingScreen(status: L("Veilo startet neu …", "Veilo is restarting …"))
         startBackend()
     }
 
@@ -316,8 +341,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                 guard let self = self, !self.isShuttingDown, gen == self.launchGeneration else { return }
                 guard let exe = exe else {
                     self.showErrorScreen(
-                        title: "Veilo-Backend nicht gefunden",
-                        detail: "Die Hintergrund-Komponente von Veilo wurde nicht gefunden. Bitte installieren Sie Veilo erneut oder prüfen Sie die Installation."
+                        title: L("Veilo-Backend nicht gefunden", "Veilo backend not found"),
+                        detail: L("Die Hintergrund-Komponente von Veilo wurde nicht gefunden. Bitte installieren Sie Veilo erneut oder prüfen Sie die Installation.",
+                                  "The background component of Veilo was not found. Please reinstall Veilo or check the installation.")
                     )
                     return
                 }
@@ -377,18 +403,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                 proc.terminationHandler = { [weak self] terminated in
                     DispatchQueue.main.async {
                         guard let self = self, !self.isShuttingDown, self.backendProcess === terminated else { return }
-                        let tail = self.startupLogs.suffix(12).joined(separator: "\n")
+                        let tail = (["Code \(terminated.terminationStatus)"] + self.startupLogs.suffix(12)).joined(separator: "\n")
                         if self.backendURL == nil {
                             self.showErrorScreen(
-                                title: "Veilo konnte nicht gestartet werden (Code \(terminated.terminationStatus))",
-                                detail: tail.isEmpty ? "Keine Fehlerausgabe erhalten." : tail
+                                title: L("Veilo konnte nicht gestartet werden", "Veilo could not start"),
+                                detail: L("Die Hintergrund-Komponente konnte nicht gestartet werden.", "The background component could not start."),
+                                technical: tail
                             )
                         } else {
                             self.backendURL = nil
                             self.backendPort = nil
                             self.showErrorScreen(
-                                title: "Veilo-Hintergrundprozess unerwartet beendet (Code \(terminated.terminationStatus))",
-                                detail: tail.isEmpty ? "Bitte klicken Sie auf «Erneut versuchen», um Veilo neu zu starten." : tail
+                                title: L("Die Hintergrund-Komponente wurde beendet.", "The background component has stopped."),
+                                detail: L("Klicken Sie auf «Erneut versuchen», um Veilo neu zu starten.", "Click “Try again” to restart Veilo."),
+                                technical: tail
                             )
                         }
                     }
@@ -397,9 +425,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                 do {
                     self.backendProcess = proc
                     try proc.run()
+                    self.extraDirs.removeAll()  // handed over once: a restart must not reconnect what the user disconnected
                 } catch {
                     self.backendProcess = nil
-                    self.showErrorScreen(title: "Start fehlgeschlagen", detail: error.localizedDescription)
+                    self.showErrorScreen(title: L("Start fehlgeschlagen", "Start failed"), detail: error.localizedDescription)
                 }
             }
         }
@@ -458,7 +487,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         let safe = escapeHTML(status)
         let html = """
         <!doctype html>
-        <html lang="de"><head><meta charset="utf-8"><style>
+        <html lang="\(L("de", "en"))"><head><meta charset="utf-8"><style>
           :root { color-scheme: light dark; --bg: #fff; --text: #000; --muted: #5C5C5C; --safe: #0A6B3C; }
           @media (prefers-color-scheme: dark) { :root { --bg: #121212; --text: #fff; --muted: #A8A8A8; --safe: #5FD497; } }
           body { margin: 0; height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text);
@@ -468,7 +497,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
           .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--safe);
                  margin-right: 8px; animation: pulse 1.2s ease-in-out infinite; vertical-align: middle; }
           .status { color: var(--muted); font-size: 15px; }
+          .hint { color: var(--muted); font-size: 13px; margin-top: 14px; visibility: hidden; opacity: 0; animation: show .6s 8s forwards; }
           @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+          @keyframes show { to { visibility: visible; opacity: 1; } }
         </style></head><body>
           <div class="box">
             <svg width="64" height="56" viewBox="0 0 30 26" style="margin-bottom:10px" aria-hidden="true">
@@ -479,6 +510,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             </svg>
             <div class="brand">Veilo</div>
             <div class="status"><span class="dot"></span><span id="st">\(safe)</span></div>
+            <div class="hint">\(L("Beim ersten Start lädt Veilo das Prüfmodell (ca. 1.2 GB) herunter. Das kann einige Minuten dauern und passiert nur einmal.",
+                                  "On first start Veilo downloads the checking model (about 1.2 GB). This can take a few minutes and happens only once."))</div>
           </div>
         </body></html>
         """
@@ -490,25 +523,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
-    private func showErrorScreen(title: String, detail: String) {
+    private func showErrorScreen(title: String, detail: String, technical: String = "") {
+        let tech = technical.isEmpty ? "" : "<div class=\"tech\">\(L("Technische Details", "Technical details"))</div><pre>\(escapeHTML(technical))</pre>"
         let html = """
         <!doctype html>
-        <html lang="de"><head><meta charset="utf-8"><style>
+        <html lang="\(L("de", "en"))"><head><meta charset="utf-8"><style>
           :root { color-scheme: light dark; --bg: #fff; --text: #000; --muted: #5C5C5C; --line: rgba(0,0,0,.14); --warn: #C22A12; }
           @media (prefers-color-scheme: dark) { :root { --bg: #121212; --text: #fff; --muted: #A8A8A8; --line: rgba(255,255,255,.14); --warn: #FF9478; } }
           body { margin: 0; height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text);
                  font: 16px/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif; }
           .box { max-width: 640px; padding: 32px; }
           h1 { margin: 0 0 12px; font-size: 22px; color: var(--warn); }
-          pre { margin: 0 0 20px; padding: 14px; border: 1px solid var(--line); border-radius: 8px;
-                font: 13px/1.45 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+          p { margin: 0 0 20px; }
+          .tech { margin: 0 0 6px; color: var(--muted); font-size: 13px; }
+          pre { margin: 0 0 20px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted);
+                font: 12px/1.45 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
           button { padding: 10px 20px; border: 0; border-radius: 6px; background: var(--text); color: var(--bg);
                    font: 600 15px "Helvetica Neue", sans-serif; cursor: pointer; }
         </style></head><body>
           <div class="box">
             <h1>\(escapeHTML(title))</h1>
-            <pre>\(escapeHTML(detail))</pre>
-            <button onclick="window.webkit.messageHandlers.hybridRetry.postMessage(null)">Neu versuchen</button>
+            <p>\(escapeHTML(detail))</p>
+            \(tech)
+            <button onclick="window.webkit.messageHandlers.hybridRetry.postMessage(null)">\(L("Erneut versuchen", "Try again"))</button>
           </div>
         </body></html>
         """
@@ -581,9 +618,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         let alert = NSAlert()
         alert.messageText = "Veilo"
         alert.informativeText = message
-        alert.addButton(withTitle: "OK")
-        alert.addButton(withTitle: "Abbrechen")
-        alert.beginSheetModal(for: window) { resp in completionHandler(resp == .alertFirstButtonReturn) }
+        // Cancel comes first and so answers Return: the question may be a delete.
+        let cancel = alert.addButton(withTitle: L("Abbrechen", "Cancel"))
+        alert.addButton(withTitle: L("Bestätigen", "Confirm"))
+        // A button has one key equivalent and Return took it: Escape needs its own way to Cancel.
+        let esc = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == 53, event.window === alert.window else { return event }
+            cancel.performClick(nil)
+            return nil
+        }
+        alert.beginSheetModal(for: window) { resp in
+            if let esc = esc { NSEvent.removeMonitor(esc) }
+            completionHandler(resp == .alertSecondButtonReturn)
+        }
     }
 
     // MARK: - WKNavigationDelegate (open external links in default browser)
@@ -613,6 +660,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             return
         }
         decisionHandler(.cancel)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if let url = backendURL, backendProcess?.isRunning == true {
+            webView.load(URLRequest(url: url))
+        } else {
+            showErrorScreen(
+                title: L("Die Anzeige wurde unerwartet beendet", "The view stopped unexpectedly"),
+                detail: L("Klicken Sie auf «Erneut versuchen», um Veilo neu zu starten.", "Click “Try again” to restart Veilo.")
+            )
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        pageLoadFailed(error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        pageLoadFailed(error)
+    }
+
+    private func pageLoadFailed(_ error: Error) {
+        // Only network errors: WebKit's own domain also reports loads this app cancelled on purpose (external links).
+        let err = error as NSError
+        guard err.domain == NSURLErrorDomain, err.code != NSURLErrorCancelled else { return }
+        showErrorScreen(
+            title: L("Die Seite konnte nicht geladen werden", "The page could not be loaded"),
+            detail: L("Klicken Sie auf «Erneut versuchen», um Veilo neu zu starten.", "Click “Try again” to restart Veilo."),
+            technical: err.localizedDescription
+        )
     }
 }
 

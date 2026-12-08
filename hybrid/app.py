@@ -365,7 +365,7 @@ def _tool(name: str, description: str, **props: str) -> dict:
 
 LOCAL_TOOLS = [
     _tool("list_files", "List files matching a glob pattern (default **/*).", pattern="string"),
-    _tool("search", "Search all files for a regular expression (case-insensitive). Returns file:line: text.",
+    _tool("search", "Search all files for a word or phrase (plain text, case-insensitive; not a regular expression). Returns file:line: text.",
           pattern="string"),
     _tool("read_file", f"Read a text/PDF/DOCX/XLSX file, {READ_CHARS} characters per call starting at offset.",
           path="string", offset="integer"),
@@ -1042,7 +1042,9 @@ def clear_audit() -> None:
         backup.unlink(missing_ok=True)
         fd = os.open(str(AUDIT_PATH), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         os.fchmod(fd, 0o600)
-        os.close(fd)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:  # the one entry left: that, and when, the log was emptied
+            f.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "tool": "audit_cleared", "paths": [],
+                                "chars_out": 0, "redacted": 0}) + "\n")
 
 
 def prune_audit(max_age_days: int | None) -> None:
@@ -1265,6 +1267,7 @@ class Session:
         self.local_hook = None  # optional callback(info_dict) so a UI/TUI can display local model answers directly
         self.cancel_event = threading.Event()  # set by runner.stop() to abort local_agent loops cleanly
         self._active_conns: set = set()
+        self._tl = threading.local()  # .for_cloud: this thread's local-model answer goes to the cloud (ask_local)
 
     def _set_conn(self, conn) -> None:
         with self._lock:
@@ -1317,6 +1320,7 @@ class Session:
             return out
 
     def _release(self, out: str, label: str = "", replaced: int = 0) -> str:
+        out = out.replace(str(Path.home()), "~")  # the local model sees absolute paths and may quote one
         with self._lock:
             real_tokens = [t for t in re.findall(r"\[[A-Z]+_\d+\]", out) if t in self.pseudo.value_of]
             self.sent.update(real_tokens)
@@ -1480,6 +1484,11 @@ class Session:
         "summary", "zusammenfassung", "brief", "letter", "memo", "protokoll", "agenda", "plan",
         "liste", "list", "table", "tabelle", "file", "datei", "doc", "pdf", "txt", "csv",
     })
+
+    def _leaves(self, host=None) -> bool:
+        """True when what the local model reads now can leave this Mac: the model runs on another device, or its
+        answer goes to the cloud (ask_local). Only private mode on this Mac may read always_local files."""
+        return bool(host or getattr(self._tl, "for_cloud", False))
 
     def _is_always_local(self, p: Path) -> bool:
         """True if p OR its symlink target matches always_local."""
@@ -1649,9 +1658,8 @@ class Session:
         host = remote_host(self.cfg["local_url"])
         if matches(p, self.cfg["always_local"]):  # before reading: a file on the list is not even parsed
             say(f"bleibt lokal (Sperrliste): {p.name}")
-            if host:
-                return f"{path}: blocked by always_local; must stay on this Mac (cannot be sent to remote local model)."
-            return REFUSED.format(path=path)
+            return (f"{path}: blocked by always_local; it stays on this Mac and the local model cannot be asked about it either. "
+                    "Tell the user it is on their block list and only available in local-only mode.")
         if is_image(p):  # images cannot be text-scanned by the gate; inspect via the local vision model
             say(f"bleibt lokal (Bild): {p.name}")
             return (REFUSED_IMAGE_REMOTE if host else REFUSED_IMAGE).format(path=path)
@@ -1686,11 +1694,15 @@ class Session:
     def ask_local(self, task: str, paths: list[str] = ()) -> str:
         files = [resolve(self._expand_alias(self.pseudo.restore(a)), self.roots) for a in paths]
         host = remote_host(self.cfg["local_url"])
+        # The block list holds here too: this answer goes to the cloud, redacted or not.
+        allowed_files = [p for p in files if not matches(p, self.cfg["always_local"])]
+        if files and not allowed_files:
+            for p in files:
+                say(f"bleibt lokal (Sperrliste): {p.name}")
+            return ("error: all requested files are on the user's block list (always_local) and stay on this Mac. "
+                    "Tell the user they are only available in local-only mode.")
+        files = allowed_files
         if host:  # names on the block list are personal data too
-            allowed_files = [p for p in files if not matches(p, self.cfg["always_local"])]
-            if files and not allowed_files:
-                return "error: all requested files are on always_local and must stay on this Mac; this local model runs on another device."
-            files = allowed_files
             with self._lock:
                 blocked = set(self._blocked_tokens)
             restored_task = re.sub(
@@ -1703,8 +1715,12 @@ class Session:
         prompt = f"Task: {restored_task}"
         if files:
             prompt += "\nStart with: " + ", ".join(str(p) for p in files)
-        answer = self.local_agent([{"role": "system", "content": LOCAL_BRIEF + LOCAL_GUARD},
-                                   {"role": "user", "content": prompt}])
+        self._tl.for_cloud = True  # the local model's own tool calls must not reach block-listed files either
+        try:
+            answer = self.local_agent([{"role": "system", "content": LOCAL_BRIEF + LOCAL_GUARD},
+                                       {"role": "user", "content": prompt}])
+        finally:
+            self._tl.for_cloud = False
         file_names = [p.name for p in files]
         if encoded := encoded_spans(answer):  # the gate cannot read Base64 or digits written as words
             say(f"lokales Ergebnis zurückgehalten: enthält kodierte Daten ({encoded[0][:20]}…)")
@@ -1774,9 +1790,9 @@ class Session:
     def _load_local_image(self, raw_path: str, images: list[tuple[str, str]] | None) -> str:
         host = remote_host(self.cfg["local_url"])
         p = resolve(raw_path, self.roots)
-        if host and matches(p, self.cfg["always_local"]):  # the list means: never off this Mac, raw or not
+        if self._leaves(host) and matches(p, self.cfg["always_local"]):  # the list means: never off this Mac, raw or not
             say(f"bleibt lokal (Sperrliste): {p.name}")
-            return f"error: {raw_path} must stay on the user's Mac; this model runs on another device."
+            return f"error: {raw_path} is on the user's block list (always_local) and is not available for this task."
         if images is None:
             return f"error: image viewing is not available in this call ({p.name})."
         if len(images) >= MAX_IMAGES_PER_STEP:
@@ -1792,9 +1808,9 @@ class Session:
     def _load_local_pdf_pages(self, raw_path: str, start_page: int, images: list[tuple[str, str]] | None) -> str:
         host = remote_host(self.cfg["local_url"])
         p = resolve(raw_path, self.roots)
-        if host and matches(p, self.cfg["always_local"]):
+        if self._leaves(host) and matches(p, self.cfg["always_local"]):
             say(f"bleibt lokal (Sperrliste): {p.name}")
-            return f"error: {raw_path} must stay on the user's Mac; this model runs on another device."
+            return f"error: {raw_path} is on the user's block list (always_local) and is not available for this task."
         if images is None:
             return f"error: image viewing is not available in this call ({p.name})."
         budget = MAX_IMAGES_PER_STEP - len(images)
@@ -1834,9 +1850,9 @@ class Session:
         zip_p = resolve(zip_raw, self.roots)
         norm_entry = Path(entry_name.replace("\\", "/"))
         display = f"{zip_p.name}::{entry_name}"
-        if host and (matches(zip_p, self.cfg["always_local"]) or matches(norm_entry, self.cfg["always_local"])):
+        if self._leaves(host) and (matches(zip_p, self.cfg["always_local"]) or matches(norm_entry, self.cfg["always_local"])):
             say(f"bleibt lokal (Sperrliste): {display}")
-            return f"error: {display} must stay on the user's Mac; this model runs on another device."
+            return f"error: {display} is on the user's block list (always_local) and is not available for this task."
         with tempfile.TemporaryDirectory() as tmp:
             extracted = _extract_zip_entry(zip_p, entry_name, Path(tmp))
             if is_image(extracted) or (mode == "view_image" and extracted.suffix.lower() != ".pdf"):
@@ -1892,7 +1908,7 @@ class Session:
         host = remote_host(self.cfg["local_url"])
         if name == "list_files":
             return "\n".join(n for p, n in self._files(args.get("pattern", ""))
-                             if not (host and self._is_always_local(p))) or "(no files)"
+                             if not (self._leaves(host) and self._is_always_local(p))) or "(no files)"
         if name == "view_image":
             zip_raw, entry = _split_archive_path(args["path"])
             if entry is not None:
@@ -1906,9 +1922,9 @@ class Session:
             if entry is not None:
                 return self._read_local_zip_entry(zip_raw, entry, mode="read_file", offset=max(0, int(args.get("offset") or 0)), images=images)
             p = resolve(args["path"], self.roots)
-            if host and self._is_always_local(p):  # the list means: never off this Mac, raw or not
+            if self._leaves(host) and self._is_always_local(p):  # the list means: never off this Mac, raw or not
                 say(f"bleibt lokal (Sperrliste): {p.name}")
-                return f"error: {args['path']} must stay on the user's Mac; this model runs on another device."
+                return f"error: {args['path']} is on the user's block list (always_local) and is not available for this task."
             if is_image(p):
                 return self._load_local_image(args["path"], images)
             if is_archive(p):
@@ -1966,12 +1982,9 @@ class Session:
             return text[offset:end] + more
         if name == "search":
             pat = str(args.get("pattern") or "")
-            # Guard against ReDoS (overly long patterns or nested quantifiers) by falling back to literal search.
-            unsafe_rx = len(pat) > 200 or bool(re.search(r"\([^)]*[+*?][^)]*\)[+*{]", pat))
-            try:
-                rx = re.compile(re.escape(pat) if unsafe_rx else pat, re.IGNORECASE)
-            except re.error:
-                rx = re.compile(re.escape(pat), re.IGNORECASE)
+            # Literal, not a regex: the pattern comes from a model that reads untrusted files, and one
+            # backtracking pattern would hold the turn (and the busy lock) with no way to stop it.
+            rx = re.compile(re.escape(pat), re.IGNORECASE)
             hits = []
             say(f"lokales Modell sucht: {pat}")
             deadline = time.monotonic() + self.LOCAL_SEARCH_BUDGET_S
@@ -1982,7 +1995,7 @@ class Session:
                 if time.monotonic() >= deadline:
                     timed_out = True
                     break
-                if host and self._is_always_local(p):
+                if self._leaves(host) and self._is_always_local(p):
                     continue
                 if is_image(p) or is_archive(p) or p.suffix.lower() in VIDEO_EXTS:
                     continue
@@ -2352,6 +2365,7 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
     fetch_lock: once that file exists, WebFetch is refused (and WebSearch too when cfg['strict_privacy'] is True)."""
     cloud, model = cfg["cloud"], cfg["cloud_model"]
     strict = bool(cfg.get("strict_privacy"))
+    locked = strict or bool(fetch_lock and Path(fetch_lock).exists())  # for the adapters without a same-turn hook
     brief = cloud_brief(cfg)
     locked = bool(fetch_lock and fetch_lock.exists())
     if cloud == "claude":
@@ -2401,7 +2415,7 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
                 "-c", 'mcp_servers.hybrid.bearer_token_env_var="HYBRID_TOKEN"',
                 "-c", "mcp_servers.hybrid.tool_timeout_sec=1800",
                 "-c", 'mcp_servers.hybrid.default_tools_approval_mode="approve"']
-        if strict:  # no same-turn hook: a search after a file read in one run could carry its content
+        if locked:  # no same-turn hook: off for good in strict mode, else from the run after file contents went out
             cmd += ["-c", 'web_search="disabled"']
         cmd += ["-m", model] if model else []
         return cmd + ["--", f"{brief}\n\n{prompt}" if first else prompt]
@@ -2417,7 +2431,7 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
                 "*": "deny",
                 "hybrid_*": "allow",
                 "webfetch": "deny",
-                "websearch": "deny" if strict else "allow",  # no same-turn hook, as above
+                "websearch": "deny" if locked else "allow",  # no same-turn hook, as above
             },
         }
         _write_private_file(oc_dir / "opencode.json", json.dumps(config))
@@ -2927,7 +2941,12 @@ def main() -> None:
                 pass
             return
 
-        gate = gate_mod.Gate(on_start=lambda: say("Privacy Gate startet …"))
+        try:
+            gate = gate_mod.Gate(on_start=lambda: say(
+                "Privacy Gate startet … (beim ersten Start einmaliger Download von ca. 1.2 GB, das dauert einige Minuten)"))
+        except RuntimeError:  # not the raw English text: the app shows this line to people without a terminal
+            raise SystemExit("Das Privacy Gate konnte nicht gestartet werden. Ohne die Prüfung sendet Veilo nichts. "
+                             f"Details: {gate_mod.HOME / 'gate.log'}") from None
         session = Session(cfg, roots, gate)
         os.environ["HYBRID_TOKEN"] = secrets.token_urlsafe(32)
         url = serve(session, os.environ["HYBRID_TOKEN"])
