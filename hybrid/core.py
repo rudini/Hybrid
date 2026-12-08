@@ -805,10 +805,31 @@ class Pseudonyms:
                 for m in _TOKEN_RE.finditer(text)
                 if _is_placeholder(m.group(0), self.value_of)
             ]
-            safe_spans = [
-                s for s in spans
-                if not any(a < s[1] and s[0] < b for a, b in tok_ranges)
-            ]
+            # Trim spans around existing placeholders instead of dropping them, so a detector span covering
+            # "[PERSON_1] 4711" still redacts "4711" while leaving "[PERSON_1]" intact.
+            safe_spans: list[Span] = []
+            for s_start, s_end, label in spans:
+                pieces = [(s_start, s_end)]
+                for a, b in tok_ranges:
+                    next_pieces: list[tuple[int, int]] = []
+                    for ps, pe in pieces:
+                        if pe <= a or ps >= b:
+                            next_pieces.append((ps, pe))
+                        else:
+                            if ps < a:
+                                next_pieces.append((ps, a))
+                            if b < pe:
+                                next_pieces.append((b, pe))
+                    pieces = next_pieces
+                    if not pieces:
+                        break
+                for ps, pe in pieces:
+                    seg = text[ps:pe]
+                    ltrim = len(seg) - len(seg.lstrip())
+                    rtrim = len(seg) - len(seg.rstrip())
+                    ps, pe = ps + ltrim, pe - rtrim
+                    if ps < pe and any(ch.isalnum() for ch in text[ps:pe]):
+                        safe_spans.append((ps, pe, label))
             known = [
                 (m.start(), m.end(), token)
                 for rx, token in self._loose

@@ -487,9 +487,54 @@ try:
             raise AssertionError("must reject unknown cloud")
         except urllib.error.HTTPError as e:
             assert e.code == 400
+        # Finding 2: POST /settings must validate mcp_servers (reject non-dict and invalid server configs)
+        for bad_mcp in ("not-a-dict", {"bad": {"url": "file:///etc/passwd"}}, {"bad": {"url": "https://example.com/mcp", "local": True}}):
+            req_bad = urllib.request.Request(
+                f"{base_auth}/settings?t={tok_auth}",
+                data=json.dumps({"mcp_servers": bad_mcp}).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                urllib.request.urlopen(req_bad)
+                raise AssertionError(f"must reject bad mcp_servers: {bad_mcp!r}")
+            except urllib.error.HTTPError as e:
+                assert e.code == 400, (bad_mcp, e.code)
+        # Finding 8: _upload with NUL byte in filename returns 400 cleanly instead of crashing handler thread
+        req_nul = urllib.request.Request(
+            f"{base_auth}/upload?t={tok_auth}&conv=abc12345&name=bad%00name.txt",
+            data=b"hello",
+            headers={"Content-Length": "5"},
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(req_nul)
+            raise AssertionError("must reject NUL byte in upload filename")
+        except urllib.error.HTTPError as e:
+            assert e.code == 400, e.code
         box_auth["srv"].shutdown()
 finally:
     app.CLOUD_LOGIN_CMD.clear()
     app.CLOUD_LOGIN_CMD.update(orig_login)
     app.cloud_auth_status = orig_status
+
+# Finding 11: .env is rolled back if writing config.toml fails in _apply_settings
+with tempfile.TemporaryDirectory() as td_rb:
+    p_rb = Path(td_rb) / "config.toml"
+    env_rb = Path(td_rb) / ".env"
+    core.write_env(env_rb, core.ENV_KEY, "old-secret")
+    cfg_rb = dict(core.DEFAULTS, local_api_key="old-secret")
+    orig_wpf = core._write_private_file
+    def _fail_write(path, content):
+        raise OSError("disk full")
+    core._write_private_file = _fail_write
+    try:
+        try:
+            ui._apply_settings(cfg_rb, {"local_api_key": "new-secret"}, p_rb)
+            raise AssertionError("expected OSError")
+        except OSError:
+            pass
+        assert core.read_env(env_rb).get(core.ENV_KEY) == "old-secret", core.read_env(env_rb)
+    finally:
+        core._write_private_file = orig_wpf
 print("ok")

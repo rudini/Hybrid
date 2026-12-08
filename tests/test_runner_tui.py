@@ -1030,4 +1030,98 @@ with tempfile.TemporaryDirectory() as td_reg:
     assert t_sp.handle_command("/history rm 999 yes") is True
     assert "999" not in buf_reg.getvalue() and len(buf_reg.getvalue().strip()) > 0
 
+    # Finding 1: list_files scans only a prefix of large files (without poisoning full-scan cache) and enforces time budget
+    f1_dir = reg_root / "f1_budget"
+    f1_dir.mkdir()
+    big_file = f1_dir / "Keller_Gross.txt"
+    big_file.write_text(("A" * 25_000) + "\nDiagnose: geheim", encoding="utf-8")
+    small_1 = f1_dir / "Alpha_One.txt"
+    small_1.write_text("harmlos", encoding="utf-8")
+    small_2 = f1_dir / "Beta_Two.txt"
+    small_2.write_text("harmlos", encoding="utf-8")
+    seen_lens: list[int] = []
+
+    class BudgetGate:
+        def scan(self, text):
+            seen_lens.append(len(text))
+            return [], ("Diagnose" in text)
+
+    s_f1 = app.Session({"always_local": [], "upload_anyway": [], "local_url": "http://127.0.0.1:1234/v1"}, [f1_dir], BudgetGate())
+    s_f1.NAME_SCAN_PREFIX_CHARS = 1000
+    s_f1.list_files("**/*")
+    # Prefix scan for big_file must not exceed NAME_SCAN_PREFIX_CHARS and must NOT populate _scans full cache
+    assert any(n == 1000 for n in seen_lens) and all(n <= 1000 for n in seen_lens), seen_lens
+    assert len(s_f1._scans) == 2, s_f1._scans  # only the two small files cached
+    # Full read_file still scans the entire file and catches "Diagnose" beyond the prefix
+    rf_big = s_f1.read_file(big_file.name)
+    assert "bleibt lokal" in rf_big or "ask_local" in rf_big or "sensitive" in rf_big.lower(), rf_big
+
+    # Time budget = 0: list_files protects candidate names fail-closed without calling gate.scan on file contents
+    budget_calls = [0]
+
+    class CountingGate:
+        def scan(self, text):
+            budget_calls[0] += 1
+            return [], False
+
+    s_zero = app.Session({"always_local": [], "upload_anyway": []}, [f1_dir], CountingGate())
+    s_zero.LIST_FILES_SCAN_BUDGET_S = 0.0
+    listed_zero = s_zero.list_files("**/*")
+    # Only the single name_spans(listing) call runs; none of the 3 file contents are scanned
+    assert budget_calls[0] == 1, budget_calls
+    assert "Keller_Gross" not in listed_zero and "Alpha_One" not in listed_zero and "[FILE_" in listed_zero, listed_zero
+
+    # Finding 4: _files("**/*") skips hidden dirs, caps at 500, and invalidates cache on directory change
+    f4_dir = reg_root / "f4_walk"
+    (f4_dir / ".git").mkdir(parents=True)
+    (f4_dir / ".git" / "config").write_text("secret", encoding="utf-8")
+    (f4_dir / "a.txt").write_text("1", encoding="utf-8")
+    s_f4 = app.Session({"always_local": [], "upload_anyway": []}, [f4_dir], FakeGate())
+    res_f4_1 = [rel for _, rel in s_f4._files("**/*")]
+    assert res_f4_1 == ["a.txt"], res_f4_1
+    # Cache hit returns identical result; adding a file invalidates cache via mtime_ns
+    assert [rel for _, rel in s_f4._files("**/*")] == ["a.txt"]
+    time.sleep(0.01)
+    (f4_dir / "b.txt").write_text("2", encoding="utf-8")
+    res_f4_2 = [rel for _, rel in s_f4._files("**/*")]
+    assert res_f4_2 == ["a.txt", "b.txt"], res_f4_2
+
+    # Finding 5: gate._Handler sets socket timeout so a silent client cannot stall the server
+    import socket as _sock
+    sock_a, sock_b = _sock.socketpair()
+    try:
+        class _DummyServer:
+            done = False
+        orig_settimeout = None
+        seen_timeouts: list[float] = []
+
+        class _TrackingSock:
+            def __init__(self, real):
+                self._real = real
+            def settimeout(self, t):
+                seen_timeouts.append(t)
+                self._real.settimeout(0.05)  # fast timeout for test
+            def __getattr__(self, name):
+                return getattr(self._real, name)
+
+        t0 = time.monotonic()
+        gate_mod._Handler(_TrackingSock(sock_a), ("", 0), _DummyServer())
+        assert seen_timeouts == [30] and time.monotonic() - t0 < 1.0, seen_timeouts
+    finally:
+        sock_a.close()
+        sock_b.close()
+
+    # Finding 7: local search enforces file size limit and time budget
+    f7_dir = reg_root / "f7_search"
+    f7_dir.mkdir()
+    (f7_dir / "small.txt").write_text("needle here\n", encoding="utf-8")
+    (f7_dir / "huge.txt").write_text("needle " + ("X" * 2000), encoding="utf-8")
+    s_f7 = app.Session({"always_local": [], "upload_anyway": [], "local_url": "http://127.0.0.1:1234/v1", "local_model": "q"}, [f7_dir], FakeGate())
+    s_f7.LOCAL_SEARCH_MAX_BYTES = 500
+    res_f7 = s_f7._local_tool("search", {"pattern": "needle"})
+    assert "small.txt" in res_f7 and "huge.txt" not in res_f7, res_f7
+    s_f7.LOCAL_SEARCH_BUDGET_S = 0.0
+    res_f7_to = s_f7._local_tool("search", {"pattern": "needle"})
+    assert "time limit" in res_f7_to, res_f7_to
+
 print("ok")

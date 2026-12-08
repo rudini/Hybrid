@@ -475,6 +475,37 @@ def read_text(p: Path) -> str:
         raise ValueError(f"{p.name}: Dateiformat nicht unterstützt (nur Text, PDF, DOCX, XLSX, Bilder und ZIP-Archive)") from None
 
 
+def _read_text_prefix(p: Path, max_chars: int, max_rich_bytes: int) -> tuple[str, bool]:
+    """Read at most max_chars of text for quick filename-sensitivity checks. Returns (text, truncated)."""
+    st = p.stat()
+    if stat.S_ISDIR(st.st_mode):
+        raise IsADirectoryError(f"{p.name}: ist ein Ordner")
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError(f"{p.name}: keine reguläre Datei")
+    ext = p.suffix.lower()
+    if ext in VIDEO_EXTS:
+        raise ValueError(f"{p.name}: Videos werden nicht unterstützt")
+    if ext in (".pdf", ".docx", ".xlsx"):
+        if st.st_size > max_rich_bytes:
+            raise ValueError(f"{p.name}: zu gross für Schnellprüfung")
+        text = read_text(p)
+        if len(text) > max_chars:
+            return text[:max_chars], True
+        return text, False
+    if st.st_size <= max_chars:
+        return read_text(p), False
+    with p.open("rb") as f:
+        raw = f.read(max_chars)
+    # Trim up to 3 trailing bytes in case the byte cut landed mid-UTF-8 sequence.
+    for cut in range(4):
+        try:
+            return raw[:len(raw) - cut].decode("utf-8"), True
+        except UnicodeDecodeError:
+            if cut == 3 or cut >= len(raw):
+                raise ValueError(f"{p.name}: Dateiformat nicht unterstützt") from None
+    raise ValueError(f"{p.name}: Dateiformat nicht unterstützt")
+
+
 class ScannedPdfError(ValueError):
     """Raised when a PDF has no extractable text layer and must be viewed visually."""
 
@@ -1210,11 +1241,18 @@ def local_chat(
 class Session:
     """Everything that crosses to the cloud goes through read_file, ask_local or list_files below."""
 
+    NAME_SCAN_PREFIX_CHARS = 20_000
+    NAME_SCAN_MAX_RICH_BYTES = 2 * 1024 * 1024
+    LIST_FILES_SCAN_BUDGET_S = 10.0
+    LOCAL_SEARCH_BUDGET_S = 15.0
+    LOCAL_SEARCH_MAX_BYTES = 5 * 1024 * 1024
+
     def __init__(self, cfg: dict, roots: list[Path], gate) -> None:
         self.cfg, self.roots, self.gate = cfg, roots, gate  # gate is None in --local mode: nothing leaves
         self._lock = threading.RLock()
         self.pseudo = Pseudonyms()
         self._scans: dict[tuple[str, float], tuple[str, int, str]] = {}
+        self._files_cache: tuple[tuple[Path, ...], list[tuple[Path, int]], list[tuple[Path, str]]] | None = None
         self.found_in: dict[str, str] = {}  # placeholder -> where the gate first saw its value
         self._blocked_tokens: set[str] = set()  # [FILE_n] tokens for always_local files (never restored for remote host)
         self.sent: set[str] = set()  # placeholders that actually went to the cloud
@@ -1326,11 +1364,65 @@ class Session:
         return (*self._redact(text, spans, p.name), flagged)
 
     def _files(self, pattern: str) -> list[tuple[Path, str]]:
-        found = []
+        found: list[tuple[Path, str]] = []
         raw_pat = pattern or "**/*"
         if ".." in Path(raw_pat).parts:  # never glob above roots (prevents DoS & macOS TCC prompts outside roots)
             return []
-        for root in list(self.roots):
+        roots = list(self.roots)
+        if raw_pat == "**/*":
+            roots_key = tuple(roots)
+            with self._lock:
+                cached = self._files_cache
+            if cached is not None and cached[0] == roots_key:
+                try:
+                    if all(d.stat().st_mtime_ns == mt for d, mt in cached[1]):
+                        return list(cached[2])
+                except OSError:
+                    pass
+            dir_mtimes: list[tuple[Path, int]] = []
+            for root in roots:
+                if len(found) >= 500:
+                    break
+                stack = [root]
+                while stack and len(found) < 500:
+                    cur = stack.pop()
+                    try:
+                        dir_mtimes.append((cur, cur.stat().st_mtime_ns))
+                        with os.scandir(cur) as it:
+                            entries = sorted(it, key=lambda e: e.name)
+                    except OSError:
+                        continue
+                    subdirs: list[Path] = []
+                    for entry in entries:
+                        if entry.name.startswith("."):
+                            continue
+                        p = Path(entry.path)
+                        try:
+                            is_dir = entry.is_dir(follow_symlinks=False)
+                        except OSError:
+                            continue
+                        if is_dir:
+                            subdirs.append(p)
+                            continue
+                        try:
+                            if not entry.is_file(follow_symlinks=True):
+                                continue
+                            resolve(str(p), roots)
+                        except (OSError, PermissionError):
+                            continue
+                        rel = p.relative_to(root)
+                        found.append((p, str(rel if root == roots[0] else p)))
+                        if len(found) >= 500:
+                            break
+                    # Push in reverse so lexicographically smallest subdir is visited first.
+                    for sd in reversed(subdirs):
+                        stack.append(sd)
+            with self._lock:
+                self._files_cache = (roots_key, dir_mtimes, list(found))
+            return found
+        for root in roots:
+            if len(found) >= 500:
+                break
             pat = raw_pat
             if Path(pat).is_absolute():  # Path.glob takes relative patterns only
                 if not Path(pat).is_relative_to(root):
@@ -1341,10 +1433,12 @@ class Session:
                 if not p.is_file() or any(part.startswith(".") for part in rel.parts):
                     continue
                 try:
-                    resolve(str(p), self.roots)
+                    resolve(str(p), roots)
                 except PermissionError:
                     continue
-                found.append((p, str(rel if root == self.roots[0] else p)))
+                found.append((p, str(rel if root == roots[0] else p)))
+                if len(found) >= 500:
+                    break
         return found[:500]
 
     # --- tools of the cloud agent: everything returned here is checked and redacted ---
@@ -1400,7 +1494,7 @@ class Session:
             return False
         return resolved != p and matches(resolved, globs)
 
-    def _protect_name(self, p: Path) -> None:
+    def _protect_name(self, p: Path, *, deadline: float | None = None) -> None:
         """A sensitive file's name (and sensitive parent folder names / root alias) goes out as [FILE_n]:
         the detector misses many surnames in file/folder names (including single-word or lowercase stems
         like 'Keller.pdf' or 'zurbuchen_lohn.pdf'). Files on always_local are always protected."""
@@ -1433,8 +1527,21 @@ class Session:
             sensitive = False
         else:
             try:
-                sensitive = self.scan_file(p, read_text(p))[2]
-            except Exception:  # unreadable or the gate failed: the file would be refused, so is its name
+                st = p.stat()
+                key = (str(p), st.st_mtime_ns, st.st_size)
+                with self._lock:
+                    cached = self._scans.get(key)
+                if cached is not None:
+                    sensitive = bool(cached[1])
+                elif deadline is not None and time.monotonic() >= deadline:
+                    sensitive = True  # time budget exceeded: fail-closed, protect filename
+                else:
+                    text, truncated = _read_text_prefix(p, self.NAME_SCAN_PREFIX_CHARS, self.NAME_SCAN_MAX_RICH_BYTES)
+                    if truncated:
+                        sensitive = bool(self.gate.scan(text)[1])
+                    else:
+                        sensitive = bool(self.scan_file(p, text)[2])
+            except Exception:  # unreadable, too large, or gate failed: fail-closed, protect filename
                 sensitive = True
         if sensitive:
             with self._lock:
@@ -1462,8 +1569,9 @@ class Session:
         files = self._files(restored)
         to_alias, _ = self._root_aliases()
         shown_paths = []
+        deadline = time.monotonic() + self.LIST_FILES_SCAN_BUDGET_S
         for p, rel_or_abs in files:
-            self._protect_name(p)
+            self._protect_name(p, deadline=deadline)
             # Never expose /Users/<user>/... absolute prefixes to the cloud: use @<folder>/rel for extra roots.
             label = rel_or_abs
             for root, alias in to_alias.items():
@@ -1866,12 +1974,21 @@ class Session:
                 rx = re.compile(re.escape(pat), re.IGNORECASE)
             hits = []
             say(f"lokales Modell sucht: {pat}")
+            deadline = time.monotonic() + self.LOCAL_SEARCH_BUDGET_S
+            timed_out = False
             for p, shown in self._files("**/*"):
                 if self.cancel_event.is_set():
                     break
+                if time.monotonic() >= deadline:
+                    timed_out = True
+                    break
                 if host and self._is_always_local(p):
                     continue
+                if is_image(p) or is_archive(p) or p.suffix.lower() in VIDEO_EXTS:
+                    continue
                 try:
+                    if p.stat().st_size > self.LOCAL_SEARCH_MAX_BYTES:
+                        continue
                     lines = read_text(p).splitlines()
                 except Exception:
                     continue
@@ -1884,7 +2001,12 @@ class Session:
                             break
                 if len(hits) >= 60 or self.cancel_event.is_set():
                     break
-            result = "\n".join(hits[:60]) or "(no matches)"
+            if hits:
+                result = "\n".join(hits[:60])
+                if timed_out:
+                    result += "\n[search stopped after time budget]"
+            else:
+                result = "(no matches — search time limit reached)" if timed_out else "(no matches)"
             if host:
                 self.audit("local_search", [pat], len(result), 0, host)
             self._register(result)
@@ -2374,7 +2496,8 @@ def stop(proc: subprocess.Popen) -> None:
 
 
 def _split_stdin_prompt(cmd: list[str]) -> tuple[list[str], str | None]:
-    """Move the trailing prompt argument to stdin for CLIs that read stdin, keeping prompts out of argv / `ps aux`."""
+    """Move the trailing prompt argument to stdin for CLIs that read stdin, keeping prompts out of argv / `ps aux`.
+    Known limitation: opencode and agy receive the (already redacted) prompt via argv."""
     if len(cmd) >= 3 and cmd[-2] == "--":
         bin_name = Path(cmd[0]).name
         if bin_name == "claude":
@@ -2759,7 +2882,10 @@ def main() -> None:
             raise SystemExit(0)
         ap.error("task required")
 
-    cfg = load_config()
+    try:
+        cfg = load_config()
+    except ValueError as exc:
+        raise SystemExit(f"Ungültige Konfiguration: {exc}") from None
     prune_audit(cfg.get("history_days") or None)
     cfg["cloud"] = args.cloud or cfg["cloud"]
     cfg["cloud_model"] = args.model or cfg["cloud_model"]
@@ -2805,7 +2931,11 @@ def main() -> None:
         session = Session(cfg, roots, gate)
         os.environ["HYBRID_TOKEN"] = secrets.token_urlsafe(32)
         url = serve(session, os.environ["HYBRID_TOKEN"])
-        workdir = tempfile.mkdtemp(prefix="hybrid-")  # empty: the cloud agent has nothing to read here
+        # Keep workdir under ~/.hybrid (0700) rather than the system temp dir: MCP config files inside hold HYBRID_TOKEN.
+        gate_mod.HOME.mkdir(mode=0o700, exist_ok=True)
+        os.chmod(gate_mod.HOME, 0o700)
+        workdir = tempfile.mkdtemp(prefix="work-", dir=gate_mod.HOME)  # empty: the cloud agent has nothing to read here
+        os.chmod(workdir, 0o700)
         for sig in (signal.SIGTERM, signal.SIGHUP):  # the macOS app quits us with SIGTERM: run the cleanup below
             signal.signal(sig, lambda *_: sys.exit(0))
         if args.exit_with_parent:  # a crashed or force-quit app sends no signal: without it we would serve on, uploads and all

@@ -261,7 +261,8 @@ class SessionRunner:
         override_msg: str | None,
     ) -> None:
         session = self.session
-        known = len(session.pseudo.value_of)
+        with session.pseudo._lock:
+            known_tokens = set(session.pseudo.value_of)
         if hasattr(session, "sent_this_turn"):
             session.sent_this_turn.clear()
         sent_before = set(getattr(session, "sent", ()))
@@ -435,7 +436,7 @@ class SessionRunner:
                     pre_reg = set(getattr(session, "_pre_registered", ()))
                     found = dict(getattr(session, "found_in", {}))
                     outbox_items = list(session.outbox)
-                new_tokens = [t for t in list(val_map)[known:] if t not in pre_reg or t in sent_turn]
+                new_tokens = [t for t in val_map if t not in known_tokens and (t not in pre_reg or t in sent_turn)]
                 tokens = [t for t in new_tokens + sorted(sent_turn - set(new_tokens)) if t in val_map]
                 if tokens:
                     q.put({

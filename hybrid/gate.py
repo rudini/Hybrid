@@ -118,9 +118,14 @@ class Gate:
         except (OSError, json.JSONDecodeError):
             self._ensure_started(notify=False)
             resp = _request({"text": text})
+        if not isinstance(resp, dict):
+            raise RuntimeError("Privacy Gate: ungültige Antwort")
         if "error" in resp:
             raise RuntimeError(resp["error"])
-        return prepare(text, regex_spans(text), [tuple(s) for s in resp["spans"]])
+        raw_spans = resp.get("spans")
+        if not isinstance(raw_spans, list):
+            raise RuntimeError("Privacy Gate: ungültige Antwort (spans fehlen)")
+        return prepare(text, regex_spans(text), [tuple(s) for s in raw_spans])
 
 
 def prepare(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], str]:
@@ -237,7 +242,11 @@ class _Model:
 
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
-        line = self.rfile.readline()
+        self.connection.settimeout(30)
+        try:
+            line = self.rfile.readline()
+        except TimeoutError:
+            return
         if not line.strip():  # the _alive() probe: it connects and hangs up, nobody waits for an answer
             return
         try:

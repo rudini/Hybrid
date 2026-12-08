@@ -295,8 +295,17 @@ def apply_extension(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> Non
 
 def _apply_settings(cfg: dict, data: dict, path: Path) -> bool:
     new = {k: str(data[k]).strip() for k in ("cloud", "cloud_model", "local_url", "local_model") if k in data}
-    if "mcp_servers" in data:  # already checked by apply_extension
-        new["mcp_servers"] = data["mcp_servers"]
+    if "mcp_servers" in data:
+        raw_servers = data["mcp_servers"]
+        if not isinstance(raw_servers, dict):
+            raise ValueError("«mcp_servers» ist ein Objekt aus Server-Namen und Konfigurationen.")
+        old_servers = cfg.get("mcp_servers") if isinstance(cfg.get("mcp_servers"), dict) else {}
+        checked_servers = {}
+        for sname, sconf in raw_servers.items():
+            if not isinstance(sname, str) or not NAME_RE.fullmatch(sname):
+                raise ValueError("Name: Buchstaben, Ziffern, - und _, höchstens 40 Zeichen.")
+            checked_servers[sname] = check_server(sconf, old_servers.get(sname))
+        new["mcp_servers"] = checked_servers
     if "local_mode" in data:
         new["local_mode"] = "builtin" if data["local_mode"] == "builtin" else "network"
     if "local_builtin" in data:  # "" = recommended; anything else must be one of the pinned models
@@ -352,8 +361,16 @@ def _apply_settings(cfg: dict, data: dict, path: Path) -> bool:
     # a key that only comes from the environment variable is not copied to disk by a save
     key = new["local_api_key"] if "local_api_key" in new else \
         core.read_env(env_file).get(core.ENV_KEY, "") if os.environ.get(core.ENV_KEY) else cfg["local_api_key"]
+    prev_env_key = core.read_env(env_file).get(core.ENV_KEY, "")
     core.write_env(env_file, core.ENV_KEY, key)
-    core._write_private_file(path, "".join(f"{k} = {_toml(stored[k])}\n" for k in core.DEFAULTS if k != "local_api_key"))
+    try:
+        core._write_private_file(path, "".join(f"{k} = {_toml(stored[k])}\n" for k in core.DEFAULTS if k != "local_api_key"))
+    except Exception:
+        try:
+            core.write_env(env_file, core.ENV_KEY, prev_env_key)
+        except Exception:
+            pass
+        raise
     changed = merged["cloud"] != cfg["cloud"] or merged["cloud_model"] != cfg["cloud_model"]
     cfg.update(new)
     return changed
@@ -565,15 +582,24 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
 
         def _upload(self) -> None:
             query = parse_qs(urlparse(self.path).query)
-            name = Path((query.get("name") or [""])[0]).name
+            raw_name = (query.get("name") or [""])[0]
+            if "\x00" in raw_name:
+                return self.send_error(400, "invalid file name")
+            name = Path(raw_name).name
             conv = (query.get("conv") or [""])[0]
-            size = int(self.headers.get("Content-Length") or 0)
-            if not name or name.startswith(".") or not 0 < size <= MAX_UPLOAD or not CONV_RE.fullmatch(conv):
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return self.send_error(400, "invalid content length")
+            if not name or name in (".", "..") or name.startswith(".") or len(name) > 255 or not 0 < size <= MAX_UPLOAD or not CONV_RE.fullmatch(conv):
                 return self.send_error(400, "need a conversation, a file name and 1 byte to 50 MB")
-            (uploads / conv).mkdir(mode=0o700, exist_ok=True)
-            fd = os.open(uploads / conv / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # a raw copy: this user only
-            with os.fdopen(fd, "wb") as f:
-                f.write(self.rfile.read(size))
+            try:
+                (uploads / conv).mkdir(mode=0o700, exist_ok=True)
+                fd = os.open(uploads / conv / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # a raw copy: this user only
+                with os.fdopen(fd, "wb") as f:
+                    f.write(self.rfile.read(size))
+            except (ValueError, OSError):
+                return self.send_error(400, "invalid file name or upload failed")
             app.say(f"hochgeladen: {name}")
             body = json.dumps({"name": name}).encode()  # no path: the page must not put /Users/<name>/… into a prompt
             self.send_response(200)

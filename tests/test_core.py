@@ -314,4 +314,33 @@ assert keep_local("Annual payslip and tax return for 2025", [], [])
 assert keep_local("Certificat de salaire 2025", [], [])
 assert keep_local("Referto medico: diagnosi e terapia", [], [])
 
+# Finding 3: Detector span overlapping a placeholder trims around the placeholder instead of dropping the rest
+pt3 = Pseudonyms()
+tok_p1 = pt3.register("private_person", "Anna Keller")
+txt_ov = f"Der Patient {tok_p1} 4711 wohnt hier"
+span_start = txt_ov.index(tok_p1)
+span_end = txt_ov.index("4711") + 4
+out_trimmed, n_trimmed = pt3.redact(txt_ov, [(span_start, span_end, "other_pii")])
+assert tok_p1 in out_trimmed and "4711" not in out_trimmed and n_trimmed == 1, (out_trimmed, n_trimmed)
+assert pt3.restore(out_trimmed) == "Der Patient Anna Keller 4711 wohnt hier", pt3.restore(out_trimmed)
+# Span covering placeholder on both sides redacts both sides without corrupting the placeholder
+txt_both = f"Vor {tok_p1} Nach"
+out_both, n_both = pt3.redact(txt_both, [(0, len(txt_both), "other_pii")])
+assert tok_p1 in out_both and "Vor" not in out_both and "Nach" not in out_both and n_both == 2, (out_both, n_both)
+# Span covering only punctuation + placeholder leaves it untouched
+out_punct, n_punct = pt3.redact(f"({tok_p1})", [(0, len(tok_p1) + 2, "other_pii")])
+assert out_punct == f"({tok_p1})" and n_punct == 0, (out_punct, n_punct)
+
+# Finding 9: Gate.scan validates response structure instead of raising KeyError
+from hybrid import gate as gate_mod
+orig_req = gate_mod._request
+try:
+    g = gate_mod.Gate.__new__(gate_mod.Gate)
+    gate_mod._request = lambda payload: {}
+    assert raises(RuntimeError, g.scan, "hallo")
+    gate_mod._request = lambda payload: {"spans": "not-a-list"}
+    assert raises(RuntimeError, g.scan, "hallo")
+finally:
+    gate_mod._request = orig_req
+
 print("ok")
