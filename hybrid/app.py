@@ -405,7 +405,7 @@ def name_spans(gate, text: str) -> list:
     the detector took into a name ("Moretti.txt") left outside, so the bare name is what is learnt and replaced."""
     out = []
     for s, e, label in gate.scan(_spaced(text))[0]:
-        if m := _EXT.search(text[s:e]):
+        if label not in ("private_email", "private_url") and (m := _EXT.search(text[s:e])):
             e -= len(m.group())
         out.append((s, e, label))
     return out

@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install light dependencies
-        run: pip install "mcp>=1.12,<2" "pypdf>=5" "python-docx>=1.1" "rich>=13" "prompt-toolkit>=3.0" "huggingface_hub>=0.20"
+        run: pip install "mcp>=1.12,<2" "pypdf>=5" "python-docx>=1.1" "rich>=13" "prompt-toolkit>=3.0" "huggingface_hub>=0.20" "playwright>=1.50"
       - name: Core (patterns, pseudonyms, path guard, config)
         run: PYTHONPATH=. python tests/test_core.py
       - name: History, private terms and private mode
@@ -39,3 +39,5 @@ jobs:
         run: PYTHONPATH=. python tests/test_runner_tui.py
       - name: Terminal UI end to end (driven through a pseudo-terminal)
         run: PYTHONPATH=. python tests/test_tui_e2e.py
+      - name: Browser UI end to end (Playwright)
+        run: PYTHONPATH=. python tests/test_ui_e2e.py

@@ -23,5 +23,6 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
+    "playwright>=1.65.3",
     "pyarrow>=26.0.1",
 ]
