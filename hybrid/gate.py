@@ -256,6 +256,10 @@ class _Handler(socketserver.StreamRequestHandler):
             pass
 
 
+class _Server(socketserver.UnixStreamServer):
+    request_queue_size = 128  # default 5: a burst of probes or parallel scans behind one long scan was refused
+
+
 def main() -> None:
     HOME.mkdir(mode=0o700, exist_ok=True)
     os.chmod(HOME, 0o700)
@@ -269,7 +273,7 @@ def main() -> None:
             return
         SOCK.unlink(missing_ok=True)
         model = _Model()
-        with socketserver.UnixStreamServer(str(SOCK), _Handler) as server:
+        with _Server(str(SOCK), _Handler) as server:
             os.chmod(SOCK, 0o600)
             server.model, server.done, server.timeout = model, False, IDLE_SECONDS
             server.handle_timeout = lambda: setattr(server, "done", True)
