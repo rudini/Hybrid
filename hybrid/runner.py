@@ -383,7 +383,7 @@ class SessionRunner:
             if self.state["stopped"]:
                 q.put({"type": "stopped"})
             elif code:
-                err_text = ("".join(stderr_chunks) + "\n" + "".join(text_chunks)).strip()
+                err_text = ("".join(stderr_chunks) + "\n" + strip_marked("".join(text_chunks))).strip()
                 cloud = self.cfg["cloud"]
                 login_cmd = " ".join(app.CLOUD_LOGIN_CMD.get(cloud, [cloud]))
                 if app.is_auth_error(err_text):
@@ -404,10 +404,13 @@ class SessionRunner:
             else:
                 c["first"] = False
                 answer = "".join(text_chunks)
-                blocked = set(getattr(session, "_blocked_tokens", ()))
+                with session._lock:
+                    blocked = set(getattr(session, "_blocked_tokens", ()))
+                    sent_this_turn = set(getattr(session, "sent_this_turn", ()))
+                with session.pseudo._lock:
+                    values = dict(session.pseudo.value_of)
                 used = (set(_TOKEN_RE.findall(sent_q)) | {m[0] for m in _MARK_RE.findall(answer)}
-                        | set(getattr(session, "sent_this_turn", ()))) - blocked
-                values = dict(session.pseudo.value_of)
+                        | sent_this_turn) - blocked
                 self._save(conv_key, display_prompt, answer, local_only=False, cloud=str(self.cfg.get("cloud", "")),
                            model=str(self.cfg.get("cloud_model") or ""),
                            known=[[t[1:].split("_")[0], values[t]] for t in sorted(used) if t in values],
@@ -415,41 +418,63 @@ class SessionRunner:
         except Exception as exc:  # shown in the UI; the session keeps running
             q.put({"type": "error", "msg": f"{type(exc).__name__}: {exc}"})
         finally:
-            if override_roots is not None:
-                session.roots = roots
-                self.state.pop("roots", None)
-            self.state["proc"] = None
-            # Values learned this turn + any previously known tokens actually sent again this turn.
-            val_map = dict(session.pseudo.value_of)
-            sent_all = set(getattr(session, "sent", ()))
-            sent_turn = set(getattr(session, "sent_this_turn", ())) | (sent_all - sent_before)
-            pre_reg = set(getattr(session, "_pre_registered", ()))
-            new_tokens = [t for t in list(val_map)[known:] if t not in pre_reg or t in sent_turn]
-            tokens = [t for t in new_tokens + sorted(sent_turn - set(new_tokens)) if t in val_map]
-            if tokens:
-                found = getattr(session, "found_in", {})
-                q.put({
-                    "type": "privacy",
-                    "items": [[t, val_map[t], found.get(t, ""), t in sent_turn or t in sent_all] for t in tokens],
-                })
-            try:  # what this turn wrote to the audit log: the record of everything that left the Mac
-                entries = []
-                cur_size = app.AUDIT_PATH.stat().st_size
-                if cur_size < audit_at:  # rotated to audit.jsonl.1 mid-turn
-                    prev = app.AUDIT_PATH.with_name(app.AUDIT_PATH.name + ".1")
-                    if prev.is_file() and prev.stat().st_size > audit_at:
-                        with prev.open() as pf:
-                            pf.seek(audit_at)
-                            entries.extend(json.loads(line) for line in pf if line.strip())
-                    audit_at = 0
-                with app.AUDIT_PATH.open() as f:
-                    f.seek(audit_at)
-                    entries.extend(json.loads(line) for line in f if line.strip())
-                q.put({"type": "audit", "path": str(app.AUDIT_PATH), "entries": entries})
-            except (OSError, ValueError):
-                pass
-            q.put({"type": "outbox", "items": list(session.outbox)})
-            self._sink["q"] = None
-            # Release busy BEFORE putting None so the next turn immediately after EOF never gets spurious 409/busy.
-            self.busy.release()
-            q.put(None)
+            try:
+                if override_roots is not None:
+                    session.roots = roots
+                    self.state.pop("roots", None)
+                self.state["proc"] = None
+                # Values learned this turn + any previously known tokens actually sent again this turn.
+                with session.pseudo._lock:
+                    val_map = dict(session.pseudo.value_of)
+                with session._lock:
+                    sent_all = set(getattr(session, "sent", ()))
+                    sent_turn = set(getattr(session, "sent_this_turn", ())) | (sent_all - sent_before)
+                    pre_reg = set(getattr(session, "_pre_registered", ()))
+                    found = dict(getattr(session, "found_in", {}))
+                    outbox_items = list(session.outbox)
+                new_tokens = [t for t in list(val_map)[known:] if t not in pre_reg or t in sent_turn]
+                tokens = [t for t in new_tokens + sorted(sent_turn - set(new_tokens)) if t in val_map]
+                if tokens:
+                    q.put({
+                        "type": "privacy",
+                        "items": [[t, val_map[t], found.get(t, ""), t in sent_turn or t in sent_all] for t in tokens],
+                    })
+                try:  # what this turn wrote to the audit log: the record of everything that left the Mac
+                    entries = []
+                    with app._AUDIT_LOCK:
+                        cur_size = app.AUDIT_PATH.stat().st_size
+                        if cur_size < audit_at:  # rotated to audit.jsonl.1 mid-turn
+                            prev = app.AUDIT_PATH.with_name(app.AUDIT_PATH.name + ".1")
+                            if prev.is_file() and prev.stat().st_size > audit_at:
+                                with prev.open(encoding="utf-8", errors="replace") as pf:
+                                    pf.seek(audit_at)
+                                    for line in pf:
+                                        if not line.strip():
+                                            continue
+                                        try:
+                                            obj = json.loads(line)
+                                        except ValueError:
+                                            continue
+                                        if isinstance(obj, dict):
+                                            entries.append(obj)
+                            audit_at = 0
+                        with app.AUDIT_PATH.open(encoding="utf-8", errors="replace") as f:
+                            f.seek(audit_at)
+                            for line in f:
+                                if not line.strip():
+                                    continue
+                                try:
+                                    obj = json.loads(line)
+                                except ValueError:
+                                    continue
+                                if isinstance(obj, dict):
+                                    entries.append(obj)
+                    q.put({"type": "audit", "path": str(app.AUDIT_PATH), "entries": entries})
+                except OSError:
+                    pass
+                q.put({"type": "outbox", "items": outbox_items})
+            finally:
+                self._sink["q"] = None
+                # Release busy BEFORE putting None so the next turn immediately after EOF never gets spurious 409/busy.
+                self.busy.release()
+                q.put(None)

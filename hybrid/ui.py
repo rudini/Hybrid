@@ -25,7 +25,7 @@ from .runner import SessionRunner
 
 PAGE = Path(__file__).with_name("ui.html").read_text("utf-8")
 MAX_UPLOAD = 50 * 1024 * 1024
-CONV_RE = re.compile(r"[A-Za-z0-9-]{8,64}")
+CONV_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 AUDIT_SHOWN = 300
 
 
@@ -143,6 +143,7 @@ def apply_settings(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> bool
         cfg.update(cfg.pop("_network"))
     cfg.pop("local_label", None)
     was_builtin = cfg.get("local_mode") == "builtin"
+    prev_cfg = dict(cfg)
     prev_toml = path.read_text(encoding="utf-8") if path.exists() else None
     try:
         changed = _apply_settings(cfg, data, path)
@@ -159,11 +160,13 @@ def apply_settings(cfg: dict, data: dict, path: Path = core.CONFIG_PATH) -> bool
         elif was_builtin:
             localmodel.stop()
     except RuntimeError as exc:
+        cfg.clear()
+        cfg.update(prev_cfg)
         cfg["local_mode"] = "network"
-        if prev_toml is not None:
+        if prev_toml is not None and not was_builtin:
             core._write_private_file(path, prev_toml)
         else:
-            stored = dict(core.DEFAULTS) | (tomllib.loads(path.read_text()) if path.exists() else {}) | {"local_mode": "network"}
+            stored = dict(core.DEFAULTS) | (tomllib.loads(prev_toml) if prev_toml is not None else {}) | {"local_mode": "network"}
             core._write_private_file(path, "".join(f"{k} = {_toml(stored[k])}\n" for k in core.DEFAULTS if k != "local_api_key"))
         raise ValueError(str(exc)) from None
     return changed
@@ -333,11 +336,12 @@ def _apply_settings(cfg: dict, data: dict, path: Path) -> bool:
     if device and moved and not data.get("confirm_remote"):
         raise ValueError(f"REMOTE: Das Modell läuft dann auf einem anderen Gerät ({device}) und liest Ihre Dateien "
                          "ungeschwärzt. Nur speichern, wenn Sie diesem Gerät vertrauen.")
-    try:
-        core.check_local_url(merged["local_url"], cfg["allow_insecure_http"])
-    except ValueError:
-        raise ValueError("Diese Adresse ist unverschlüsseltes HTTP im Netzwerk: Ihre Dateien gingen ungeschützt dorthin. "
-                         "Nutzen Sie https, eine Tailscale-Adresse oder localhost.") from None
+    if merged.get("local_mode") != "builtin" or merged["local_url"]:
+        try:
+            core.check_local_url(merged["local_url"], cfg["allow_insecure_http"])
+        except ValueError:
+            raise ValueError("Diese Adresse ist unverschlüsseltes HTTP im Netzwerk: Ihre Dateien gingen ungeschützt dorthin. "
+                             "Nutzen Sie https, eine Tailscale-Adresse oder localhost.") from None
     # The key goes to .env (an older key from config.toml moves there too); config.toml is rewritten from the
     # known keys without it, so comments in it are lost. CLI overrides of this run are not saved.
     stored = dict(core.DEFAULTS) | (tomllib.loads(path.read_text()) if path.exists() else {}) | new
@@ -394,13 +398,20 @@ def test_local(cfg: dict, data: dict) -> dict:
     key = str(data.get("local_api_key") or (net["local_api_key"] if url == net["local_url"] else ""))
     try:
         core.check_local_url(url, cfg["allow_insecure_http"])
+    except ValueError:  # not the raw text: it echoes the typed address and names a hidden setting
+        return {"ok": False, "error": "INSECURE"}
+    try:
         req = urllib.request.Request(url.rstrip("/") + "/models", headers={"Authorization": f"Bearer {key}"} if key else {})
         opener = urllib.request.build_opener(_NoRedirect)
         with opener.open(req, timeout=5) as r:
-            models = [m.get("id", "") for m in json.load(r).get("data", [])]
+            payload = json.load(r)
+        if not isinstance(payload, dict):
+            return {"ok": False, "error": "Unerwartete Antwort vom lokalen Server (kein JSON-Objekt)."}
+        raw_models = payload.get("data")
+        models = [m.get("id", "") for m in raw_models if isinstance(m, dict)] if isinstance(raw_models, list) else []
         return {"ok": True, "models": [m for m in models if m]}
-    except ValueError:  # not the raw text: it echoes the typed address and names a hidden setting
-        return {"ok": False, "error": "INSECURE"}
+    except ValueError as exc:
+        return {"ok": False, "error": f"Ungültige Antwort oder URL: {exc}"}
     except OSError as exc:
         return {"ok": False, "error": str(getattr(exc, "reason", exc))}
 
@@ -524,7 +535,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                         continue
                 return self._json({"path": str(app.AUDIT_PATH), "entries": entries[::-1], "total": len(lines)})
             if path == "/info":  # which folders the tools can see; shown on this Mac only
-                found = session._files("**/*") if hasattr(session, "_files") else []
+                found = [x for x in (session._files("**/*") if hasattr(session, "_files") else []) if not x[0].is_relative_to(uploads)]
                 return self._json({"folders": [{"name": r.name, "path": str(r)} for r in runner.state.get("roots", session.roots) if r != uploads],
                                    "files": len(found), "capped": len(found) >= 500,
                                    "local_host": core.remote_host(cfg["local_url"]),
@@ -690,7 +701,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                     p = Path(str(data["path"])).expanduser().resolve()
                     if connect and p not in started_with:  # a launch folder was chosen at start; others are checked
                         p = folder_ok(p)
-                except (ValueError, KeyError, subprocess.TimeoutExpired) as exc:
+                except (ValueError, KeyError, OSError, subprocess.TimeoutExpired) as exc:
                     return self._json({"error": str(exc) or "Ungültiger Ordner."}, 400)
                 if not runner.busy.acquire(blocking=False):
                     return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)

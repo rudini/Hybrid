@@ -36,13 +36,17 @@ AUDIT_TOOL: dict[str, dict[str, str]] = {
            "ask_local_withheld": "Lokales Ergebnis zurückgehalten", "WebSearch": "Suchbegriff an Suchmaschine",
            "WebFetch": "Webseite abgerufen", "local_read": "Datei an lokales Modell", "local_image": "Bild an lokales Modell",
            "local_search": "Suche des lokalen Modells", "local_task": "Auftrag an lokales Modell",
-           "recap": "Kontext aus gespeichertem Gespräch an Cloud"},
+           "recap": "Kontext aus gespeichertem Gespräch an Cloud",
+           "external": "Externes MCP-Tool an Cloud", "external_withheld": "Externes MCP-Ergebnis zurückgehalten",
+           "mcp_call": "Aufruf an externen MCP-Server"},
     "en": {"prompt": "Your question to cloud", "read_file": "File to cloud", "read_file_unchecked": "File to cloud, unchecked",
            "list_files": "File name list to cloud", "ask_local": "Local model result to cloud",
            "ask_local_withheld": "Local result withheld", "WebSearch": "Search term to search engine",
            "WebFetch": "Web page fetched", "local_read": "File to local model", "local_image": "Image to local model",
            "local_search": "Local model search", "local_task": "Task to local model",
-           "recap": "Context from a saved conversation to the cloud"},
+           "recap": "Context from a saved conversation to the cloud",
+           "external": "External MCP tool to cloud", "external_withheld": "External MCP result withheld",
+           "mcp_call": "Call to external MCP server"},
 }
 
 COMMANDS: dict[str, dict[str, str]] = {

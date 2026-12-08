@@ -948,4 +948,71 @@ with tempfile.TemporaryDirectory() as td_reg:
     finally:
         ui.apply_settings = orig_apply
 
+    # B14: Symlink pointing to always_local file is still blocked in remote search/list_files & _protect_name
+    steuern_dir = reg_root / "Steuern"
+    steuern_dir.mkdir()
+    secret_tax = steuern_dir / "lohn_secret.txt"
+    secret_tax.write_text("Geheimgehalt 123456", encoding="utf-8")
+    alias_link = reg_root / "alias_harmless.txt"
+    alias_link.symlink_to(secret_tax)
+    s_sym = app.Session(
+        {**core.DEFAULTS, "local_url": "https://mac-mini.tail1.ts.net/v1", "always_local": ["Steuern/*"]},
+        [reg_root],
+        FakeGate(),
+    )
+    assert "alias_harmless.txt" not in s_sym._local_tool("list_files", {"pattern": "**/*"})
+    assert "Geheimgehalt" not in s_sym._local_tool("search", {"pattern": "Geheimgehalt"})
+
+    # B15: Pre-registered token is still added to _blocked_tokens when encountered as always_local
+    tok_pre = s_sym.pseudo.register("file", "lohn_secret")
+    assert tok_pre not in s_sym._blocked_tokens
+    s_sym._protect_name(secret_tax)
+    assert tok_pre in s_sym._blocked_tokens
+
+    # B16: read_text rejects FIFO / non-regular files instead of hanging
+    fifo_p = reg_root / "hang.fifo"
+    os.mkfifo(fifo_p)
+    try:
+        app.read_text(fifo_p)
+        assert False, "FIFO should raise ValueError"
+    except ValueError:
+        pass
+
+    # B17: _strip_jpeg_metadata and _strip_png_metadata fail closed on malformed/truncated data
+    for bad_fn, bad_bytes in (
+        (app._strip_jpeg_metadata, b"\xff\xd8\x00\x01garbage"),
+        (app._strip_png_metadata, b"\x89PNG\r\n\x1a\n\x00\x00\x00\xffIHDRshort"),
+    ):
+        try:
+            bad_fn(bad_bytes)
+            assert False, f"{bad_fn.__name__} should fail closed"
+        except ValueError:
+            pass
+
+    # B18: gate.clean tolerates out-of-bounds / empty spans without IndexError
+    from hybrid import gate as gate_mod
+    ch, cf = gate_mod.clean("abc", [], [(3, 3, "private_person"), (0, 10, "private_person"), (-1, 2, "private_person")])
+    assert ch == [] and cf == []
+
+    # B19: ui.CONV_RE matches underscore IDs like history.CONV_ID_RE, and test_local reports non-JSON cleanly (not INSECURE)
+    assert ui.CONV_RE.fullmatch("conv_2026_abc123")
+    class _HtmlResp:
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read(self): return b"<html>bad gateway</html>"
+    class _HtmlOpener:
+        def open(self, req, timeout=5): return _HtmlResp()
+    ui.urllib.request.build_opener = lambda *a: _HtmlOpener()
+    try:
+        res_html = ui.test_local(core.DEFAULTS, {"local_url": "http://127.0.0.1:1234/v1"})
+        assert not res_html["ok"] and res_html["error"] != "INSECURE", res_html
+    finally:
+        ui.urllib.request.build_opener = orig_opener
+
+    # B20: TUI /history rm with invalid index prints error instead of falling through to list
+    buf_reg.seek(0)
+    buf_reg.truncate(0)
+    assert t_sp.handle_command("/history rm 999 yes") is True
+    assert "999" not in buf_reg.getvalue() and len(buf_reg.getvalue().strip()) > 0
+
 print("ok")

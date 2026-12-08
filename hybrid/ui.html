@@ -1011,11 +1011,17 @@ let linkless = false;  // private mode: the answer has no placeholders, so a lin
 // inside a link target a marked value (it may hold spaces or brackets) becomes its placeholder before the link is cut out
 const safeLinks = (s) => s.replace(/\]\(<?https?:\/\/(?:[^]*|[^\s)])*/g, tokens);
 function inline(s) {
-  if (linkless) return marks(esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*(?!\s)(.+?)\*\*(?!\*)/g, "<strong>$1</strong>").replace(/(^|[^*\w])\*(?![\s*])([^*]+?)\*(?![*\w])/g, "$1<em>$2</em>"));
-  return marks(esc(safeLinks(s))
+  const fmt = (x) => x
     .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*(?!\s)(.+?)\*\*(?!\*)/g, "<strong>$1</strong>").replace(/(^|[^*\w])\*(?![\s*])([^*]+?)\*(?![*\w])/g, "$1<em>$2</em>")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => `<a class="cite" href="${tokens(u)}" target="_blank" rel="noopener noreferrer">${t}</a>`));
+    .replace(/\*\*(?!\s)(.+?)\*\*(?!\*)/g, "<strong>$1</strong>")
+    .replace(/(^|[^*\w])\*(?![\s*])([^*]+?)\*(?![*\w])/g, "$1<em>$2</em>");
+  if (linkless) return marks(fmt(esc(s)));
+  const links = [];
+  const withPlaceholders = esc(safeLinks(s)).replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => {
+    const idx = links.push(`<a class="cite" href="${tokens(u)}" target="_blank" rel="noopener noreferrer">${fmt(t)}</a>`) - 1;
+    return `\uE005L${idx}\uE006`;
+  });
+  return marks(fmt(withPlaceholders).replace(/\uE005L(\d+)\uE006/g, (_, i) => links[Number(i)]));
 }
 
 // shortcut: minimal Markdown (paragraphs, headings, lists, tables, code, links, bold). Swap in a vetted renderer
@@ -1029,6 +1035,7 @@ function md(src) {
   const endTable = () => {
     if (!table) return;
     const [head, ...rows] = table.filter((r) => !/^\s*\|?\s*:?-{2,}/.test(r));
+    if (!head) { table = null; return; }
     // a column of amounts, counts or percentages is set flush right in tabular figures, so the digits line up
     const text = (r) => r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => plain(c).replace(/[*`]/g, "").trim());
     const isNum = (c) => c === "" || c === "–" || c === "-" || /^(?:(?:CHF|EUR|USD|Fr\.)\s*|[€$£])?[+\-–−]?\d[\d'’.,\s]*(?:\s*(?:%|CHF|EUR|USD|Fr\.|Mio\.?|Mrd\.?|[€$£]))?$/i.test(c);
@@ -1614,7 +1621,7 @@ async function ask(question, note = "") {
       else if (ev.type === "log") { if (!gateStatus(ev.msg) && /not reachable|error|Fehler/i.test(ev.msg)) t.fail(ev.msg); else t.gate(ev.msg); }
       else if (ev.type === "error") {
         how = "Fehler."; ended = true;
-        if (ev.auth_required) t.authAlert(ev.cloud || CLOUD.split(" ")[0], ev.login_cmd || "");
+        if (ev.auth_required) t.authAlert((ev.cloud || CLOUD.split(" ")[0]).toLowerCase(), ev.login_cmd || "");
         else if (/local model not reachable/.test(ev.msg || "")) t.fail(ev.msg);
         else t.alert(L("Das hat nicht geklappt", "That did not work"), srv(ev.msg), null, /Code/.test(ev.msg));
       }
@@ -1643,8 +1650,8 @@ async function ask(question, note = "") {
       `${err.message} – ${L("im Terminal", "in the terminal")}: hybrid --ui`, false);
     if (!busyElsewhere) checkLocal();
   } finally {
-    t.done(raw, how);
     setRunning(false);
+    try { t.done(raw, how); } catch (e) { console.error(e); }
     loadHistory();
     $("q").focus();
   }
@@ -1652,15 +1659,22 @@ async function ask(question, note = "") {
 
 let attached = [];
 async function upload(files) {
+  const targetConv = conv;
   for (const f of files) {
+    if (conv !== targetConv) break;
     const chip = document.createElement("span"); chip.className = "filechip"; chip.innerHTML = ICON.file; chip.append(f.name + " …");
     $("attached").append(chip);
     try {
-      const res = await fetch(`/upload?t=${encodeURIComponent(TOKEN)}&conv=${conv}&name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
+      const res = await fetch(`/upload?t=${encodeURIComponent(TOKEN)}&conv=${targetConv}&name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
       if (!res.ok) throw new Error(res.status === 400 ? L("zu gross (max. 50 MB) oder ungültig", "too large (max. 50 MB) or invalid") : `${L("Fehler", "Error")} ${res.status}`);
-      const r = await res.json(); attached.push(r.name); chip.lastChild.textContent = r.name; loadInfo();
+      const r = await res.json();
+      if (conv !== targetConv) { chip.remove(); continue; }
+      attached.push(r.name); chip.lastChild.textContent = r.name; loadInfo();
       say(L(`${r.name} hinzugefügt.`, `${r.name} added.`));
-    } catch (err) { chip.lastChild.textContent = `${f.name}: ${err.message}`; chip.style.color = "var(--warn)"; say(`${f.name}: ${err.message}`); }
+    } catch (err) {
+      if (conv !== targetConv) { chip.remove(); continue; }
+      chip.lastChild.textContent = `${f.name}: ${err.message}`; chip.style.color = "var(--warn)"; say(`${f.name}: ${err.message}`);
+    }
   }
   $("q").focus();
 }
@@ -1950,10 +1964,16 @@ function extRow(name, info, onEdit, onDelete, onTest) {
     const t = document.createElement("button"); t.type = "button"; t.className = "btn"; t.textContent = L("Testen", "Test");
     t.onclick = async () => {
       t.disabled = true; out.className = "msg"; out.textContent = L("Verbinde …", "Connecting …");
-      const r = await (await api("/extensions/test", { name })).json();
-      t.disabled = false;
-      if (r.error) { out.className = "msg bad"; out.textContent = L("Fehler: ", "Error: ") + r.error; }
-      else { out.className = "msg ok"; out.textContent = L(`Verbunden · ${r.tools.length} Tools: `, `Connected · ${r.tools.length} tools: `) + r.tools.join(", "); }
+      try {
+        const res = await api("/extensions/test", { name });
+        const r = await res.json();
+        if (r.error) { out.className = "msg bad"; out.textContent = L("Fehler: ", "Error: ") + r.error; }
+        else { out.className = "msg ok"; out.textContent = L(`Verbunden · ${r.tools.length} Tools: `, `Connected · ${r.tools.length} tools: `) + r.tools.join(", "); }
+      } catch (err) {
+        out.className = "msg bad"; out.textContent = L("Fehler: ", "Error: ") + (err?.message || L("Verbindung fehlgeschlagen", "Connection failed"));
+      } finally {
+        t.disabled = false;
+      }
     };
     row.append(t);
   }
@@ -2111,8 +2131,11 @@ $("openaudit").addEventListener("click", async () => {
 $("closeaudit").addEventListener("click", () => $("auditdlg").close());
 $("clearaudit").addEventListener("click", async () => {
   if (!confirm(L("Das ganze Protokoll dessen, was diesen Mac verlassen hat, wirklich löschen?", "Really delete the entire audit log of what left this Mac?"))) return;
-  const r = await api("/audit/clear", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-  if (r.ok) $("auditlist").innerHTML = `<p class="note">${L("Das Protokoll ist leer.", "The audit log is empty.")}</p>`;
+  try {
+    const r = await api("/audit/clear", {});
+    if (r.ok) $("auditlist").innerHTML = `<p class="note">${L("Das Protokoll ist leer.", "The audit log is empty.")}</p>`;
+    else { const e = await r.json().catch(() => ({})); say(e.error || L("Konnte nicht gelöscht werden.", "Could not be cleared.")); }
+  } catch { say(L("Konnte nicht gelöscht werden.", "Could not be cleared.")); }
 });
 
 // folders: connect or disconnect with one click; the panel says what hybrid may read

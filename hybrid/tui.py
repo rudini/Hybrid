@@ -137,31 +137,34 @@ class _EscWatcher:
         if self._fd is None:
             return False
         try:
-            r, _, _ = select.select([self._fd], [], [], 0)
-            if not r:
-                return False
-            ch = os.read(self._fd, 1)
-            if ch != b"\x1b":
-                self.typed += ch
-                return False
-            # Distinguish bare Esc from arrow/escape sequences (CSI bytes follow immediately within ~20ms).
-            r2, _, _ = select.select([self._fd], [], [], 0.025)
-            if r2:
-                b1 = os.read(self._fd, 1)
-                if b1 == b"[":  # CSI sequence: terminates at final byte 0x40..0x7E
-                    for _ in range(16):
+            while True:
+                r, _, _ = select.select([self._fd], [], [], 0)
+                if not r:
+                    return False
+                ch = os.read(self._fd, 1)
+                if not ch:
+                    return False
+                if ch != b"\x1b":
+                    self.typed += ch
+                    continue
+                # Distinguish bare Esc from arrow/escape sequences (CSI bytes follow immediately within ~20ms).
+                r2, _, _ = select.select([self._fd], [], [], 0.025)
+                if r2:
+                    b1 = os.read(self._fd, 1)
+                    if b1 == b"[":  # CSI sequence: terminates at final byte 0x40..0x7E
+                        for _ in range(16):
+                            r3, _, _ = select.select([self._fd], [], [], 0.01)
+                            if not r3:
+                                break
+                            bx = os.read(self._fd, 1)
+                            if not bx or 0x40 <= bx[0] <= 0x7E:
+                                break
+                    elif b1 == b"O":  # SS3 sequence (e.g. F1-F4 / application arrows): 1 more byte
                         r3, _, _ = select.select([self._fd], [], [], 0.01)
-                        if not r3:
-                            break
-                        bx = os.read(self._fd, 1)
-                        if not bx or 0x40 <= bx[0] <= 0x7E:
-                            break
-                elif b1 == b"O":  # SS3 sequence (e.g. F1-F4 / application arrows): 1 more byte
-                    r3, _, _ = select.select([self._fd], [], [], 0.01)
-                    if r3:
-                        os.read(self._fd, 1)
-                return False
-            return True
+                        if r3:
+                            os.read(self._fd, 1)
+                    continue
+                return True
         except OSError:
             return False
 
@@ -507,11 +510,11 @@ class TuiApp:
                     stdin=subprocess.DEVNULL, cwd=tempfile.gettempdir(), env=app._clean_env(),
                 )
                 if r.returncode == 0:
-                    parsed = _parse_cli_models(cloud, r.stdout)
-                    if parsed:
-                        self._model_cache[cloud] = parsed
+                    self._model_cache[cloud] = _parse_cli_models(cloud, r.stdout)
+                else:
+                    self._model_cache[cloud] = []
             except (OSError, subprocess.TimeoutExpired):
-                pass
+                self._model_cache[cloud] = []
             finally:
                 self._model_fetching.discard(cloud)
 
@@ -655,6 +658,7 @@ class TuiApp:
                 segment_text = ""
 
         resume_status()
+        esc: _EscWatcher | None = None
         try:
             with _EscWatcher() as esc:
                 while True:
@@ -810,7 +814,7 @@ class TuiApp:
         finally:
             pause_status()
             flush_live()
-            self.typeahead = _typeahead(bytes(esc.typed))
+            self.typeahead = _typeahead(bytes(esc.typed)) if esc is not None else ""
 
         self._print_turn_footer(is_local_only, had_error=had_error, was_stopped=stopped, had_unchecked=had_unchecked)
 
@@ -937,7 +941,7 @@ class TuiApp:
                 try:
                     ui.apply_settings(self.cfg, {"strict_privacy": on})
                 except (ValueError, OSError) as exc:
-                    self.console.print(Text(f"Fehler: {exc}", style="red"))
+                    self.console.print(Text(f"{self.t('error_title')}: {_safe(exc)}\n", style="red"))
                     return True
                 self.console.print(self.t("strict_on_saved") if on else self.t("strict_off_saved"))
             else:
@@ -1028,6 +1032,9 @@ class TuiApp:
             return True
 
         if cmd == "/new":
+            if self.runner.busy.locked():
+                self.console.print(Text(self.t("busy_err"), style="red"))
+                return True
             self.runner.reset_session()
             self.conv_id = f"tui-{uuid.uuid4().hex[:12]}"
             self.fetch_locked = False
@@ -1143,9 +1150,14 @@ class TuiApp:
                     if not raw.strip():
                         continue
                     try:
-                        entries.append(json.loads(raw))
+                        obj = json.loads(raw)
                     except ValueError:
                         bad_lines += 1
+                        continue
+                    if not isinstance(obj, dict):
+                        bad_lines += 1
+                        continue
+                    entries.append(obj)
                 title = f"Audit-Log ({app.AUDIT_PATH})" if self.lang == "de" else f"Audit Log ({app.AUDIT_PATH})"
                 if len(all_lines) > limit:
                     title += " · " + self.t("audit_cut", n=limit, total=len(all_lines))
@@ -1165,7 +1177,10 @@ class TuiApp:
                     paths = "…" + paths[-69:]
                 tool = str(e.get("tool", ""))
                 host = _safe(e.get("host") or ("Web" if tool in ("WebSearch", "WebFetch") else "Cloud"))
-                n_out = int(e.get("chars_out", 0))
+                try:
+                    n_out = int(e.get("chars_out") or 0)
+                except (TypeError, ValueError):
+                    n_out = 0
                 size_str = (f"{round(n_out / 1024)} KB" if n_out >= 1024 else f"{n_out} B") if e.get("tool") == "local_image" else str(n_out)
                 tbl.add_row(
                     Text(_safe(e.get("ts", ""))),
@@ -1186,24 +1201,53 @@ class TuiApp:
                 if not sure:
                     self.console.print(self.t("history_clear_confirm"))
                     return True
+                if self.runner.busy.locked():
+                    self.console.print(Text(self.t("busy_err"), style="red"))
+                    return True
                 n_del = history.clear_history()
-                self.runner.convs.clear()
+                self.runner.reset_session()
+                self.conv_id = f"tui-{uuid.uuid4().hex[:12]}"
+                self.fetch_locked = False
+                self.detected_cloud_model = ""
+                self.last_privacy = []
+                self.last_outbox = []
+                self.last_audit = []
                 self._history_cache = (0.0, [])
                 self.console.print(self.t("history_cleared", n=n_del))
                 return True
             convs = history.list_conversations(limit=25, max_age_days=self.cfg.get("history_days") or None)
-            if sub_parts and sub_parts[0].lower() in ("delete", "del", "rm") and len(sub_parts) > 1 and sub_parts[1].isdigit():
-                idx = int(sub_parts[1]) - 1
-                if 0 <= idx < len(convs):
-                    if not sure:
-                        self.console.print(self.t("history_rm_confirm", n=idx + 1))
-                        return True
-                    cid = convs[idx]["id"]
-                    history.delete_conversation(cid)
-                    self.runner.convs.pop(cid, None)
-                    self.console.print(self.t("history_deleted", n=idx + 1))
+            if sub_parts and sub_parts[0].lower() in ("delete", "del", "rm"):
+                if len(sub_parts) < 2 or not sub_parts[1].isdigit():
+                    self.console.print(self.t("history_bad_number"))
                     return True
+                idx = int(sub_parts[1]) - 1
+                if not (0 <= idx < len(convs)):
+                    self.console.print(self.t("history_bad_number"))
+                    return True
+                if not sure:
+                    self.console.print(self.t("history_rm_confirm", n=idx + 1))
+                    return True
+                cid = convs[idx]["id"]
+                if cid == self.conv_id and self.runner.busy.locked():
+                    self.console.print(Text(self.t("busy_err"), style="red"))
+                    return True
+                history.delete_conversation(cid)
+                self.runner.convs.pop(cid, None)
+                self._history_cache = (0.0, [])
+                if cid == self.conv_id:
+                    self.runner.reset_session()
+                    self.conv_id = f"tui-{uuid.uuid4().hex[:12]}"
+                    self.fetch_locked = False
+                    self.detected_cloud_model = ""
+                    self.last_privacy = []
+                    self.last_outbox = []
+                    self.last_audit = []
+                self.console.print(self.t("history_deleted", n=idx + 1))
+                return True
             if sub_parts and sub_parts[0].isdigit():
+                if self.runner.busy.locked():
+                    self.console.print(Text(self.t("busy_err"), style="red"))
+                    return True
                 idx = int(sub_parts[0]) - 1
                 if not (0 <= idx < len(convs)):
                     self.console.print(self.t("history_bad_number"))
@@ -1294,7 +1338,11 @@ class TuiApp:
                     return True
             else:
                 # Allow unquoted paths containing spaces (e.g. /add ~/Documents/Steuern 2025)
-                if not Path(raw_path).expanduser().exists():
+                try:
+                    exists = Path(raw_path).expanduser().exists()
+                except OSError:
+                    exists = False
+                if not exists:
                     try:
                         parsed = shlex.split(raw_path)
                         if parsed:
@@ -1308,7 +1356,7 @@ class TuiApp:
                 if p not in self.session.roots:
                     self.session.roots.append(p)
                 self.console.print(Text(self.t("add_done", path=_safe(p)), style=SAFE))
-            except ValueError as exc:
+            except (ValueError, OSError) as exc:
                 self.console.print(Text(f"{_safe(exc)}\n", style="red"))
             return True
 
@@ -1326,14 +1374,17 @@ class TuiApp:
             target = None
             needle = candidates[0]
             for cand in candidates:
-                resolved_cand = str(Path(cand).expanduser().resolve())
+                try:
+                    resolved_cand = str(Path(cand).expanduser().resolve())
+                except OSError:
+                    resolved_cand = ""
                 target = next(
                     (
                         r for r in self.session.roots
                         if r.name == cand
                         or self._folder_label(r) == cand
                         or ui.SHOWN_NAME.get(r.name, r.name) == cand
-                        or str(r) == resolved_cand
+                        or (resolved_cand and str(r) == resolved_cand)
                     ),
                     None,
                 )
@@ -1369,6 +1420,9 @@ class TuiApp:
             if not shutil.which(app.CLOUD_BINARY[new_cloud]):
                 self.console.print(Text(self.t("not_installed", bin=app.CLOUD_BINARY[new_cloud]), style="red"))
                 return True
+            if self.runner.busy.locked():
+                self.console.print(Text(self.t("busy_err"), style="red"))
+                return True
             self.cfg["cloud"] = new_cloud
             self.cfg["cloud_model"] = new_model
             self.detected_cloud_model = ""
@@ -1382,7 +1436,7 @@ class TuiApp:
                 try:
                     ui.apply_settings(self.cfg, {"cloud": new_cloud, "cloud_model": new_model})
                 except (ValueError, OSError) as exc:
-                    self.console.print(Text(f"Fehler: {exc}", style="red"))
+                    self.console.print(Text(f"{self.t('error_title')}: {_safe(exc)}\n", style="red"))
                     save = False
             m_info = f" ({_esc(new_model)})" if new_model else ""
             self.console.print(self.t("cloud_switched_saved" if save else "cloud_switched", cloud=_esc(new_cloud), model=m_info))
@@ -1465,7 +1519,9 @@ class TuiApp:
                     now = time.monotonic()
                     ts, cached_convs = tui_ref._history_cache
                     if now - ts > 2.0:
-                        cached_convs = history.list_conversations(limit=10)
+                        cached_convs = history.list_conversations(
+                            limit=10, max_age_days=tui_ref.cfg.get("history_days") or None
+                        )
                         tui_ref._history_cache = (now, cached_convs)
                     h_parts = rest.split()
                     if h_parts and h_parts[0].lower() == "clear" and (len(h_parts) > 1 or rest.endswith(" ")):
@@ -1688,8 +1744,11 @@ class TuiApp:
                     if not line:
                         continue
                     if self._is_slash_command(line):
-                        if not self.handle_command(line):
-                            break
+                        try:
+                            if not self.handle_command(line):
+                                break
+                        except KeyboardInterrupt:
+                            self.console.print()
                         continue
                     self.run_turn(line)
         finally:

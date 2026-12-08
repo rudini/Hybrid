@@ -52,19 +52,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         guard var comps = URLComponents(url: backendURL, resolvingAgainstBaseURL: false) else { return }
         comps.path = "/folders"
         guard let postURL = comps.url else { return }
-        let group = DispatchGroup()
-        for folder in folders {
-            group.enter()
+        func sendNext(_ idx: Int) {
+            if idx >= folders.count {
+                DispatchQueue.main.async { [weak self] in
+                    self?.window.makeKeyAndOrderFront(nil)
+                    self?.webView.evaluateJavaScript("if (typeof loadFolders === 'function') loadFolders(); if (typeof loadInfo === 'function') loadInfo();")
+                }
+                return
+            }
             var req = URLRequest(url: postURL)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = try? JSONSerialization.data(withJSONObject: ["path": folder, "connect": true])
-            URLSession.shared.dataTask(with: req) { _, _, _ in group.leave() }.resume()
+            req.httpBody = try? JSONSerialization.data(withJSONObject: ["path": folders[idx], "connect": true])
+            URLSession.shared.dataTask(with: req) { _, _, _ in
+                sendNext(idx + 1)
+            }.resume()
         }
-        group.notify(queue: .main) { [weak self] in
-            self?.window.makeKeyAndOrderFront(nil)
-            self?.webView.evaluateJavaScript("if (typeof loadFolders === 'function') loadFolders(); if (typeof loadInfo === 'function') loadInfo();")
-        }
+        sendNext(0)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -238,25 +242,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             "/usr/sbin",
             "/sbin",
         ]
-        let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+        let rawShell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+        let shellName = URL(fileURLWithPath: rawShell).lastPathComponent
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: shell)
-        p.arguments = ["-l", "-c", "printf %s \"$PATH\""]
+        if shellName == "fish" {
+            p.executableURL = URL(fileURLWithPath: rawShell)
+            p.arguments = ["-l", "-c", "string join : $PATH"]
+        } else if shellName == "zsh" || shellName == "bash" || shellName == "sh" {
+            p.executableURL = URL(fileURLWithPath: rawShell)
+            p.arguments = ["-l", "-c", "printf %s \"$PATH\""]
+        } else {
+            p.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            p.arguments = ["-l", "-c", "printf %s \"$PATH\""]
+        }
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
         var discovered = ""
         do {
             try p.run()
+            var outputData = Data()
             let group = DispatchGroup()
             group.enter()
             DispatchQueue.global().async {
+                outputData = pipe.fileHandleForReading.readDataToEndOfFile()
                 p.waitUntilExit()
                 group.leave()
             }
             if group.wait(timeout: .now() + 2.0) == .success {
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                discovered = String(data: data, encoding: .utf8) ?? ""
+                discovered = String(data: outputData, encoding: .utf8) ?? ""
             } else {
                 p.terminate()
             }
@@ -294,7 +308,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     private func startBackend() {
         launchGeneration += 1
         let gen = launchGeneration
-        let initialDirs = self.extraDirs
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
             let shellPath = self.resolveShellPath()
@@ -309,6 +322,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                     return
                 }
 
+                let initialDirs = self.extraDirs
                 let proc = Process()
                 proc.executableURL = exe
                 var args = ["--ui", "--no-open", "--no-cwd", "--exit-with-parent"]  // no folder is connected until the user picks one
@@ -337,6 +351,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                     guard let self = self else { return }
                     let chunk = handle.availableData
                     if chunk.isEmpty {
+                        if !buffer.isEmpty, let line = String(data: buffer, encoding: .utf8) {
+                            buffer.removeAll()
+                            DispatchQueue.main.async {
+                                guard gen == self.launchGeneration else { return }
+                                self.handleBackendLine(line)
+                            }
+                        }
                         handle.readabilityHandler = nil
                         return
                     }

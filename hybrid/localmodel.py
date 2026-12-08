@@ -171,6 +171,15 @@ def start(repo: str = "") -> None:
     _write_private_file(STATE, json.dumps({"pid": proc.pid, "port": port, "key": key, "repo": tier["repo"], "ctx": ctx}))
 
 
+def _is_our_localmodel_pid(pid: int) -> bool:
+    """Confirm a PID is still a `hybrid.localmodel` process (guards against PID reuse while downloading/loading)."""
+    try:
+        r = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=2)
+        return r.returncode == 0 and "hybrid.localmodel" in r.stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def stop() -> None:
     global _proc
     st = _state()
@@ -188,8 +197,8 @@ def stop() -> None:
                 _proc.kill()
             _proc.wait(timeout=2)
         _proc = None
-    elif st and _pid_alive(st.get("pid")) and _health(st) is not None:
-        # Only signal a PID from state if the authenticated health check confirms it is still our server (no PID reuse).
+    elif st and _pid_alive(st.get("pid")) and (_health(st) is not None or _is_our_localmodel_pid(st["pid"])):
+        # Signal a PID from state only when health check or command line confirms it is still our server (no PID reuse).
         try:
             os.killpg(st["pid"], signal.SIGTERM)
         except (ProcessLookupError, PermissionError, OSError):
@@ -231,6 +240,8 @@ def _serve(repo: str, rev: str, port: str, ctx: str) -> int:
         path = snapshot_download(repo, revision=rev, local_files_only=True)
     except Exception:
         path = snapshot_download(repo, revision=rev)
+    if os.getppid() != parent:
+        return 0
     child = subprocess.Popen([sys.executable, "-m", "mlx_vlm.server", "--model", path, "--host", "127.0.0.1",
                               "--port", port, "--max-kv-size", ctx])
     stopping = False

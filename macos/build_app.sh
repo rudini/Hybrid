@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 MACOS_DIR="$ROOT_DIR/macos"
 OUT_APP="${1:-$ROOT_DIR/dist/Veilo.app}"
+[[ "$OUT_APP" == *.app ]] || { echo "OUT_APP must end with .app: $OUT_APP" >&2; exit 1; }
 CONTENTS="$OUT_APP/Contents"
 
 echo "Building Veilo.app -> $OUT_APP"
@@ -12,7 +13,8 @@ mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 
 # 1. Compile native Swift wrapper (Cocoa + WebKit)
 SWIFT_CACHE="$(mktemp -d /tmp/hybrid-swift-cache.XXXXXX)"
-trap 'rm -rf "$SWIFT_CACHE"' EXIT
+ICONSET_PARENT=""
+trap 'rm -rf "$SWIFT_CACHE" ${ICONSET_PARENT:+"$ICONSET_PARENT"}' EXIT
 swiftc -O \
   -module-cache-path "$SWIFT_CACHE" \
   -framework Cocoa \
@@ -37,6 +39,9 @@ if command -v rsvg-convert >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&
 fi
 
 # 3. Write Info.plist with project path and local loopback networking permission
+ROOT_DIR_XML="${ROOT_DIR//&/&amp;}"
+ROOT_DIR_XML="${ROOT_DIR_XML//</&lt;}"
+ROOT_DIR_XML="${ROOT_DIR_XML//>/&gt;}"
 cat > "$CONTENTS/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -52,7 +57,7 @@ cat > "$CONTENTS/Info.plist" <<EOF
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleVersion</key><string>1</string>
 $ICON_TAG
-  <key>HybridProjectDir</key><string>$ROOT_DIR</string>
+  <key>HybridProjectDir</key><string>$ROOT_DIR_XML</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAppTransportSecurity</key>

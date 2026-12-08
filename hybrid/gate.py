@@ -5,6 +5,7 @@ The first `hybrid` call starts it; it exits after IDLE_SECONDS without a request
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import socket
@@ -36,11 +37,12 @@ IDLE_SECONDS = 3600
 
 def _request(payload: dict) -> dict:
     with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(120)
         s.connect(str(SOCK))
-        f = s.makefile("rwb")
-        f.write(json.dumps(payload).encode() + b"\n")
-        f.flush()
-        return json.loads(f.readline())
+        with s.makefile("rwb") as f:
+            f.write(json.dumps(payload).encode() + b"\n")
+            f.flush()
+            return json.loads(f.readline())
 
 
 def _alive() -> bool:
@@ -115,6 +117,8 @@ def clean(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], l
     # subword glitches ("ühr" inside "Geschäftsführer"), and expand a 1-letter-clipped person start ("erd" -> "Gerd").
     merged: list[Span] = []
     for s, e, label in split_long(text, found):
+        if not (0 <= s < e <= len(text)):
+            continue
         if merged and merged[-1][2] == label and merged[-1][1] == s and s > 0 and text[s - 1].isalpha() and text[s].isalpha():
             merged[-1] = (merged[-1][0], e, label)
         else:
@@ -230,17 +234,25 @@ class _Handler(socketserver.StreamRequestHandler):
 def main() -> None:
     HOME.mkdir(mode=0o700, exist_ok=True)
     os.chmod(HOME, 0o700)
-    if _alive():
-        return
-    SOCK.unlink(missing_ok=True)
-    model = _Model()
-    with socketserver.UnixStreamServer(str(SOCK), _Handler) as server:
-        os.chmod(SOCK, 0o600)
-        server.model, server.done, server.timeout = model, False, IDLE_SECONDS
-        server.handle_timeout = lambda: setattr(server, "done", True)
-        while not server.done:
-            server.handle_request()
-    SOCK.unlink(missing_ok=True)
+    lock_fd = os.open(str(HOME / "gate.lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        if _alive():
+            return
+        SOCK.unlink(missing_ok=True)
+        model = _Model()
+        with socketserver.UnixStreamServer(str(SOCK), _Handler) as server:
+            os.chmod(SOCK, 0o600)
+            server.model, server.done, server.timeout = model, False, IDLE_SECONDS
+            server.handle_timeout = lambda: setattr(server, "done", True)
+            while not server.done:
+                server.handle_request()
+        SOCK.unlink(missing_ok=True)
+    finally:
+        os.close(lock_fd)
 
 
 if __name__ == "__main__":

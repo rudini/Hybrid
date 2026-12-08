@@ -113,6 +113,7 @@ class CloudLoginManager:
         self._detail: str = ""
         self._cancelled: bool = False
         self._timed_out: bool = False
+        self._gen: int = 0
 
     def _snapshot(self, target_cloud: str = "") -> dict:
         if target_cloud and self._state != "running" and self._cloud != target_cloud:
@@ -157,6 +158,8 @@ class CloudLoginManager:
             self._detail = ""
             self._cancelled = False
             self._timed_out = False
+            self._gen += 1
+            my_gen = self._gen
         if old_proc is not None:
             stop(old_proc)
         try:
@@ -171,11 +174,14 @@ class CloudLoginManager:
             )
         except Exception:
             with self._lock:
-                if self._state == "starting":
+                if self._gen == my_gen and self._state == "starting":
                     self._state = "idle"
             raise
         with self._lock:
-            if self._cancelled:
+            if self._gen != my_gen:
+                snap = self._snapshot(cloud)
+                cancelled = True
+            elif self._cancelled:
                 self._state = "cancelled"
                 snap = self._snapshot(cloud)
                 cancelled = True
@@ -254,7 +260,7 @@ class CloudLoginManager:
     def cancel(self) -> dict:
         proc: subprocess.Popen | None = None
         with self._lock:
-            if self._state == "running" and self._proc is not None:
+            if self._state in ("starting", "running"):
                 self._cancelled = True
                 proc = self._proc
                 if self._timer is not None:
@@ -409,9 +415,14 @@ MAX_TEXT_BYTES = 50 * 1024 * 1024
 
 
 def read_text(p: Path) -> str:
+    st = p.stat()
+    if stat.S_ISDIR(st.st_mode):
+        raise IsADirectoryError(f"{p.name}: ist ein Ordner")
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError(f"{p.name}: keine reguläre Datei")
     if p.suffix.lower() == ".xlsx":
         return read_xlsx(p)
-    if p.stat().st_size > MAX_TEXT_BYTES:
+    if st.st_size > MAX_TEXT_BYTES:
         raise ValueError(f"{p.name}: Datei ist grösser als 50 MB")
     if p.suffix.lower() == ".pdf":
         from pypdf import PdfReader
@@ -473,14 +484,14 @@ def is_image(p: Path) -> bool:
 
 
 def _strip_jpeg_metadata(data: bytes) -> bytes:
-    """Strip EXIF, GPS, XMP, IPTC, Adobe APP1-APP15 and COM segments from a JPEG in memory."""
+    """Strip EXIF, GPS, XMP, IPTC, Adobe APP1-APP15 and COM segments from a JPEG in memory (fail-closed)."""
     if not data.startswith(b"\xff\xd8"):
-        return data
+        raise ValueError("ungültige JPEG-Datei")
     out = bytearray(b"\xff\xd8")
     i, n = 2, len(data)
     while i < n:
         if data[i] != 0xFF:
-            return data
+            raise ValueError("beschädigte JPEG-Struktur (Metadaten konnten nicht sicher entfernt werden)")
         while i < n and data[i] == 0xFF:
             i += 1
         if i >= n:
@@ -492,10 +503,10 @@ def _strip_jpeg_metadata(data: bytes) -> bytes:
             break
         if marker == 0xDA:  # SOS: copy header + entropy-coded scan data until EOI (drop post-EOI trailing metadata)
             if i + 2 > n:
-                return data
+                raise ValueError("abgeschnittenes JPEG-SOS-Segment")
             seg_len = int.from_bytes(data[i:i + 2], "big")
             if seg_len < 2 or i + seg_len > n:
-                return data
+                raise ValueError("ungültiges JPEG-SOS-Segment")
             out.extend((0xFF, 0xDA))
             out.extend(data[i:i + seg_len])
             i += seg_len
@@ -525,10 +536,10 @@ def _strip_jpeg_metadata(data: bytes) -> bytes:
             out.extend((0xFF, marker))
             continue
         if i + 2 > n:
-            return data
+            raise ValueError("abgeschnittenes JPEG-Segment")
         seg_len = int.from_bytes(data[i:i + 2], "big")
         if seg_len < 2 or i + seg_len > n:
-            return data
+            raise ValueError("ungültige JPEG-Segmentlänge")
         # Drop APP1..APP15 (EXIF/GPS/XMP/IPTC/etc.) and COM comments; keep APP0 (JFIF) and image tables
         if not (0xE1 <= marker <= 0xEF or marker == 0xFE):
             out.extend((0xFF, marker))
@@ -538,10 +549,10 @@ def _strip_jpeg_metadata(data: bytes) -> bytes:
 
 
 def _strip_png_metadata(data: bytes) -> bytes:
-    """Strip ancillary metadata chunks (eXIf, tEXt, zTXt, iTXt, tIME) from a PNG in memory."""
+    """Strip ancillary metadata chunks (eXIf, tEXt, zTXt, iTXt, tIME) from a PNG in memory (fail-closed)."""
     sig = b"\x89PNG\r\n\x1a\n"
     if not data.startswith(sig):
-        return data
+        raise ValueError("ungültige PNG-Datei")
     drop = {b"eXIf", b"tEXt", b"zTXt", b"iTXt", b"tIME"}
     out = bytearray(sig)
     i, n = 8, len(data)
@@ -550,7 +561,7 @@ def _strip_png_metadata(data: bytes) -> bytes:
         ctype = data[i + 4:i + 8]
         end = i + 12 + length
         if end > n:
-            return data
+            raise ValueError("abgeschnittener PNG-Chunk (Metadaten konnten nicht sicher entfernt werden)")
         if ctype not in drop:
             out.extend(data[i:end])
         i = end
@@ -610,8 +621,17 @@ def read_image(p: Path) -> tuple[str, int]:
         if max(w, h) > MAX_IMAGE_EDGE or w * h > MAX_IMAGE_PIXELS:
             raise ValueError(f"{p.name}: Bildauflösung zu gross ({w}x{h} px)")
         needs_downscale = max(w, h) > MAX_IMAGE_DIM
-        # Convert non-JPEG/PNG formats (including .webp/.gif) so all metadata is stripped via _strip_jpeg_metadata
-        needs_reencode = ext in CONVERTIBLE_IMAGE_EXTS or ext in (".webp", ".gif") or needs_downscale or size > 1_000_000
+        with p.open("rb") as fh:
+            magic = fh.read(8)
+        is_native_jpeg_or_png = magic.startswith(b"\xff\xd8") or magic.startswith(b"\x89PNG\r\n\x1a\n")
+        # Convert non-JPEG/PNG formats (including renamed files, .webp, .gif) so all metadata is stripped
+        needs_reencode = (
+            not is_native_jpeg_or_png
+            or ext in CONVERTIBLE_IMAGE_EXTS
+            or ext in (".webp", ".gif")
+            or needs_downscale
+            or size > 1_000_000
+        )
         if needs_reencode:
             with tempfile.TemporaryDirectory() as tmp:
                 dst = Path(tmp) / "out.jpg"
@@ -897,6 +917,8 @@ def _xfa_values(reader) -> list[str]:
 
     form = reader.trailer["/Root"].get("/AcroForm")
     xfa = form.get_object().get("/XFA") if form else None
+    if hasattr(xfa, "get_object"):
+        xfa = xfa.get_object()
     if not isinstance(xfa, list):  # a single stream holds the whole XDP; packets come as [name, stream, …]
         return []
     out = []
@@ -996,9 +1018,12 @@ def prune_audit(max_age_days: int | None) -> None:
                     if not line.strip():
                         continue
                     try:
-                        ts = str(json.loads(line).get("ts") or "")
+                        obj = json.loads(line)
                     except ValueError:
                         continue
+                    if not isinstance(obj, dict):
+                        continue
+                    ts = str(obj.get("ts") or "")
                     if not ts or ts >= cutoff:
                         kept.append(line)
                 if len(kept) != len(lines):
@@ -1141,7 +1166,10 @@ def local_chat(
         if on_delta is not None and "text/event-stream" in ctype:
             return _parse_sse_stream(resp, on_delta, cancel_event)
         raw = resp.read()
-        data = json.loads(raw)
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            raise RuntimeError(f"local model returned invalid JSON: {raw.decode('utf-8', 'replace')[:200]}") from None
         choices = data.get("choices") if isinstance(data, dict) else None
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict) or not isinstance(choices[0].get("message"), dict):
             raise RuntimeError(f"local model returned unexpected response: {raw.decode('utf-8', 'replace')[:200]}")
@@ -1186,25 +1214,31 @@ class Session:
         self.outbox: list[dict] = []
         self.local_hook = None  # optional callback(info_dict) so a UI/TUI can display local model answers directly
         self.cancel_event = threading.Event()  # set by runner.stop() to abort local_agent loops cleanly
-        self._active_conn = None
+        self._active_conns: set = set()
 
     def _set_conn(self, conn) -> None:
         with self._lock:
-            if conn is not None and self.cancel_event.is_set():
+            if conn is None:
+                return
+            if self.cancel_event.is_set():
                 try:
                     conn.close()
                 except OSError:
                     pass
-                self._active_conn = None
                 return
-            self._active_conn = conn
+            self._active_conns.add(conn)
+
+    def _clear_conn(self, conn) -> None:
+        with self._lock:
+            self._active_conns.discard(conn)
 
     def cancel(self) -> None:
-        """Immediately abort any in-flight local_chat HTTP socket and stop the local_agent loop."""
+        """Immediately abort all in-flight local_chat HTTP sockets and stop the local_agent loop."""
         self.cancel_event.set()
         with self._lock:
-            conn = self._active_conn
-        if conn is not None:
+            conns = list(self._active_conns)
+            self._active_conns.clear()
+        for conn in conns:
             try:
                 if getattr(conn, "sock", None) is not None:
                     try:
@@ -1341,12 +1375,26 @@ class Session:
         "liste", "list", "table", "tabelle", "file", "datei", "doc", "pdf", "txt", "csv",
     })
 
+    def _is_always_local(self, p: Path) -> bool:
+        """True if p OR its symlink target matches always_local."""
+        globs = self.cfg["always_local"]
+        if not globs:
+            return False
+        if matches(p, globs):
+            return True
+        try:
+            resolved = p.resolve()
+        except OSError:
+            return False
+        return resolved != p and matches(resolved, globs)
+
     def _protect_name(self, p: Path) -> None:
         """A sensitive file's name (and sensitive parent folder names / root alias) goes out as [FILE_n]:
         the detector misses many surnames in file/folder names (including single-word or lowercase stems
         like 'Keller.pdf' or 'zurbuchen_lohn.pdf'). Files on always_local are always protected."""
-        on_blocklist = matches(p, self.cfg["always_local"])
-        stem_nfc = unicodedata.normalize("NFC", p.stem)
+        on_blocklist = self._is_always_local(p)
+        is_dir = p.is_dir()
+        stem_nfc = unicodedata.normalize("NFC", p.name if is_dir else p.stem)
         words = [w for w in re.split(r"[\W_]+", stem_nfc) if w]
         # Candidate if on blocklist, or has a non-generic alphabetic word (incl. single-word / lowercase stems)
         has_candidate = any(
@@ -1367,7 +1415,7 @@ class Session:
             part.casefold() not in self._GENERIC_NAME_PARTS for part in parent_parts
         ):
             return
-        if on_blocklist or is_image(p) or is_archive(p):
+        if on_blocklist or is_dir or is_image(p) or is_archive(p):
             sensitive = True
         elif matches(p, self.cfg["upload_anyway"]):
             sensitive = False
@@ -1378,9 +1426,12 @@ class Session:
                 sensitive = True
         if sensitive:
             with self._lock:
-                if (on_blocklist or has_candidate) and stem_nfc not in self.pseudo.token_of:
-                    tok = self.pseudo.register("file", stem_nfc)
-                    self.found_in.setdefault(tok, "Dateiname")
+                if on_blocklist or has_candidate:
+                    if stem_nfc not in self.pseudo.token_of:
+                        tok = self.pseudo.register("file", stem_nfc)
+                        self.found_in.setdefault(tok, "Ordnername" if is_dir else "Dateiname")
+                    else:
+                        tok = self.pseudo.token_of[stem_nfc]
                     if on_blocklist:
                         self._blocked_tokens.add(tok)
                 for part in parent_parts:
@@ -1389,8 +1440,10 @@ class Session:
                     if part not in self.pseudo.token_of:
                         tok = self.pseudo.register("file", part)
                         self.found_in.setdefault(tok, "Ordnername")
-                        if on_blocklist:
-                            self._blocked_tokens.add(tok)
+                    else:
+                        tok = self.pseudo.token_of[part]
+                    if on_blocklist:
+                        self._blocked_tokens.add(tok)
 
     def list_files(self, pattern: str = "**/*") -> str:
         restored = self._expand_alias(self.pseudo.restore(pattern))
@@ -1409,10 +1462,10 @@ class Session:
         # An empty result names the connected folders: patterns like **/<folder>/** never match a root's own name.
         if not shown_paths and self.roots:
             for r in self.roots:
-                if matches(r, self.cfg["always_local"]):
+                if self._is_always_local(r):
                     self._protect_name(r)
         listing = "\n".join(shown_paths) or (
-            "(no files) Connected folders: " + ", ".join(r.name for r in self.roots)
+            "(no files) Connected folders: " + ", ".join(unicodedata.normalize("NFC", r.name) for r in self.roots)
             + ". Patterns are relative to these folders; try **/*." if self.roots
             else "(no files) No folder is connected. Ask the user to connect one."
         )
@@ -1628,6 +1681,7 @@ class Session:
         if budget <= 0:
             return (f"error: at most {MAX_IMAGES_PER_STEP} images per step; summarize the attached images first, "
                     f"then call view_image for {p.name} with page={start_page}.")
+        start_page = max(1, int(start_page))
         rendered, total_pages, end_page, can_paginate = read_pdf_pages(p, start_page=start_page, max_pages=budget)
         page_range = f"Seite {start_page}–{end_page}/{total_pages}" if end_page > start_page else f"Seite {start_page}/{total_pages}"
         say(f"lokales Modell betrachtet: {p.name} ({page_range})")
@@ -1684,6 +1738,7 @@ class Session:
                 if budget <= 0:
                     return (f"error: at most {MAX_IMAGES_PER_STEP} images per step; summarize the attached images first, "
                             f"then call view_image for {display} with page={page}.")
+                page = max(1, int(page))
                 rendered, total_pages, end_page, can_paginate = read_pdf_pages(extracted, start_page=page, max_pages=budget)
                 page_range = f"Seite {page}–{end_page}/{total_pages}" if end_page > page else f"Seite {page}/{total_pages}"
                 say(f"lokales Modell betrachtet: {display} ({page_range})")
@@ -1704,6 +1759,7 @@ class Session:
                 text = read_text(extracted)
             except ScannedPdfError:
                 return self._read_local_zip_entry(zip_raw, entry_name, mode="view_image", page=1, images=images)
+        offset = max(0, int(offset))
         say(f"lokales Modell liest: {display}" + (f" (ab Zeichen {offset})" if offset else ""))
         self._register(text)
         end = offset + READ_CHARS
@@ -1716,21 +1772,21 @@ class Session:
         host = remote_host(self.cfg["local_url"])
         if name == "list_files":
             return "\n".join(n for p, n in self._files(args.get("pattern", ""))
-                             if not (host and matches(p, self.cfg["always_local"]))) or "(no files)"
+                             if not (host and self._is_always_local(p))) or "(no files)"
         if name == "view_image":
             zip_raw, entry = _split_archive_path(args["path"])
             if entry is not None:
-                return self._read_local_zip_entry(zip_raw, entry, mode="view_image", page=int(args.get("page") or 1), images=images)
+                return self._read_local_zip_entry(zip_raw, entry, mode="view_image", page=max(1, int(args.get("page") or 1)), images=images)
             p = resolve(args["path"], self.roots)
             if p.suffix.lower() == ".pdf":
-                return self._load_local_pdf_pages(args["path"], int(args.get("page") or 1), images)
+                return self._load_local_pdf_pages(args["path"], max(1, int(args.get("page") or 1)), images)
             return self._load_local_image(args["path"], images)
         if name == "read_file":
             zip_raw, entry = _split_archive_path(args["path"])
             if entry is not None:
-                return self._read_local_zip_entry(zip_raw, entry, mode="read_file", offset=int(args.get("offset") or 0), images=images)
+                return self._read_local_zip_entry(zip_raw, entry, mode="read_file", offset=max(0, int(args.get("offset") or 0)), images=images)
             p = resolve(args["path"], self.roots)
-            if host and matches(p, self.cfg["always_local"]):  # the list means: never off this Mac, raw or not
+            if host and self._is_always_local(p):  # the list means: never off this Mac, raw or not
                 say(f"bleibt lokal (Sperrliste): {p.name}")
                 return f"error: {args['path']} must stay on the user's Mac; this model runs on another device."
             if is_image(p):
@@ -1746,16 +1802,22 @@ class Session:
                     is_blk = matches(ep, self.cfg["always_local"])
                     has_cand = any(w.isalpha() and len(w) > 1 and w.casefold() not in self._GENERIC_NAME_PARTS for w in words)
                     with self._lock:
-                        if (is_blk or has_cand) and stem_nfc not in self.pseudo.token_of:
-                            tok = self.pseudo.register("file", stem_nfc)
-                            self.found_in.setdefault(tok, "Dateiname")
+                        if is_blk or has_cand:
+                            if stem_nfc not in self.pseudo.token_of:
+                                tok = self.pseudo.register("file", stem_nfc)
+                                self.found_in.setdefault(tok, "Dateiname")
+                            else:
+                                tok = self.pseudo.token_of[stem_nfc]
                             if is_blk:
                                 self._blocked_tokens.add(tok)
                         for part in (unicodedata.normalize("NFC", seg) for seg in ep.parts[:-1]):
-                            if part.casefold() in self._GENERIC_NAME_PARTS or part in self.pseudo.token_of:
+                            if part.casefold() in self._GENERIC_NAME_PARTS:
                                 continue
-                            tok = self.pseudo.register("file", part)
-                            self.found_in.setdefault(tok, "Ordnername")
+                            if part not in self.pseudo.token_of:
+                                tok = self.pseudo.register("file", part)
+                                self.found_in.setdefault(tok, "Ordnername")
+                            else:
+                                tok = self.pseudo.token_of[part]
                             if is_blk:
                                 self._blocked_tokens.add(tok)
                 if self.gate:
@@ -1770,7 +1832,7 @@ class Session:
                 text = read_text(p)
             except ScannedPdfError:
                 return self._load_local_pdf_pages(args["path"], 1, images)
-            offset = int(args.get("offset") or 0)
+            offset = max(0, int(args.get("offset") or 0))
             say(f"lokales Modell liest: {p.name}" + (f" (ab Zeichen {offset})" if offset else ""))
             if self.gate:
                 try:
@@ -1795,7 +1857,7 @@ class Session:
             for p, shown in self._files("**/*"):
                 if self.cancel_event.is_set():
                     break
-                if host and matches(p, self.cfg["always_local"]):
+                if host and self._is_always_local(p):
                     continue
                 try:
                     lines = read_text(p).splitlines()
@@ -1823,10 +1885,21 @@ class Session:
         except (TypeError, ValueError):
             params = {}
         has_varkw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+        current_conn = [None]
+
+        def _track_conn(c) -> None:
+            if c is None:
+                if current_conn[0] is not None:
+                    self._clear_conn(current_conn[0])
+                    current_conn[0] = None
+            else:
+                current_conn[0] = c
+                self._set_conn(c)
+
         kw: dict = {}
         for k, v in (
             ("cancel_event", self.cancel_event),
-            ("on_conn", self._set_conn),
+            ("on_conn", _track_conn),
             ("with_tools", with_tools),
             ("on_delta", on_delta),
         ):
@@ -1906,7 +1979,7 @@ class Session:
                     )
                 except Exception as exc:
                     result = f"error: {exc}"
-                messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
+                messages.append({"role": "tool", "tool_call_id": call.get("id") or "", "content": result})
             if pending_images:
                 blocks: list[dict] = [{
                     "type": "text",
@@ -1938,7 +2011,12 @@ class Session:
                     return summary
             except Exception:
                 pass
-        return "[Das lokale Modell hat das Schrittlimit erreicht, bevor alle Dateien vollständig geprüft wurden.]"
+        notice = "[Das lokale Modell hat das Schrittlimit erreicht, bevor alle Dateien vollständig geprüft wurden.]"
+        if not self.cancel_event.is_set():
+            emit_notice = _step_delta()
+            if emit_notice is not None:
+                emit_notice(notice)
+        return notice
 
 
 TOOL_ERRORS = {
@@ -2303,7 +2381,7 @@ def run_cloud(cmd: list[str], cwd: str, restore, out=_stdout, on_tool=None, on_s
     exec_cmd, stdin_prompt = _split_stdin_prompt(cmd)
     proc = subprocess.Popen(
         exec_cmd, cwd=cwd,
-        stdin=subprocess.PIPE if stdin_prompt is not None else None,
+        stdin=subprocess.PIPE if stdin_prompt is not None else subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=stderr_target,
         start_new_session=True, env=_clean_env(keep=keep_keys),
     )
@@ -2392,21 +2470,24 @@ def _stream(proc, cmd, cwd, restore, out, on_tool, on_model=None, on_stderr=None
                 if isinstance(m, str) and m and m != reported_model:
                     reported_model = m
                     on_model(m)
-            inner = ev.get("event") or {}
+            inner = ev.get("event") if isinstance(ev.get("event"), dict) else {}
             if inner.get("type") == "message_start":
                 msg_streamed = ""
-            elif inner.get("type") == "content_block_delta" and inner["delta"].get("type") == "text_delta":
-                delta_txt = inner["delta"]["text"]
-                msg_streamed += delta_txt
-                emit(delta_txt)
-                wrote = True
-                any_emitted = True
+            elif inner.get("type") == "content_block_delta":
+                delta = inner.get("delta") if isinstance(inner.get("delta"), dict) else {}
+                if delta.get("type") == "text_delta" and isinstance(delta.get("text"), str):
+                    delta_txt = delta["text"]
+                    msg_streamed += delta_txt
+                    emit(delta_txt)
+                    wrote = True
+                    any_emitted = True
             elif inner.get("type") == "message_stop" and wrote:  # not after messages that only call tools
                 emit("\n\n")  # blank line: text before and after a tool call are separate paragraphs
                 wrote = False
                 msg_streamed = ""
             elif ev.get("type") == "assistant":
-                blocks = ev.get("message", {}).get("content", [])
+                raw_blocks = (ev.get("message") or {}).get("content")
+                blocks = raw_blocks if isinstance(raw_blocks, list) else []
                 full_text = "".join(
                     str(b.get("text") or "") for b in blocks if isinstance(b, dict) and b.get("type") == "text"
                 )
@@ -2424,12 +2505,13 @@ def _stream(proc, cmd, cwd, restore, out, on_tool, on_model=None, on_stderr=None
                         any_emitted = True
                 if on_tool:
                     for block in blocks:
-                        if isinstance(block, dict) and block.get("type") == "tool_use":
+                        if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name"):
                             on_tool(block["name"], block.get("input") or {})
-                            if block["name"] == "WebSearch":
-                                searches.add(block.get("id"))
+                            if block["name"] == "WebSearch" and (bid := block.get("id")):
+                                searches.add(bid)
             elif ev.get("type") == "user" and on_tool:
-                for block in ev.get("message", {}).get("content", []):
+                raw_blocks = (ev.get("message") or {}).get("content")
+                for block in (raw_blocks if isinstance(raw_blocks, list) else []):
                     if isinstance(block, dict) and block.get("tool_use_id") in searches:
                         urls = re.findall(r'"url":\s*"(https?://[^"\s]+)"', json.dumps(block.get("content")).replace('\\"', '"'))
                         on_tool("WebSearchResult", {"urls": list(dict.fromkeys(urls))[:8]})
@@ -2466,6 +2548,9 @@ def _stream(proc, cmd, cwd, restore, out, on_tool, on_model=None, on_stderr=None
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
         while chunk := os.read(proc.stdout.fileno(), 4096):
             emit(decoder.decode(chunk))
+        tail = decoder.decode(b"", final=True)
+        if tail:
+            emit(tail)
     emit("", final=True)
     return proc.wait()
 
@@ -2688,67 +2773,70 @@ def main() -> None:
     def next_prompt() -> str:
         return input("\n› ").strip() if sys.stdin.isatty() else ""
 
-    if args.local and not args.tui:
-        session = Session(cfg, roots, None)
-        messages = [{"role": "system", "content": LOCAL_BRIEF}]
+    workdir: str | None = None
+    try:
+        if args.local and not args.tui:
+            session = Session(cfg, roots, None)
+            messages = [{"role": "system", "content": LOCAL_BRIEF}]
+            try:
+                while prompt:
+                    messages.append({"role": "user", "content": prompt})
+                    print(sanitize_terminal(session.local_agent(messages)))
+                    prompt = next_prompt()
+            except RuntimeError as exc:
+                raise SystemExit(str(exc)) from None
+            except (EOFError, KeyboardInterrupt):
+                pass
+            return
+
+        gate = gate_mod.Gate(on_start=lambda: say("Privacy Gate startet …"))
+        session = Session(cfg, roots, gate)
+        os.environ["HYBRID_TOKEN"] = secrets.token_urlsafe(32)
+        url = serve(session, os.environ["HYBRID_TOKEN"])
+        workdir = tempfile.mkdtemp(prefix="hybrid-")  # empty: the cloud agent has nothing to read here
+        for sig in (signal.SIGTERM, signal.SIGHUP):  # the macOS app quits us with SIGTERM: run the cleanup below
+            signal.signal(sig, lambda *_: sys.exit(0))
+        if args.exit_with_parent:  # a crashed or force-quit app sends no signal: without it we would serve on, uploads and all
+            parent = os.getppid()
+
+            def watch_parent() -> None:
+                while os.getppid() == parent:
+                    time.sleep(2)
+                os.kill(os.getpid(), signal.SIGTERM)
+
+            threading.Thread(target=watch_parent, daemon=True).start()
+        session_id, first = str(uuid.uuid4()), True
+        session.fetch_lock = Path(workdir) / "nofetch"
         try:
-            while prompt:
-                messages.append({"role": "user", "content": prompt})
-                print(sanitize_terminal(session.local_agent(messages)))
+            if args.ui:
+                from .ui import run_ui
+
+                run_ui(cfg, session, gate, url, workdir, open_browser=not args.no_open)
+            elif args.tui:
+                from .tui import run_tui
+
+                run_tui(cfg, session, gate, url, workdir, initial_prompt=prompt, initial_local=args.local)
+            while prompt and not args.ui and not args.tui:
+                shown = hard_secrets(gate, prompt)
+                if shown:
+                    print(f"Nicht gesendet: der Prompt enthält ein Secret oder eine Kartennummer ({shown}).",
+                          file=sys.stderr)
+                    if first:
+                        raise SystemExit(2)
+                else:
+                    say(f"{cfg['cloud']} arbeitet …")
+                    code = run_cloud(cloud_command(cfg, session.redact_prompt(prompt), url, workdir, session_id, first,
+                                                   session.fetch_lock),
+                                     workdir, session.pseudo.restore)
+                    if code:
+                        raise SystemExit(code)
+                    first = False
                 prompt = next_prompt()
-        except RuntimeError as exc:
-            raise SystemExit(str(exc)) from None
         except (EOFError, KeyboardInterrupt):
             pass
-        return
-
-    gate = gate_mod.Gate(on_start=lambda: say("Privacy Gate startet …"))
-    session = Session(cfg, roots, gate)
-    os.environ["HYBRID_TOKEN"] = secrets.token_urlsafe(32)
-    url = serve(session, os.environ["HYBRID_TOKEN"])
-    workdir = tempfile.mkdtemp(prefix="hybrid-")  # empty: the cloud agent has nothing to read here
-    for sig in (signal.SIGTERM, signal.SIGHUP):  # the macOS app quits us with SIGTERM: run the cleanup below
-        signal.signal(sig, lambda *_: sys.exit(0))
-    if args.exit_with_parent:  # a crashed or force-quit app sends no signal: without it we would serve on, uploads and all
-        parent = os.getppid()
-
-        def watch_parent() -> None:
-            while os.getppid() == parent:
-                time.sleep(2)
-            os.kill(os.getpid(), signal.SIGTERM)
-
-        threading.Thread(target=watch_parent, daemon=True).start()
-    session_id, first = str(uuid.uuid4()), True
-    session.fetch_lock = Path(workdir) / "nofetch"
-    try:
-        if args.ui:
-            from .ui import run_ui
-
-            run_ui(cfg, session, gate, url, workdir, open_browser=not args.no_open)
-        elif args.tui:
-            from .tui import run_tui
-
-            run_tui(cfg, session, gate, url, workdir, initial_prompt=prompt, initial_local=args.local)
-        while prompt and not args.ui and not args.tui:
-            shown = hard_secrets(gate, prompt)
-            if shown:
-                print(f"Nicht gesendet: der Prompt enthält ein Secret oder eine Kartennummer ({shown}).",
-                      file=sys.stderr)
-                if first:
-                    raise SystemExit(2)
-            else:
-                say(f"{cfg['cloud']} arbeitet …")
-                code = run_cloud(cloud_command(cfg, session.redact_prompt(prompt), url, workdir, session_id, first,
-                                               session.fetch_lock),
-                                 workdir, session.pseudo.restore)
-                if code:
-                    raise SystemExit(code)
-                first = False
-            prompt = next_prompt()
-    except (EOFError, KeyboardInterrupt):
-        pass
     finally:
-        shutil.rmtree(workdir, ignore_errors=True)
+        if workdir is not None:
+            shutil.rmtree(workdir, ignore_errors=True)
         if "_network" in cfg:  # we started the built-in model: it holds GBs of memory and ends with us
             from . import localmodel
 
