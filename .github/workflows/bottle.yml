@@ -72,3 +72,16 @@ jobs:
           brew install local/veilo/veilo 2>&1 | tee install.log
           grep -q "Pouring veilo" install.log
           hybrid --help >/dev/null
+
+      - name: Put the finished formula on the default branch
+        if: github.ref_type == 'tag'
+        run: |
+          branch=$(gh api "repos/${GITHUB_REPOSITORY}" --jq .default_branch)
+          git fetch origin "$branch"
+          git checkout -B "$branch" "origin/$branch"
+          cp veilo.rb Formula/veilo.rb
+          git diff --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "veilo ${TAG#v}: bottle for arm64_sequoia [skip ci]" Formula/veilo.rb
+          git push origin "$branch"
