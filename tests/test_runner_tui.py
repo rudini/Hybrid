@@ -856,6 +856,12 @@ with tempfile.TemporaryDirectory() as td_reg:
     )
     exec_cx, stdin_cx = app._split_stdin_prompt(cmd_cx_dash)
     assert stdin_cx == "Frage" and exec_cx[-1] == "-" and "Frage" not in exec_cx, (exec_cx, stdin_cx)
+    # #14: opencode reads the message from stdin as well
+    cmd_oc_dash = app.cloud_command(
+        {"cloud": "opencode", "cloud_model": ""}, "--bare", "http://127.0.0.1:9/mcp", str(reg_root), "sid-o", False
+    )
+    exec_oc, stdin_oc = app._split_stdin_prompt(cmd_oc_dash)
+    assert stdin_oc == "--bare" and "--bare" not in exec_oc and "--" not in exec_oc, (exec_oc, stdin_oc)
 
     # B3: Gate.scan restarts resident gate once on OSError
     import threading

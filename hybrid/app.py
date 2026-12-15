@@ -2619,14 +2619,16 @@ def _agy_command(prompt, url, workdir, session_id, first, fetch_lock, model, str
             "allow": [f"mcp(hybrid/{t})" for t in HYBRID_TOOLS]
         }
     })
-    cmd = ["agy", "-p", f"{brief}\n\n{prompt}" if first else prompt, "--output-format", "stream-json",
+    # the prompt goes in on stdin as one stream-json user message (_split_stdin_prompt), never in argv (#14)
+    cmd = ["agy", "--input-format", "stream-json", "--output-format", "stream-json",
            "--mode", "accept-edits",  # never auto: it runs shell commands in a sandbox that can read temp dirs
            "--settings", agy_settings,
            "--disable-slash-commands"]
     conv = agents / f"conversation-{session_id}"
     if not first and conv.exists():
         cmd += ["--conversation", conv.read_text().strip()]
-    return cmd + (["--model", model] if model else [])
+    cmd += ["--model", model] if model else []
+    return cmd + ["--", f"{brief}\n\n{prompt}" if first else prompt]
 
 
 def _stdout(text: str) -> None:
@@ -2656,14 +2658,18 @@ def stop(proc: subprocess.Popen) -> None:
 
 
 def _split_stdin_prompt(cmd: list[str]) -> tuple[list[str], str | None]:
-    """Move the trailing prompt argument to stdin for CLIs that read stdin, keeping prompts out of argv / `ps aux`.
-    Known limitation: opencode and agy receive the (already redacted) prompt via argv."""
+    """Move the trailing `-- <prompt>` of a cloud command to stdin, keeping prompts out of argv / `ps aux` (#14).
+    claude -p and opencode run read the whole of stdin as the message when no message argument is given,
+    codex exec does with `-`, agy takes one stream-json user message (--input-format stream-json) and ends
+    the session when stdin closes. A CLI not listed here keeps its argv unchanged."""
     if len(cmd) >= 3 and cmd[-2] == "--":
         bin_name = Path(cmd[0]).name
-        if bin_name == "claude":
+        if bin_name in ("claude", "opencode"):
             return cmd[:-2], cmd[-1]
         if bin_name == "codex":
             return cmd[:-2] + ["-"], cmd[-1]
+        if bin_name == "agy":
+            return cmd[:-2], json.dumps({"event": "user", "message": {"content": cmd[-1]}}) + "\n"
     return cmd, None
 
 
