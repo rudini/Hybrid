@@ -1,52 +1,55 @@
 # Veilo
 
-Veilo ist eine Mac-App für Fragen an die eigenen Unterlagen. Eine Online-KI plant die Arbeit und sucht im Web,
-ein Modell auf dem Mac liest die Dateien, und ein lokaler Privacy Gate entscheidet, was den Mac verlassen darf.
-Erkannte Namen, AHV-Nummern, Konten und Adressen gehen nur als Platzhalter wie `[PERSON_1]` hinaus; die echten
-Werte setzt Veilo erst in der Antwort wieder ein und markiert sie gelb.
+**English** · [Deutsch](README.de.md) · [Website](https://rudini.github.io/Hybrid/)
 
-Der Code und das Kommandozeilenprogramm heissen noch `hybrid`, die App heisst Veilo.
+Veilo is a Mac app for asking questions about your own documents. A cloud AI plans the work and searches the web,
+a model on your Mac reads the files, and a local Privacy Gate decides what may leave the Mac.
+Detected names, Swiss social security (AHV) numbers, bank accounts and addresses only go out as placeholders such as
+`[PERSON_1]`; Veilo puts the real values back into the answer on your Mac and highlights them in yellow.
 
-![Veilo beantwortet eine Frage zu einem Lohnausweis](docs/hybrid_sneak_peek.png)
+The code and the command-line program are still called `hybrid`; the app is called Veilo.
+The interface is available in German and English.
 
-## So läuft eine Frage
+![Veilo answering a question about a Swiss salary statement](docs/hybrid_sneak_peek.png)
 
-1. **Lokal gelesen.** Die Online-KI hat keinen eigenen Dateizugriff. Sie bekommt über einen lokalen MCP-Server
-   die Werkzeuge `list_files`, `read_file` und `ask_local`, die nur in verbundenen Ordnern lesen.
-   Den Inhalt liest das lokale Modell, auch PDF, Word, Excel, Scans und Fotos.
-2. **Geprüft.** Bevor Text den Mac verlässt, sucht der Privacy Gate darin nach privaten Werten:
-   [PII-Tracer](https://huggingface.co/perplexity-ai/PII-Tracer) (MIT, auf eine feste Revision gepinnt) und feste
-   Muster mit Prüfsummen für IBAN, AHV und Kreditkarten. Dateien mit starken Funden gibt `read_file` gar nicht an
-   die Cloud weiter; sie liest nur das lokale Modell.
-3. **Nur Platzhalter.** Die Online-KI arbeitet mit `[PERSON_1]`, `[IBAN_1]` usw.
-4. **Wieder eingesetzt.** Die Antwort kommt zurück, Veilo ersetzt die Platzhalter durch die echten Werte.
+## How a question travels
 
-Jeder Text, der an die Online-KI, eine Suchmaschine oder eine Webseite geht, steht mit Zeichenzahl und Anzahl
-ersetzter Werte im Protokoll (`~/.hybrid/audit.jsonl`, in der App unter «Protokoll»).
+1. **Read locally.** The cloud AI has no file access of its own. Through a local MCP server it gets the tools
+   `list_files`, `read_file` and `ask_local`, which only read inside connected folders.
+   The local model reads the content, including PDF, Word, Excel, scans and photos.
+2. **Checked.** Before text leaves the Mac, the Privacy Gate looks for private values in it:
+   [PII-Tracer](https://huggingface.co/perplexity-ai/PII-Tracer) (MIT, pinned to a fixed revision) plus fixed
+   patterns with checksums for IBAN, AHV and credit card numbers. `read_file` does not hand files with strong findings
+   to the cloud at all; only the local model reads them.
+3. **Placeholders only.** The cloud AI works with `[PERSON_1]`, `[IBAN_1]` and so on.
+4. **Put back.** The answer comes back and Veilo replaces the placeholders with the real values.
 
-Mit **Nur lokal** (`--local`, in der App ein Schalter) antwortet allein das lokale Modell; an die Online-KI geht nichts.
+Every text that goes to the cloud AI, a search engine or a web page is listed in the audit log with its character
+count and the number of values replaced (`~/.hybrid/audit.jsonl`, in the app under "Audit log").
 
-## Was Veilo nicht verspricht
+With **Local only** (`--local`, a switch in the app) only the local model answers; nothing goes to the cloud AI.
 
-- Die Prüfung ist best effort. Was sie nicht als privat erkennt, geht unverändert an die Online-KI.
-- Namen bekannter Grossunternehmen, die Sie selbst tippen, und Namen, die Sie freigegeben haben (`public_names`),
-  bleiben lesbar.
-- Läuft das lokale Modell auf einem anderen Gerät, liest dieses Ihre Dateien ungeschwärzt. Das Protokoll führt
-  dann auch jede gelesene Datei auf.
-- Codex hat keine Sperre für Webseiten, sobald Dateiinhalte im Gespräch sind. Claude und Antigravity öffnen dann
-  keine Webseiten mehr, OpenCode öffnet nie welche.
+## What Veilo does not promise
 
-Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: «Nur lokal» verwenden.
+- The check is best effort. Whatever it does not recognise as private goes to the cloud AI unchanged.
+- Names of well-known large companies that you type yourself, and names you have released (`public_names`),
+  stay readable.
+- If the local model runs on another device, that device reads your files unredacted. The audit log then also
+  lists every file it read.
+- Codex does not stop opening web pages once file contents are in the conversation. Claude and Antigravity do;
+  OpenCode never opens web pages.
 
-## Voraussetzungen
+For payroll, health and tax data or client names, use Local only.
 
-- macOS 13 oder neuer. Das eingebaute lokale Modell braucht Apple Silicon (MLX); sonst ein eigener
-  OpenAI-kompatibler Server wie LM Studio oder Ollama.
-- Python 3.12 und [uv](https://docs.astral.sh/uv/).
-- Mindestens eine Online-KI als Kommandozeilenprogramm, angemeldet:
-  [Claude Code](https://claude.com/claude-code) (`claude`, empfohlen), Codex (`codex`), OpenCode (`opencode`)
-  oder Antigravity (`agy`). Codex, OpenCode und Antigravity sind experimentell.
-- Rund 5 GB Platz für PyTorch und Transformers (Privacy Gate), dazu das lokale Modell (siehe unten).
+## Requirements
+
+- macOS 13 or later. The built-in local model needs Apple Silicon (MLX); otherwise use your own
+  OpenAI-compatible server such as LM Studio or Ollama.
+- Python 3.12 and [uv](https://docs.astral.sh/uv/).
+- At least one cloud AI command-line tool, signed in:
+  [Claude Code](https://claude.com/claude-code) (`claude`, recommended), Codex (`codex`), OpenCode (`opencode`)
+  or Antigravity (`agy`). Codex, OpenCode and Antigravity are experimental.
+- About 5 GB of disk space for PyTorch and Transformers (Privacy Gate), plus the local model (see below).
 
 ## Installation
 
@@ -56,51 +59,52 @@ cd Hybrid
 uv sync
 ```
 
-Beim ersten Aufruf lädt der Privacy Gate das PII-Tracer-Modell von Hugging Face.
+On first use the Privacy Gate downloads the PII-Tracer model from Hugging Face.
 
-### macOS-App bauen
-
-```sh
-macos/build_app.sh            # erzeugt dist/Veilo.app
-```
-
-Das Skript kompiliert die Swift-Hülle (Cocoa und WebKit), erzeugt das Icon, wenn `rsvg-convert` vorhanden ist,
-und signiert ad hoc. Die App startet `hybrid --ui` im Hintergrund und sucht das Programm in dieser Reihenfolge:
-im App-Bundle unter `Resources/venv`, in `.venv` des Projektordners, in dem sie gebaut wurde, dann im `PATH`.
-Nach `uv sync` funktioniert sie darum ohne weitere Schritte, solange der Projektordner bleibt, wo er ist.
-
-## Benutzung
+### Build the macOS app
 
 ```sh
-uv run hybrid --ui                     # Browser-Oberfläche auf 127.0.0.1
-uv run hybrid --tui                    # interaktive Oberfläche im Terminal
-uv run hybrid "Fasse Vertrag.pdf zusammen"   # eine einzelne Frage
-uv run hybrid --local "…"              # nur das lokale Modell, nichts geht an eine Cloud
+macos/build_app.sh            # creates dist/Veilo.app
 ```
 
-Standardmässig ist der aktuelle Ordner verbunden. Wichtige Optionen:
+The script compiles the Swift wrapper (Cocoa and WebKit), creates the icon if `rsvg-convert` is installed, and signs
+the app ad hoc. The app runs `hybrid --ui` in the background and looks for the program in this order: in the app
+bundle under `Resources/venv`, in `.venv` of the project folder it was built from, then on `PATH`.
+After `uv sync` it works without further steps, as long as the project folder stays where it is.
 
-| Option | Wirkung |
+## Usage
+
+```sh
+uv run hybrid --ui                     # browser interface on 127.0.0.1
+uv run hybrid --tui                    # interactive interface in the terminal
+uv run hybrid "Summarise contract.pdf" # a single question
+uv run hybrid --local "…"              # local model only, nothing goes to a cloud
+```
+
+By default the current folder is connected. Main options:
+
+| Option | Effect |
 |---|---|
-| `--dir PFAD` | weiterer Ordner, den die Werkzeuge lesen dürfen (mehrfach möglich) |
-| `--no-cwd` | aktuellen Ordner nicht verbinden, nur `--dir` |
-| `--cloud claude\|codex\|opencode\|antigravity` | Online-KI wählen |
-| `--model NAME` | Modell der Online-KI (OpenCode: `anbieter/modell`) |
-| `--strict` | Websuche sperren, sobald Dateiinhalte im Gespräch sind |
-| `--lang de\|en` | Sprache der Oberfläche |
-| `--no-open` | mit `--ui`: nur die Adresse ausgeben, keinen Browser öffnen |
-| `--stop-gate` | den residenten Privacy-Gate-Prozess beenden |
+| `--dir PATH` | another folder the tools may read (repeatable) |
+| `--no-cwd` | do not connect the current folder, only `--dir` |
+| `--cloud claude\|codex\|opencode\|antigravity` | choose the cloud AI |
+| `--model NAME` | cloud AI model (OpenCode: `provider/model`) |
+| `--strict` | block web search once file contents are in the conversation |
+| `--lang de\|en` | interface language |
+| `--no-open` | with `--ui`: print the address, do not open a browser |
+| `--stop-gate` | stop the resident Privacy Gate process |
 
-Im Terminal (`--tui`) gibt es `/local`, `/hybrid`, `/strict`, `/lang de|en`, `/login`, `/status`, `/help` und `/quit`.
+In the terminal interface (`--tui`) the commands are `/local`, `/hybrid`, `/strict`, `/lang de|en`, `/login`,
+`/status`, `/help` and `/quit`.
 
-## Lokales Modell
+## Local model
 
-Zwei Wege, einstellbar in der App unter «Einstellungen» oder in `config.toml` mit `local_mode`:
+Two options, set in the app under "Settings" or in `config.toml` with `local_mode`:
 
-- **Eingebaut** (`builtin`, Apple Silicon): Veilo lädt ein Qwen-Modell im MLX-Format einmal von Hugging Face und
-  startet es auf 127.0.0.1. Empfohlen wird das grösste, das in rund 75 % des Arbeitsspeichers passt:
+- **Built in** (`builtin`, Apple Silicon): Veilo downloads a Qwen model in MLX format once from Hugging Face and
+  runs it on 127.0.0.1. The recommended one is the largest that fits in about 75 % of the Mac's memory:
 
-  | Modell | Download |
+  | Model | Download |
   |---|---|
   | Qwen3.5 2B | 1.7 GB |
   | Qwen3.5 9B | 6.0 GB |
@@ -108,86 +112,86 @@ Zwei Wege, einstellbar in der App unter «Einstellungen» oder in `config.toml` 
   | Qwen3.6 35B-A3B | 20.4 GB |
   | Qwen3.5 122B-A10B | 69.6 GB |
 
-  Alle Revisionen sind gepinnt. Das Modell endet mit der App.
-- **Eigener Server** (`network`, Standard): ein OpenAI-kompatibler Endpunkt, zum Beispiel
-  `http://localhost:1234/v1` (LM Studio) oder `http://localhost:11434/v1` (Ollama). Unverschlüsseltes HTTP ist
-  nur auf diesem Mac oder über Tailscale erlaubt.
+  All revisions are pinned. The model stops with the app.
+- **Your own server** (`network`, default): an OpenAI-compatible endpoint, for example
+  `http://localhost:1234/v1` (LM Studio) or `http://localhost:11434/v1` (Ollama). Unencrypted HTTP is only
+  allowed on this Mac or over Tailscale.
 
-## Konfiguration
+## Configuration
 
-Die App schreibt die Einstellungen selbst. Von Hand: `~/.config/hybrid/config.toml`. Unbekannte Schlüssel sind
-ein Fehler. Ein Auszug:
+The app writes the settings itself. By hand: `~/.config/hybrid/config.toml`. Unknown keys are an error.
+An excerpt:
 
 ```toml
 cloud = "claude"                     # claude | codex | opencode | antigravity
-language = "de"                      # de | en
+language = "en"                      # de | en
 local_mode = "network"               # network | builtin
 local_url = "http://localhost:1234/v1"
 local_model = "qwen3.6-35b-a3b-splash"
 strict_privacy = false
-private_terms = ["Projekt Lindwurm"] # immer ersetzt (Mandanten, Codenamen), ab 4 Zeichen
-public_names = []                    # freigegebene Namen, gehen wie getippt an die Cloud
-always_local = ["*/Lohn/*"]          # gesperrt: nur im Modus «Nur lokal» lesbar
-upload_anyway = []                   # gehen ungeprüft hinaus (private_terms werden trotzdem ersetzt)
-save_history = false                 # Verlauf auf diesem Mac speichern (opt-in)
+private_terms = ["Project Lindwurm"] # always replaced (clients, code names), 4+ characters
+public_names = []                    # released names, sent to the cloud as typed
+always_local = ["*/Payroll/*"]       # blocked: readable only in Local only mode
+upload_anyway = []                   # sent unchecked (private_terms are still replaced)
+save_history = false                 # keep history on this Mac (opt-in)
 history_days = 90
 
 [mcp_servers]
 # notes = { command = "uvx", args = ["some-mcp-server"] }
-# local = true nur für einen Server, der Daten auf diesem Mac hält und nicht ins Netz geht.
+# local = true only for a server that keeps data on this Mac and does not go online.
 ```
 
-Alle Schlüssel mit Kommentaren stehen in `DEFAULTS` in [`hybrid/core.py`](hybrid/core.py).
+All keys, with comments, are in `DEFAULTS` in [`hybrid/core.py`](hybrid/core.py).
 
-Der API-Key für einen lokalen Server gehört nicht in `config.toml`, sondern in die Umgebungsvariable
-`HYBRID_LOCAL_API_KEY` oder in `~/.config/hybrid/.env`. Beide Dateien sind nur für Ihr Benutzerkonto lesbar.
+The API key for a local server does not belong in `config.toml`. Put it in the environment variable
+`HYBRID_LOCAL_API_KEY` or in `~/.config/hybrid/.env`. Both files are readable only by your user account.
 
-### Wo Daten liegen
+### Where data is stored
 
-| Pfad | Inhalt |
+| Path | Contents |
 |---|---|
-| `~/.config/hybrid/` | Einstellungen, API-Key, Skills |
-| `~/.hybrid/audit.jsonl` | Protokoll, was den Mac verlassen hat |
-| `~/.hybrid/conversations/` | Verlauf, nur mit `save_history = true` |
-| `~/.hybrid/gate.*`, `localmodel.*` | Socket, Logs und Zustand der Hintergrundprozesse |
+| `~/.config/hybrid/` | settings, API key, skills |
+| `~/.hybrid/audit.jsonl` | audit log of what left the Mac |
+| `~/.hybrid/conversations/` | history, only with `save_history = true` |
+| `~/.hybrid/gate.*`, `localmodel.*` | socket, logs and state of the background processes |
 
-## Entwicklung
+## Development
 
-### Aufbau
+### Layout
 
-| Datei | Aufgabe |
+| File | Job |
 |---|---|
-| `hybrid/app.py` | Kommandozeile, Sitzung, MCP-Server mit den Werkzeugen für die Online-KI, Protokoll |
-| `hybrid/core.py` | reine Logik: Konfiguration, Pfadschutz, Muster, Platzhalter; ohne Modell und Netz |
-| `hybrid/gate.py` | Privacy Gate als residenter Prozess (`python -m hybrid.gate`), endet nach Leerlauf |
-| `hybrid/localmodel.py` | eingebautes MLX-Modell: Auswahl nach Arbeitsspeicher, Download, Server auf Loopback |
-| `hybrid/runner.py` | ein Gesprächszug, gemeinsam für Browser- und Terminal-Oberfläche |
-| `hybrid/ui.py`, `ui.html` | Browser-Oberfläche; Antworten kommen als NDJSON-Stream |
-| `hybrid/tui.py` | Terminal-Oberfläche (Rich und prompt_toolkit) |
-| `hybrid/history.py` | lokaler Verlauf |
-| `hybrid/agy_hook.py` | Schutz-Hook für Antigravity: nur die hybrid-Werkzeuge und Websuche laufen |
-| `hybrid/i18n.py` | Texte Deutsch und Englisch |
-| `macos/` | Swift-Hülle der App, Icon, Build-Skript |
-| `eval/` | Auswertung von Routing und Anonymisierung |
-| `site/` | Marketing-Webseite |
+| `hybrid/app.py` | command line, session, MCP server with the tools for the cloud AI, audit log |
+| `hybrid/core.py` | pure logic: config, path guard, patterns, placeholders; no model, no network |
+| `hybrid/gate.py` | Privacy Gate as a resident process (`python -m hybrid.gate`), exits when idle |
+| `hybrid/localmodel.py` | built-in MLX model: choice by memory, download, server on loopback |
+| `hybrid/runner.py` | one conversation turn, shared by the browser and terminal interfaces |
+| `hybrid/ui.py`, `ui.html` | browser interface; answers stream back as NDJSON |
+| `hybrid/tui.py` | terminal interface (Rich and prompt_toolkit) |
+| `hybrid/history.py` | local history |
+| `hybrid/agy_hook.py` | guard hook for Antigravity: only the hybrid tools and web search may run |
+| `hybrid/i18n.py` | German and English strings |
+| `macos/` | Swift wrapper of the app, icon, build script |
+| `eval/` | evaluation of routing and redaction |
+| `site/` | marketing website |
 
 ### Tests
 
-Die Tests ersetzen PII-Tracer, Online-KI und lokales Modell durch Platzhalter und brauchen darum weder PyTorch
-noch ein Modell. Jede Datei läuft für sich:
+The tests replace PII-Tracer, the cloud AI and the local model with stand-ins, so they need neither PyTorch nor a
+model. Each file runs on its own:
 
 ```sh
 PYTHONPATH=. uv run python tests/test_core.py
 PYTHONPATH=. uv run python tests/test_ui.py
-PYTHONPATH=. uv run python tests/test_ui_e2e.py   # Browser, mit Playwright
+PYTHONPATH=. uv run python tests/test_ui_e2e.py   # browser, with Playwright
 ```
 
-Die vollständige Liste steht in [`.github/workflows/tests.yml`](.github/workflows/tests.yml); dort laufen sie
-bei jedem Pull Request auf Ubuntu und macOS.
+The full list is in [`.github/workflows/tests.yml`](.github/workflows/tests.yml); they run there on Ubuntu and
+macOS for every pull request.
 
-### Auswertung
+### Evaluation
 
-`uv run python -m eval.bench_gate` misst den Privacy Gate auf rund 1500 Dokumenten,
-`uv run python -m eval.run_eval` die ganze Kette mit simulierter Online-KI. Daten, Methode und letzte
-Ergebnisse: [`eval/README.md`](eval/README.md) und `eval/reports/`. Der volle Lauf mit PII-Tracer läuft
-wöchentlich in [`.github/workflows/eval.yml`](.github/workflows/eval.yml).
+`uv run python -m eval.bench_gate` measures the Privacy Gate on about 1500 documents,
+`uv run python -m eval.run_eval` the whole chain with a simulated cloud AI. Data, method and latest results
+(in German): [`eval/README.md`](eval/README.md) and `eval/reports/`. The full run with PII-Tracer runs weekly in
+[`.github/workflows/eval.yml`](.github/workflows/eval.yml).
