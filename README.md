@@ -65,8 +65,10 @@ For the command line only (`hybrid`, `veilo`): `brew install rudini/hybrid/veilo
 
 The app comes from the cask [`Casks/veilo.rb`](Casks/veilo.rb), the backend from the formula [`Formula/veilo.rb`](Formula/veilo.rb).
 On macOS 15 and later Homebrew installs the backend as a prebuilt bottle; on older versions it builds it from source.
-[`.github/workflows/bottle.yml`](.github/workflows/bottle.yml) builds the bottle and the app and attaches them to the release
-when a tag `v*` is pushed. The app is not yet signed with an Apple Developer ID; the cask removes the download quarantine
+A release is started by hand under Actions → [`release`](.github/workflows/release.yml) → Run workflow, with the new
+version (empty: the one in `pyproject.toml`). It sets the version, tags `v<version>` and creates the release;
+[`bottle.yml`](.github/workflows/bottle.yml) then builds the bottle and the app and attaches them to it.
+The app is not yet signed with an Apple Developer ID; the cask removes the download quarantine
 so that macOS opens it.
 
 ### From source

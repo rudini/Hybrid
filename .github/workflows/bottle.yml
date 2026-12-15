@@ -9,6 +9,7 @@ on:
     tags: ["v*"]
     branches: ["**"]
     paths: ["Formula/**", "Casks/**", ".github/workflows/bottle.yml", "macos/**", "pyproject.toml", "uv.lock"]
+  workflow_dispatch: # started by release.yml for the new tag
 
 permissions:
   contents: write
