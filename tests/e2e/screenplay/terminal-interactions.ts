@@ -11,7 +11,7 @@ const MARK = 'terminal mark';
 
 // prompt_toolkit redraws the screen, so a line count is no mark: the line that shows the input sent is.
 // The bottom toolbar (mode, models, folders) is redrawn at the last row and is no output.
-const TOOLBAR = /(Shift\+Tab|Shift-Tab) · \/help\s*$/;
+const TOOLBAR = /Shift\+Tab: (?:Modus|Mode) · \/help/;
 const output = (lines: string[]) => lines.filter((l) => !TOOLBAR.test(l));
 function after(lines: string[], input: string | undefined) {
 	const shown = output(lines);

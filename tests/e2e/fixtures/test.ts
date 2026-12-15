@@ -47,5 +47,5 @@ export const test = base.extend<{
 	},
 
 	// Any web page open in the Treuhänder's browser can send requests to 127.0.0.1; so can any program on the Mac
-	fremdeWebseite: async ({ veilo }, use) => use(new Actor('fremde Webseite').whoCan(new SendRequests(veilo)))
+	fremdeWebseite: async ({ veilo }, use) => use(new Actor('fremde Webseite').whoCan(new SendRequests(veilo), new ObserveTheStandIns(veilo)))
 });

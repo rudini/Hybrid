@@ -17,6 +17,8 @@ export const TheCloud = {
 		veilo(actor).seen().filter((s) => s.kind === 'tool_result').map((s) => s.text)),
 	refusedTools: question('the tools Veilo refused the cloud', (actor: Actor) =>
 		veilo(actor).seen().filter((s) => s.kind === 'blocked').map((s) => s.tool)),
+	fetched: question('the web pages the cloud opened', (actor: Actor) =>
+		veilo(actor).seen().filter((s) => s.kind === 'web_fetch').map((s) => s.text)),
 	calls: question('how often the cloud was started', (actor: Actor) =>
 		veilo(actor).seen().filter((s) => s.kind === 'prompt').length),
 	clis: question('the cloud services that were asked', (actor: Actor) =>
