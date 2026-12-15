@@ -1,6 +1,7 @@
-# Homebrew formula for Veilo. This repository is its own tap:
+# Homebrew formula for Veilo's backend and command line (`hybrid`, `veilo`). This repository is its own tap:
 #   brew tap rudini/hybrid https://github.com/rudini/Hybrid
-#   brew install rudini/hybrid/veilo
+#   brew install --cask rudini/hybrid/veilo   # the app (Casks/veilo.rb), pulls in this formula
+#   brew install rudini/hybrid/veilo          # only the command line
 # url, sha256 and the bottle block are filled in by .github/workflows/bottle.yml for each release tag.
 class Veilo < Formula
   include Language::Python::Virtualenv
@@ -16,8 +17,7 @@ class Veilo < Formula
     sha256 arm64_sequoia: "6bb393faf779ef10c1d089e411a24d21ac4bbf25949656cf0438f85ffdd5c2ae"
   end
 
-  # The built-in local model (MLX) and the Swift app need Apple Silicon and macOS 13+.
-  depends_on "librsvg" => :build # app icon
+  # The built-in local model (MLX) needs Apple Silicon and macOS 13+.
   depends_on "uv" => :build
   depends_on arch: :arm64
   depends_on macos: :ventura
@@ -41,17 +41,14 @@ class Veilo < Formula
 
     bin.install_symlink libexec/"bin/hybrid"
     bin.install_symlink libexec/"bin/hybrid" => "veilo"
-
-    # Veilo.app finds `hybrid` in /opt/homebrew/bin.
-    system "bash", "macos/build_app.sh", prefix/"Veilo.app"
   end
 
   def caveats
     <<~EOS
-      To open Veilo from Launchpad and the Dock, copy the app:
-        cp -R #{opt_prefix}/Veilo.app /Applications/
+      For the Veilo app in /Applications (Launchpad, Dock):
+        brew install --cask rudini/hybrid/veilo
 
-      Or use it from the terminal:
+      Or use Veilo from the terminal:
         hybrid --ui
 
       Veilo also needs a cloud AI command-line tool you are signed in to, such as Claude Code (`claude`).
@@ -61,6 +58,5 @@ class Veilo < Formula
   test do
     assert_match "usage: hybrid", shell_output("#{bin}/hybrid --help")
     system libexec/"bin/python", "-c", "import hybrid.core, hybrid.gate, hybrid.localmodel"
-    assert_path_exists prefix/"Veilo.app/Contents/MacOS/Veilo"
   end
 end

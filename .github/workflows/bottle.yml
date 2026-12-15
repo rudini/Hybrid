@@ -1,13 +1,15 @@
 name: homebrew-bottle
 
-# Builds the Homebrew bottle of Formula/veilo.rb on Apple Silicon.
-# For a release tag (v*) it attaches the bottle and the finished formula (url, sha256, bottle block) to the release,
-# then installs the released bottle as a user would. A push that changes the formula only builds and tests it.
+# Builds the Homebrew bottle of Formula/veilo.rb and the app archive of Casks/veilo.rb on Apple Silicon.
+# For a release tag (v*) it attaches the bottle, Veilo-<version>.zip and the finished formula and cask to the release,
+# installs both as a user would and writes formula and cask to the default branch.
+# A push that changes them only builds and tests them (the cask from the local zip).
 on:
   push:
     tags: ["v*"]
     branches: ["**"]
-    paths: ["Formula/**", ".github/workflows/bottle.yml", "macos/**", "pyproject.toml", "uv.lock"]
+    paths: ["Formula/**", "Casks/**", ".github/workflows/bottle.yml", "macos/**", "pyproject.toml", "uv.lock"]
+  workflow_dispatch: # started by release.yml for the new tag
 
 permissions:
   contents: write
@@ -33,45 +35,75 @@ jobs:
           curl -fsSL "$url" -o src.tar.gz
           sha=$(shasum -a 256 src.tar.gz | cut -d' ' -f1)
           sed -i '' -e "s|^  url \".*\"|  url \"$url\"|" -e "s|^  sha256 \".*\"|  sha256 \"$sha\"|" Formula/veilo.rb
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "v$version" != "$TAG" ]; then
+            echo "Tag $TAG does not match version $version in pyproject.toml" >&2; exit 1
+          fi
           if [ "$GITHUB_REF_TYPE" != tag ]; then
-            version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
             perl -pi -e "s/^(  sha256 .*)\$/\$1\n  version \"$version\"/" Formula/veilo.rb
           fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
           cat Formula/veilo.rb | head -14
-          brew tap-new --no-git local/veilo
-          cp Formula/veilo.rb "$(brew --repo local/veilo)/Formula/veilo.rb"
+          # The tap is named as users name it, so the cask's dependency rudini/hybrid/veilo resolves to this formula.
+          brew tap-new --no-git rudini/hybrid
+          cp Formula/veilo.rb "$(brew --repo rudini/hybrid)/Formula/veilo.rb"
 
       - name: Build
-        run: brew install --build-bottle --verbose local/veilo/veilo
+        run: brew install --build-bottle --verbose rudini/hybrid/veilo
 
       - name: Test
-        run: brew test local/veilo/veilo
+        run: brew test rudini/hybrid/veilo
 
       - name: Bottle
         run: |
-          brew bottle --json --root-url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}" local/veilo/veilo
+          brew bottle --json --root-url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}" rudini/hybrid/veilo
           for j in *.bottle.json; do
             local=$(jq -r '.[].bottle.tags[].local_filename' "$j")
             remote=$(jq -r '.[].bottle.tags[].filename' "$j")
             mv "$local" "$remote"
           done
           brew bottle --merge --write --no-commit *.bottle.json
-          cp "$(brew --repo local/veilo)/Formula/veilo.rb" veilo.rb
+          cp "$(brew --repo rudini/hybrid)/Formula/veilo.rb" veilo.rb
           cat veilo.rb
+
+      - name: Build the app archive
+        run: |
+          brew install librsvg   # app icon
+          VEILO_PROJECT_DIR= bash macos/build_app.sh "$PWD/dist/Veilo.app"
+          codesign --verify --deep --strict dist/Veilo.app
+          ditto -c -k --keepParent dist/Veilo.app "Veilo-${VERSION}.zip"
+          sha=$(shasum -a 256 "Veilo-${VERSION}.zip" | cut -d' ' -f1)
+          sed -e "s|^  version \".*\"|  version \"$VERSION\"|" -e "s|^  sha256 .*|  sha256 \"$sha\"|" Casks/veilo.rb > veilo-cask.rb
+          cat veilo-cask.rb | head -12
+
+      - name: Test the cask with the local archive
+        run: |
+          tap="$(brew --repo rudini/hybrid)"
+          mkdir -p "$tap/Casks"
+          sed "s|^  url \".*\"|  url \"file://$PWD/Veilo-${VERSION}.zip\"|" veilo-cask.rb > "$tap/Casks/veilo.rb"
+          brew style "$tap/Casks/veilo.rb"
+          brew install --cask rudini/hybrid/veilo
+          test -x /Applications/Veilo.app/Contents/MacOS/Veilo
+          ! xattr -p com.apple.quarantine /Applications/Veilo.app 2>/dev/null
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" /Applications/Veilo.app/Contents/Info.plist | grep -qx "$VERSION"
+          brew uninstall --cask rudini/hybrid/veilo
+          test ! -e /Applications/Veilo.app
 
       - name: Release
         if: github.ref_type == 'tag'
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Veilo ${TAG#v}" --notes "Homebrew bottle for Apple Silicon."
-          gh release upload "$TAG" ./*.bottle.tar.gz veilo.rb --clobber
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Veilo ${TAG#v}" --notes "Veilo for Macs with Apple Silicon: brew install --cask rudini/hybrid/veilo"
+          gh release upload "$TAG" ./*.bottle.tar.gz "Veilo-${VERSION}.zip" veilo.rb --clobber
 
-      - name: Install the released bottle as a user would
+      - name: Install the released bottle and app as a user would
         if: github.ref_type == 'tag'
         run: |
-          brew uninstall local/veilo/veilo
-          brew install local/veilo/veilo 2>&1 | tee install.log
+          brew uninstall rudini/hybrid/veilo
+          cp veilo-cask.rb "$(brew --repo rudini/hybrid)/Casks/veilo.rb"
+          brew install --cask rudini/hybrid/veilo 2>&1 | tee install.log
           grep -q "Pouring veilo" install.log
           hybrid --help >/dev/null
+          test -x /Applications/Veilo.app/Contents/MacOS/Veilo
 
       - name: Put the finished formula on the default branch
         if: github.ref_type == 'tag'
@@ -80,8 +112,9 @@ jobs:
           git fetch origin "$branch"
           git checkout -B "$branch" "origin/$branch"
           cp veilo.rb Formula/veilo.rb
+          cp veilo-cask.rb Casks/veilo.rb
           git diff --quiet && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "veilo ${TAG#v}: bottle for arm64_sequoia [skip ci]" Formula/veilo.rb
+          git commit -m "veilo ${TAG#v}: bottle for arm64_sequoia and app archive [skip ci]" Formula/veilo.rb Casks/veilo.rb
           git push origin "$branch"
