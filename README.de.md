@@ -52,6 +52,20 @@ Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: «Nur lokal»
 
 ## Installation
 
+### Mit Homebrew (Apple Silicon)
+
+```sh
+brew tap rudini/hybrid https://github.com/rudini/Hybrid
+brew install rudini/hybrid/veilo
+cp -R "$(brew --prefix veilo)/Veilo.app" /Applications/   # optional: die App in Launchpad und Dock
+```
+
+Ab macOS 15 installiert Homebrew ein fertig gebautes Bottle; auf älteren Versionen baut es Veilo aus dem Quellcode.
+Die Formel ist [`Formula/veilo.rb`](Formula/veilo.rb); [`.github/workflows/bottle.yml`](.github/workflows/bottle.yml)
+baut das Bottle und hängt es an das Release, sobald ein Tag `v*` gepusht wird.
+
+### Aus dem Quellcode
+
 ```sh
 git clone https://github.com/rudini/Hybrid.git
 cd Hybrid
