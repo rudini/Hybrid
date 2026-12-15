@@ -195,3 +195,8 @@ macOS for every pull request.
 `uv run python -m eval.run_eval` the whole chain with a simulated cloud AI. Data, method and latest results
 (in German): [`eval/README.md`](eval/README.md) and `eval/reports/`. The full run with PII-Tracer runs weekly in
 [`.github/workflows/eval.yml`](.github/workflows/eval.yml).
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). Copyright 2026 Roger Rudin.
+The licence covers the code; it grants no right to use the name Veilo.

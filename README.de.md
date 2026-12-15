@@ -193,3 +193,8 @@ bei jedem Pull Request auf Ubuntu und macOS.
 `uv run python -m eval.run_eval` die ganze Kette mit simulierter Online-KI. Daten, Methode und letzte
 Ergebnisse: [`eval/README.md`](eval/README.md) und `eval/reports/`. Der volle Lauf mit PII-Tracer läuft
 wöchentlich in [`.github/workflows/eval.yml`](.github/workflows/eval.yml).
+
+## Lizenz
+
+Apache License 2.0, siehe [LICENSE](LICENSE). Copyright 2026 Roger Rudin.
+Die Lizenz gilt für den Code; das Recht, den Namen Veilo zu verwenden, gibt sie nicht.

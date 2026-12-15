@@ -3,6 +3,8 @@ name = "hybrid"
 version = "0.1.0"
 description = "Cloud agent plans, a local model reads private files, a local privacy gate decides what leaves the Mac."
 requires-python = ">=3.12,<3.13"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 dependencies = [
     "mcp>=1.12,<2",  # shortcut: v1 FastMCP API; port to mcp 2.x MCPServer when v1 stops getting fixes
     "mlx-vlm>=0.8 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
