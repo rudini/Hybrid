@@ -32,3 +32,12 @@ export const filesKept = target('Dateien, die den Mac nicht verliessen', (page) 
 export const filesChecked = target('Dateien, die geprüft an die Cloud gingen', (page) => lastTurn(page).locator('.pbody li:has(.badge.cloud)'));
 /** «Bei … anmelden» in the alert of an answer that failed for an expired sign-in */
 export const signInFromTheAnswer = target('Anmelden in der Meldung', (page) => lastTurn(page).locator('.alerts [data-login]'));
+/** One text in «Was genau an die Cloud ging», by its label («Ihre Frage», a file name …) */
+export const sentText = (label: string) =>
+	target(`gesendeter Text «${label}»`, (page) => lastTurn(page).locator('.pbody .outbox details').filter({ hasText: label }).first());
+export const sentTextSummary = (label: string) =>
+	target(`Kopf von «${label}»`, (page) => lastTurn(page).locator('.pbody .outbox details').filter({ hasText: label }).first().locator('summary'));
+export const saveSentText = (label: string) =>
+	target(`«Als Textdatei speichern» für «${label}»`, (page) => lastTurn(page).locator('.pbody .outbox details').filter({ hasText: label }).first().locator('[data-save]'));
+export const linkInTheAnswer = target('Link in der Antwort', (page) => lastTurn(page).locator('.answer a[href]').first());
+export const answerTab = (name: 'answer' | 'sources' | 'steps') => target(`Reiter ${name}`, (page) => lastTurn(page).locator(`[data-tab="${name}"]`));

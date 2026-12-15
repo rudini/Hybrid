@@ -65,3 +65,11 @@ Given('das lokale Modell ist nicht erreichbar', async ({ veilo }) => {
 Given('der strikte Modus ist eingeschaltet', async ({ veilo }) => {
 	veilo.setting('strict_privacy', true);
 });
+
+Given('{string} steht auf der Sperrliste', async ({ veilo }, pattern: string) => {
+	veilo.setting('always_local', [...((veilo.settingOf('always_local') as string[]) ?? []), pattern]);
+});
+
+Given('{string} steht auf der Ausnahmeliste', async ({ veilo }, pattern: string) => {
+	veilo.setting('upload_anyway', [...((veilo.settingOf('upload_anyway') as string[]) ?? []), pattern]);
+});

@@ -14,6 +14,7 @@ import {
 	stepsShown,
 	textsSent,
 	theAnswer,
+	uncheckedFileWarned,
 	webPagesLocked,
 	whatVeiloSays
 } from '../questions/frage';
@@ -205,4 +206,8 @@ Then('hat der Treuhänder {string} kopiert', async ({ treuhaender }, text: strin
 
 Then('steht im Fragefeld {string}', async ({ treuhaender }, text: string) => {
 	await treuhaender.sees(questionFieldValue).toBe(text);
+});
+
+Then('warnt Veilo, dass eine Datei ungeprüft an die Online-KI ging', async ({ treuhaender }) => {
+	await treuhaender.sees(uncheckedFileWarned, LONG).toBe(true);
 });

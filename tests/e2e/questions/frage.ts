@@ -23,7 +23,7 @@ import { answerOf, filesChecked as tuiFilesChecked, filesKept as tuiFilesKept, t
 
 // The screen-reader hint inside a highlighted value is not part of what a sighted person reads
 const withoutHints = (text: string | null) =>
-	(text ?? '').replace(/\s*\((?:privater Wert, die Cloud sah nur einen Platzhalter|private value, the cloud only saw a placeholder)\)/g, '');
+	(text ?? '').replace(/\s*\((?:privater Wert, die Cloud sah nur einen Platzhalter|private value, the cloud only saw a placeholder)\)(?:\s+(?=[.,;:!?]))?/g, '');
 const spaced = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** The last answer as the Treuhänder reads it, once it is finished (empty while it is being written) */
@@ -88,4 +88,12 @@ export const filesSentChecked = throughSurface({
 export const webPagesLocked = throughSurface({
 	web: question('ob Webseiten gesperrt sind', async (actor) => /nur Websuche|search only/.test((await Attribute.named('title').of(webTool).answeredBy(actor)) ?? '')),
 	tui: question('ob Webseiten gesperrt sind', async (actor) => /Webseiten-Abruf gesperrt|Web page fetch/.test(await Screen.all.answeredBy(actor)))
+});
+
+/** Whether Veilo warns that a file went to the cloud unchecked (exception list upload_anyway) */
+export const uncheckedFileWarned = throughSurface({
+	web: question('ob Veilo vor einer ungeprüften Datei warnt', async (actor) =>
+		/ging ungeprüft an die Cloud/.test((await Text.of(privacyVerdict).answeredBy(actor)) ?? '')),
+	tui: question('ob Veilo vor einer ungeprüften Datei warnt', async (actor) =>
+		/ungeprüft an Cloud \(upload_anyway\)/.test(spaced(await Screen.sinceLastInput.answeredBy(actor))))
 });

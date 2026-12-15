@@ -46,8 +46,8 @@ Funktionalität: Einstellungen
     Dann meldet der Verbindungstest "Unter dieser Adresse läuft kein Server. Ist LM Studio bzw. Ollama gestartet?"
 
   Szenario: Ein lokales Modell auf einem anderen Gerät braucht eine ausdrückliche Bestätigung
-    Wenn der Treuhänder in den Einstellungen die Server-Adresse "https://gpu.example.ts.net/v1" einträgt und speichert
-    Dann melden die Einstellungen "Das Modell läuft dann auf einem anderen Gerät (gpu.example.ts.net) und liest Ihre Dateien ungeschwärzt. Nur speichern, wenn Sie diesem Gerät vertrauen."
+    Wenn der Treuhänder in den Einstellungen die Server-Adresse "https://gpu.kanzlei.invalid/v1" einträgt und speichert
+    Dann melden die Einstellungen "Das Modell läuft dann auf einem anderen Gerät (gpu.kanzlei.invalid) und liest Ihre Dateien ungeschwärzt. Nur speichern, wenn Sie diesem Gerät vertrauen."
     Wenn der Treuhänder bestätigt, dass er dem Gerät vertraut, und speichert
     Dann sind die Einstellungen zu
     Und zeigt die Seitenleiste "Lokales Modell offline – «gpu»"

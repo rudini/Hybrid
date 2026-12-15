@@ -97,3 +97,9 @@ export const Rows = {
 				(row) => row.map(normalized)
 			))
 };
+
+/** The files the browser downloaded (Download.by) */
+export const Downloads = {
+	names: question('the files downloaded', (actor: Actor) => (actor.recall<{ filename: string }[]>('downloads') ?? []).map((d) => d.filename)),
+	texts: question('the texts downloaded', (actor: Actor) => (actor.recall<{ text: string }[]>('downloads') ?? []).map((d) => d.text))
+};

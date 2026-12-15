@@ -46,6 +46,13 @@ export const Enter = {
 	})
 };
 
+/** Typed key by key, as a person types (Enter.theValue fills the field at once) */
+export const Type = {
+	text: (text: string) => ({
+		into: (target: Target) => on(target, (element) => element.pressSequentially(text))
+	})
+};
+
 export const Press = {
 	key: (key: string) => (async (actor) => (await pageOf(actor)).keyboard.press(key)) as Activity,
 	keyIn: (key: string, target: Target) => on(target, (element) => element.press(key))
@@ -80,6 +87,21 @@ export const Drop = {
 			}, files);
 			await page.dispatchEvent('body', 'dragover', { dataTransfer: data });
 			await page.dispatchEvent('body', 'drop', { dataTransfer: data });
+		}) as Activity
+};
+
+/** A click that makes the browser download a file; the file is kept for questions about it */
+export const Download = {
+	by: (target: Target) =>
+		(async (actor) => {
+			const page = await pageOf(actor);
+			const [download] = await Promise.all([page.waitForEvent('download'), target.locate(page).click()]);
+			const path = await download.path();
+			const { readFile } = await import('node:fs/promises');
+			actor.remember('downloads', [
+				...(actor.recall<{ filename: string; text: string }[]>('downloads') ?? []),
+				{ filename: download.suggestedFilename(), text: await readFile(path, 'utf8') }
+			]);
 		}) as Activity
 };
 

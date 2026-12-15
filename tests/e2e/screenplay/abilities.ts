@@ -50,14 +50,29 @@ export class BrowseTheWeb {
  * the app does it. The app's own Swift parts (loading and error screens, menus as native objects) are not drawn here;
  * what they do to the page and the backend is (`screenplay/mac-app.ts`).
  */
-export class UseTheMacApp extends BrowseTheWeb {
+/** What the app's bridges received from the page (screenplay/mac-app.ts installs them) */
+export type MacAppBridge = {
 	/** Texts the page handed to the app to save (the `hybridSave` bridge) */
-	readonly saved: { filename: string; text: string }[] = [];
+	saved: { filename: string; text: string }[];
 	/** Links the app opened in the default browser instead of its window */
-	readonly openedInBrowser: string[] = [];
+	openedInBrowser: string[];
+};
 
-	constructor(page: Page, veilo: Veilo) {
+export class UseTheMacApp extends BrowseTheWeb {
+	constructor(
+		page: Page,
+		veilo: Veilo,
+		readonly bridge: MacAppBridge
+	) {
 		super(page, veilo, 'desktop');
+	}
+
+	get saved() {
+		return this.bridge.saved;
+	}
+
+	get openedInBrowser() {
+		return this.bridge.openedInBrowser;
 	}
 }
 

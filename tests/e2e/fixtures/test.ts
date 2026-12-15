@@ -35,13 +35,13 @@ export const test = base.extend<{
 		}
 		// the page fixture would open a context first: the app needs its own, set up before the page loads
 		const context = await browser.newContext({ locale: 'de-CH', viewport: { width: 1280, height: 860 } });
-		const page = await context.newPage();
 		if (surface === 'desktop') {
-			const app = new UseTheMacApp(page, veilo);
-			await installMacApp(context, app);
-			await use(actor.whoCan(app));
+			// the app's bridges are in place before its page exists, as WKWebView has them before it loads
+			const bridge = { saved: [], openedInBrowser: [] };
+			await installMacApp(context, bridge);
+			await use(actor.whoCan(new UseTheMacApp(await context.newPage(), veilo, bridge)));
 		} else {
-			await use(actor.whoCan(new BrowseTheWeb(page, veilo)));
+			await use(actor.whoCan(new BrowseTheWeb(await context.newPage(), veilo)));
 		}
 		await context.close();
 	},

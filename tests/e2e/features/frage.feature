@@ -154,6 +154,13 @@ Funktionalität: Frage stellen
     Dann zeigt der Datenschutz-Kasten als gesendet "Ist der Brief an [PERSON_1] freundlich?"
     Und zeigt der Datenschutz-Kasten "Urs Tanner" als "Person" aus "Ihre Frage"
 
+  @web
+  Szenario: Was an die Cloud ging, lädt der Browser als Textdatei herunter
+    Wenn der Treuhänder fragt "Ist der Brief an Urs Tanner freundlich?"
+    Und der Treuhänder den gesendeten Text "Ihre Frage" als Textdatei speichert
+    Dann hat der Browser "an-die-cloud-ihre-frage.txt" heruntergeladen
+    Und enthält die gespeicherte Datei "Ist der Brief an [PERSON_1] freundlich?"
+
   @web @desktop
   Szenario: Ein öffentlicher Name lässt sich für die Websuche freigeben
     Angenommen die Prüfung erkennt "Roger Federer" als Person

@@ -1,6 +1,6 @@
 import type { BrowserContext } from '@playwright/test';
 import { type Activity, type Actor, question } from './actor';
-import { UseTheMacApp } from './abilities';
+import { type MacAppBridge, UseTheMacApp } from './abilities';
 import { pageOf } from './interactions';
 
 // What Veilo.app (macos/HybridApp.swift) does to the page and the backend, done the same way: the same JavaScript
@@ -9,7 +9,7 @@ import { pageOf } from './interactions';
 const app = (actor: Actor) => actor.abilityTo(UseTheMacApp);
 
 /** Before the page loads: what the app's WKWebView sets up (setupWindow) */
-export async function installMacApp(context: BrowserContext, ability: UseTheMacApp) {
+export async function installMacApp(context: BrowserContext, ability: MacAppBridge) {
 	await context.exposeBinding('__veiloSave', (_source, message: { filename: string; text: string }) => {
 		ability.saved.push(message);
 	});
@@ -17,8 +17,6 @@ export async function installMacApp(context: BrowserContext, ability: UseTheMacA
 		ability.openedInBrowser.push(url);
 	});
 	await context.addInitScript(() => {
-		// WKUserScript at document start: the page leaves room for the traffic lights
-		document.documentElement.classList.add('macapp');
 		const w = window as unknown as Record<string, unknown>;
 		// WKScriptMessageHandlers: hybridSave (SaveHandler) and hybridRetry (RetryHandler)
 		w.webkit = {
@@ -40,6 +38,16 @@ export async function installMacApp(context: BrowserContext, ability: UseTheMacA
 			},
 			true
 		);
+		// WKUserScript at document start: the page leaves room for the traffic lights. WebKit has <html> by then;
+		// Chromium may not yet, so the class goes on as soon as it is there
+		const mark = () => document.documentElement.classList.add('macapp');
+		if (document.documentElement) mark();
+		else
+			new MutationObserver((_, observer) => {
+				if (!document.documentElement) return;
+				mark();
+				observer.disconnect();
+			}).observe(document, { childList: true });
 	});
 }
 
