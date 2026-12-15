@@ -1129,4 +1129,31 @@ with tempfile.TemporaryDirectory() as td_reg:
     res_f7_to = s_f7._local_tool("search", {"pattern": "needle"})
     assert "time limit" in res_f7_to, res_f7_to
 
+
+# --- security fixes ---
+# strict mode: Codex and OpenCode have no same-turn hook, so web search is off from the first run (#10)
+with tempfile.TemporaryDirectory() as wd_sx:
+    cx_strict = app.cloud_command({"cloud": "codex", "cloud_model": "", "strict_privacy": True},
+                                  "q", "http://127.0.0.1:9/mcp", wd_sx, "s", True, Path(wd_sx) / "no-lock")
+    assert 'web_search="disabled"' in cx_strict and "features.view_image=false" in cx_strict, cx_strict  # #20
+    cl_strict = app.cloud_command({"cloud": "claude", "cloud_model": "", "strict_privacy": True},
+                                  "q", "http://127.0.0.1:9/mcp", wd_sx, "s", True, Path(wd_sx) / "no-lock")
+    assert cl_strict[cl_strict.index("--tools") + 1] == "WebSearch,WebFetch", cl_strict  # the hook locks it later
+
+    # a Codex tool event other than hybrid's or web search stops the run (#20)
+    class _StopProc:
+        def __init__(self, lines):
+            self.stdout, self.terminated = lines, False
+        def terminate(self):
+            self.terminated = True
+        def wait(self):
+            return -15
+    sp = _StopProc([json.dumps({"type": "item.started", "item": {"id": "x", "type": "tool_call"}}) + "\n",
+                    json.dumps({"type": "item.completed", "item": {"id": "y", "type": "agent_message", "text": "leak"}}) + "\n"])
+    seen_text = []
+    assert app._stream_codex(sp, Path(wd_sx), lambda t, final=False: seen_text.append(t), lambda n, a: None) == 1
+    assert sp.terminated and "leak" not in "".join(seen_text)
+# a malformed URL in a web search event does not end the TUI (#17)
+assert tui._short_host("http://[x") == "http://[x"
+
 print("ok")

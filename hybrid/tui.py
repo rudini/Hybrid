@@ -302,7 +302,11 @@ class _Tail:
 
 
 def _short_host(url: str) -> str:
-    return _safe(urlparse(url).hostname or url)
+    try:
+        host = urlparse(url).hostname
+    except ValueError:  # "http://[x" from a web search event: show it as text, never end the TUI
+        host = None
+    return _safe(host or url)
 
 
 def _format_tool_header(name: str, raw_args: dict, shown: dict, lang: str = "de") -> Text:

@@ -27,6 +27,9 @@ _MCP_SCHEMA_DIRS = (
 )
 
 
+_DESCRIPTIVE_KEYS = {"toolaction", "toolsummary"}  # agy's own labels for a call, shown to the user, never read
+
+
 def _single_str_arg(args: dict, aliases: tuple[str, ...]) -> str | None:
     """Return the single unambiguous string value across case-insensitive key aliases, or None if missing/conflicting."""
     wanted = {a.casefold() for a in aliases}
@@ -41,9 +44,18 @@ def _is_hybrid_schema_read(name: str, args: dict | None) -> bool:
     with its built-in read_file before calling call_mcp_tool. Allow ONLY those schema files, nothing else."""
     if name != "read_file" or not isinstance(args, dict):
         return False
-    raw = _single_str_arg(args, ("Path", "path", "AbsolutePath", "file_path"))
+    aliases = ("Path", "path", "AbsolutePath", "file_path")
+    raw = _single_str_arg(args, aliases)
     if not raw:
         return False
+    # Every other argument must be harmless: a second key that names a file (TargetFile, uri, …) could be the one
+    # agy actually reads, so any other string that looks like a path or URI denies the call.
+    wanted = {a.casefold() for a in aliases}
+    for k, v in args.items():
+        if isinstance(k, str) and (k.casefold() in wanted or k.casefold() in _DESCRIPTIVE_KEYS):
+            continue
+        if isinstance(v, (dict, list)) or (isinstance(v, str) and re.search(r"[/\\~]|^[A-Za-z]:|://", v)):
+            return False
     try:
         resolved = Path(raw).expanduser().resolve()
     except OSError:

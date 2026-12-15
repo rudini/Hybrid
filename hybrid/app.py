@@ -405,13 +405,68 @@ def name_spans(gate, text: str) -> list:
     the detector took into a name ("Moretti.txt") left outside, so the bare name is what is learnt and replaced."""
     out = []
     for s, e, label in gate.scan(_spaced(text))[0]:
-        if label not in ("private_email", "private_url") and (m := _EXT.search(text[s:e])):
+        # only a name can carry an extension ("Moretti.txt"); the dotted tail of a number (756.1234.5678.97,
+        # 12.03.1980) is part of the value and must stay inside the span
+        if label in ("private_person", "organization") and (m := _EXT.search(text[s:e])) \
+                and m.group()[1].isalpha() and text[s:e - len(m.group())][-1:].isalpha():
             e -= len(m.group())
         out.append((s, e, label))
     return out
 
 
 MAX_TEXT_BYTES = 50 * 1024 * 1024
+MAX_TEXT_CHARS = MAX_TEXT_BYTES  # text a document may expand to: a small PDF/DOCX/XLSX can unfold into gigabytes
+MAX_EXTRACT_SECONDS = 120
+
+
+class TextTooLarge(ValueError):
+    """A document expands to more text, or takes longer to read, than Veilo accepts."""
+
+
+class _TextBudget:
+    """Counts the text a reader produces and the time it takes; past either limit the file counts as unreadable
+    (callers keep it local) instead of filling memory or stalling the session."""
+
+    def __init__(self, name: str, limit: int = MAX_TEXT_CHARS, seconds: float = MAX_EXTRACT_SECONDS) -> None:
+        self.name, self.limit, self.used = name, limit, 0
+        self.deadline = time.monotonic() + seconds
+
+    def add(self, n: int) -> None:
+        self.used += n
+        if self.used > self.limit:
+            raise TextTooLarge(f"{self.name}: enthält zu viel Text (über {self.limit // 1_000_000} Mio. Zeichen)")
+        if time.monotonic() > self.deadline:
+            raise TextTooLarge(f"{self.name}: Text lässt sich nicht in nützlicher Zeit lesen")
+
+
+def _pdf_limits():
+    """Tighter pypdf limits than its defaults for one extraction (no-op for a pypdf without this API)."""
+    try:
+        from pypdf import apply_configuration
+    except ImportError:
+        return contextlib.nullcontext()
+    return apply_configuration(zlib_maximum_output_length=20_000_000, lzw_maximum_output_length=20_000_000,
+                               run_length_maximum_output_length=20_000_000,
+                               xform_maximum_invocations_per_extraction=200, page_tree_maximum_entries=20_000)
+
+
+def _docx_table_rows(tbl, budget: _TextBudget):
+    """Rows of a table from its real cells. row.cells repeats a cell for each column it spans (gridSpan) and walks
+    up the rows for each vertically merged one, so a tiny table could expand without bound."""
+    from docx.table import _Cell
+
+    for tr in tbl._tbl.tr_lst:
+        cells = []
+        for tc in tr.tc_lst:
+            budget.add(1)
+            if tc.vMerge == "continue":  # the value is in the cell above
+                cells.append("")
+                continue
+            t = " ".join(par.text for par in _Cell(tc, tbl).paragraphs).strip()
+            budget.add(len(t))
+            cells.append(t)
+        if any(cells):
+            yield "\t".join(cells).rstrip("\t")
 
 
 def read_text(p: Path) -> str:
@@ -427,8 +482,16 @@ def read_text(p: Path) -> str:
     if p.suffix.lower() == ".pdf":
         from pypdf import PdfReader
 
-        reader = PdfReader(p)
-        text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        budget = _TextBudget(p.name)
+        pages = []
+        with _pdf_limits():
+            reader = PdfReader(p)
+            for page in reader.pages:  # page by page, so a PDF that unfolds into gigabytes stops early
+                budget.add(1)
+                t = page.extract_text() or ""
+                budget.add(len(t))
+                pages.append(t)
+        text = "\n".join(pages)
         # values in form fields are not part of the page text, yet they are the personal part of a form:
         # typed ones (/V), prefilled ones (/DV, e.g. letters made by insurers) and XFA data
         filled = [f"{name.rsplit('.', 1)[-1]}: {v}" for name, f in (reader.get_fields() or {}).items()
@@ -442,30 +505,38 @@ def read_text(p: Path) -> str:
     if p.suffix.lower() == ".docx":
         from docx import Document
 
+        budget = _TextBudget(p.name)
         doc = Document(p)
-        chunks = [par.text for par in doc.paragraphs if par.text]
+        chunks = []
+        for par in doc.paragraphs:
+            if par.text:
+                budget.add(len(par.text) + 1)
+                chunks.append(par.text)
         # Tables, headers, and footers often hold the personal details (addresses, AHV, IBAN, salaries).
         for tbl in doc.tables:
-            for row in tbl.rows:
-                cells = [cell.text.strip().replace("\n", " ") for cell in row.cells]
-                if any(cells):
-                    chunks.append("\t".join(cells).rstrip("\t"))
+            chunks += _docx_table_rows(tbl, budget)
+        seen_parts = set()
         for sec in doc.sections:
+            budget.add(1)
             for part in (
                 sec.header, sec.footer,
                 getattr(sec, "first_page_header", None), getattr(sec, "first_page_footer", None),
                 getattr(sec, "even_page_header", None), getattr(sec, "even_page_footer", None),
             ):
-                if part is None:
+                # a linked header is the previous section's, already read; each header part is read once,
+                # however many sections point to it
+                if part is None or part.is_linked_to_previous:
                     continue
+                name = str(part._definition.partname)
+                if name in seen_parts:
+                    continue
+                seen_parts.add(name)
                 for par in part.paragraphs:
                     if par.text.strip():
+                        budget.add(len(par.text) + 1)
                         chunks.append(par.text.strip())
                 for tbl in getattr(part, "tables", ()):
-                    for row in tbl.rows:
-                        cells = [cell.text.strip().replace("\n", " ") for cell in row.cells]
-                        if any(cells):
-                            chunks.append("\t".join(cells).rstrip("\t"))
+                    chunks += _docx_table_rows(tbl, budget)
         return "\n".join(chunks)
     if p.suffix.lower() in VIDEO_EXTS:
         raise ValueError(f"{p.name}: Videos werden nicht unterstützt")
@@ -1066,6 +1137,7 @@ def read_xlsx(p: Path) -> str:
             sheets = sorted((n for n in names if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)),
                             key=lambda n: int(re.search(r"\d+", n.rsplit("/", 1)[1]).group()))
             out = []
+            budget = _TextBudget(p.name)
             for i, name in enumerate(sheets):
                 out.append(f"## {titles[i] if i < len(titles) else name}")
                 for row in ET.fromstring(_read_entry(z, name)).iter(f"{{{ns['m']}}}row"):
@@ -1075,6 +1147,7 @@ def read_xlsx(p: Path) -> str:
                         col = re.match(r"[A-Z]{1,3}", c.get("r") or "")
                         idx = sum((ord(ch) - 64) * 26 ** k for k, ch in enumerate(reversed(col.group()))) - 1 if col else len(cells)
                         if len(cells) < idx <= 16383:  # XFD is Excel's last column
+                            budget.add(idx - len(cells))  # each empty column becomes a tab
                             cells += [""] * (idx - len(cells))
                         v, kind = c.find("m:v", ns), c.get("t")
                         if kind == "s" and v is not None and v.text is not None:
@@ -1083,9 +1156,12 @@ def read_xlsx(p: Path) -> str:
                             cells.append(text(c))
                         else:
                             cells.append(v.text if v is not None and v.text else "")
+                        budget.add(len(cells[-1]) + 1)  # a shared string counts each time a cell refers to it
                     if any(cells):
                         out.append("\t".join(cells).rstrip("\t"))
             return "\n".join(out)
+    except TextTooLarge:
+        raise
     except (zipfile.BadZipFile, KeyError, ET.ParseError, IndexError, ValueError, TypeError):
         raise ValueError(f"{p.name}: not a valid Excel workbook") from None
 
@@ -1229,6 +1305,10 @@ def local_chat(
     """Call the local OpenAI-compatible chat endpoint using an abortable http.client connection."""
     if cancel_event and cancel_event.is_set():
         return {"role": "assistant", "content": ""}
+    if "_network" in cfg:  # the built-in model: its loopback port must still belong to our model server
+        from . import localmodel
+
+        localmodel.ensure_ours(cfg["local_url"])
     headers = {"Content-Type": "application/json"}
     if cfg.get("local_api_key"):
         headers["Authorization"] = f"Bearer {cfg['local_api_key']}"
@@ -1420,6 +1500,8 @@ class Session:
                 self._scans[key] = (spans, flagged)
         else:
             spans, flagged = cached
+        if flagged:  # the file stays local: nothing to redact, and redacting a file full of values costs much
+            return "", 0, flagged
         # Always redact fresh so newly learned pseudonyms (_person_parts) and private_terms apply.
         return (*self._redact(text, spans, p.name), flagged)
 
@@ -2424,10 +2506,12 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
     fetch_lock: once that file exists, WebFetch is refused (and WebSearch too when cfg['strict_privacy'] is True)."""
     cloud, model = cfg["cloud"], cfg["cloud_model"]
     strict = bool(cfg.get("strict_privacy"))
-    locked = strict or bool(fetch_lock and Path(fetch_lock).exists())  # for the adapters without a same-turn hook
+    file_locked = bool(fetch_lock and Path(fetch_lock).exists())
+    # Codex and OpenCode have no same-turn hook: in strict mode their web search is off from the start.
+    locked = strict or file_locked
     brief = cloud_brief(cfg)
-    locked = bool(fetch_lock and fetch_lock.exists())
     if cloud == "claude":
+        locked = file_locked  # Claude's PreToolUse hook below turns web access off in the turn the lock appears
         mcp = {"mcpServers": {"hybrid": {"type": "http", "url": url,
                                          "headers": {"Authorization": f"Bearer {os.environ['HYBRID_TOKEN']}"}}}}
         # Write MCP config to a 0o600 file inside workdir so HYBRID_TOKEN never appears in process argv (`ps aux`).
@@ -2469,6 +2553,9 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
             cmd = ["codex", "exec"]
         cmd += ["--json", "--skip-git-repo-check", "--ignore-user-config",
                 "--disable", "shell_tool", "-s", "read-only",
+                # other built-in tools that reach the disk around the gate: the image viewer and unified exec
+                # (unknown feature keys only warn, so an older Codex still starts)
+                "-c", "features.view_image=false", "-c", "features.unified_exec=false",
                 "-c", 'approval_policy="never"',
                 "-c", f'mcp_servers.hybrid.url="{url}"',
                 "-c", 'mcp_servers.hybrid.bearer_token_env_var="HYBRID_TOKEN"',
@@ -2763,9 +2850,15 @@ def _stream(proc, cmd, cwd, restore, out, on_tool, on_model=None, on_stderr=None
     return proc.wait()
 
 
+# Item types of `codex exec --json` that hybrid lets through. Anything else (command_execution, file_change, a
+# generic tool_call such as the image viewer, sub-agents, item types of a newer Codex) stops the run: only the
+# hybrid MCP tools and web search may act.
+_CODEX_ITEMS_OK = {"agent_message", "reasoning", "mcp_tool_call", "web_search", "todo_list", "error"}
+
+
 def _stream_codex(proc, workdir: Path, emit, on_tool, on_model=None, on_stderr=None) -> int:
     """Parse `codex exec --json` JSONL events: persist thread_id for scoped resume, audit tool/web events,
-    and stream agent_message text cleanly."""
+    and stream agent_message text cleanly. A tool event other than hybrid's or web search stops the run."""
     seen: set[str] = set()
     seen_results: set[str] = set()
     wrote, reported_model = False, ""
@@ -2787,6 +2880,17 @@ def _stream_codex(proc, workdir: Path, emit, on_tool, on_model=None, on_stderr=N
             item = ev.get("item") or {}
             itype = item.get("type")
             item_id = str(item.get("id") or "")
+            if itype not in _CODEX_ITEMS_OK or (itype == "mcp_tool_call" and item.get("server") != "hybrid"):
+                msg = f"Codex-Lauf gestoppt: nicht erlaubtes Werkzeug ({itype or 'unbekannt'})"
+                say(msg)
+                if on_stderr:
+                    on_stderr(msg + "\n")
+                with contextlib.suppress(Exception):
+                    proc.terminate()
+                emit("", final=True)
+                with contextlib.suppress(Exception):
+                    proc.wait()
+                return 1
             if itype == "agent_message" and etype == "item.completed":
                 txt = item.get("text") or ""
                 if txt:
@@ -3057,10 +3161,10 @@ def main() -> None:
     finally:
         if workdir is not None:
             shutil.rmtree(workdir, ignore_errors=True)
-        if "_network" in cfg:  # we started the built-in model: it holds GBs of memory and ends with us
+        if "_network" in cfg:  # the built-in model holds GBs of memory: it ends with the hybrid that started it
             from . import localmodel
 
-            localmodel.stop()
+            localmodel.stop(own_only=True)
 
 
 if __name__ == "__main__":

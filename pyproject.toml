@@ -20,10 +20,15 @@ dependencies = [
 hybrid = "hybrid.app:main"
 
 [build-system]
-requires = ["hatchling"]
+# exact version: the build backend runs code at install time (the Homebrew formula installs it from the
+# hash-checked "build" group below and builds without fetching anything)
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [dependency-groups]
+build = [
+    "hatchling==1.33.0",
+]
 dev = [
     "playwright>=1.65.3",
     "pyarrow>=26.0.1",

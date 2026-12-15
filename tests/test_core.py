@@ -373,4 +373,33 @@ for miss in (
 ):
     assert not sensitive_category(miss), miss
 
+# --- security fixes (issues #6-#38) ---
+import time as _time
+# regexes run in linear time on hostile text (#11, #32-#35)
+for hostile in ("-----BEGIN RSA PRIVATE KEY-----\n" * 4000, "a." * 60000, "AHV-Nr." + " " * 60000 + "x",
+                "geboren" + " " * 60000 + "x", "A-" * 60000, "eyJ-" * 30000, "+1 " + "1234567890123456789 " * 3000):
+    t0 = _time.monotonic()
+    regex_spans(hostile)
+    assert _time.monotonic() - t0 < 2, hostile[:20]
+for t, want in (("Tel +41 123456789", "+41 123456789"), ("Mail john.doe@example.com", "john.doe@example.com"),
+                ("Schreinerei Gerber AG", "Schreinerei Gerber AG"), ("Ausweisnummer:\n  C1234567", "C1234567"),
+                ("geboren am 12.03.1980", "12.03.1980")):
+    assert want in [t[s:e] for s, e, _ in regex_spans(t)], (t, regex_spans(t))
+# '_' counts as a boundary for checksum values (#22)
+assert [l for *_, l in regex_spans("Lohn_756.9217.0769.85.txt")] == ["other_pii"]
+assert [l for *_, l in regex_spans("IBAN_CH9300762011623852957")] == ["account_number"]
+# a value in token shape is no placeholder: it is replaced, not kept (#6, #30)
+fake = Pseudonyms()
+out_fake, _ = fake.redact("Wert [PII_7569217076985]", regex_spans("Wert [PII 7569217076985]"))
+assert "7569217076985" not in out_fake, out_fake
+# a span that starts inside an earlier one but ends after it is replaced too (#12)
+ov = Pseudonyms()
+ov_text = "Konto CH93 0076 2011 6238 5295 7 Ende"
+out_ov, _ = ov.redact(ov_text, [(6, 16, "account_number"), (11, 32, "account_number")])
+assert "6238" not in out_ov and "5295" not in out_ov, out_ov
+# checksum values written with odd separators are withheld (#18)
+assert encoded_spans("Nr: 756;9217;0769;85") and encoded_spans("CH93|0076|2011|6238|5295|7")
+assert not encoded_spans("Total: 1'234'567, Datum 12/03/1980; Seite 3/4")
+assert encoded_spans("[PII_7569][PII_2170][PII_7698][PII_5]")
+
 print("ok")
