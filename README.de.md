@@ -56,6 +56,7 @@ Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: «Nur lokal»
 
 ```sh
 brew tap rudini/hybrid https://github.com/rudini/Hybrid
+brew trust rudini/hybrid   # Homebrew 6+: dem Tap vertrauen, die App braucht auch die Backend-Formel
 brew install --cask rudini/hybrid/veilo
 ```
 

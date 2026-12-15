@@ -1,5 +1,6 @@
 # Homebrew formula for Veilo's backend and command line (`hybrid`, `veilo`). This repository is its own tap:
 #   brew tap rudini/hybrid https://github.com/rudini/Hybrid
+#   brew trust rudini/hybrid                  # Homebrew 6+: the cask needs this formula from the same tap
 #   brew install --cask rudini/hybrid/veilo   # the app (Casks/veilo.rb), pulls in this formula
 #   brew install rudini/hybrid/veilo          # only the command line
 # url, sha256 and the bottle block are filled in by .github/workflows/bottle.yml for each release tag.
@@ -8,13 +9,13 @@ class Veilo < Formula
 
   desc "Ask about your files: a local model reads them, the cloud only sees placeholders"
   homepage "https://rudini.github.io/Hybrid/"
-  url "https://github.com/rudini/Hybrid/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "72de6839b0fa002a7162bbf2be66b7b75b5b0060435497eb17edb65a9e6760ca"
+  url "https://github.com/rudini/Hybrid/archive/refs/tags/v0.1.1.tar.gz"
+  sha256 "d9a0bab2f18b52ebda25d4d1fa18046b7ca921bec43537135049fc9016699ce4"
   license "Apache-2.0"
 
   bottle do
-    root_url "https://github.com/rudini/Hybrid/releases/download/v0.1.0"
-    sha256 arm64_sequoia: "6bb393faf779ef10c1d089e411a24d21ac4bbf25949656cf0438f85ffdd5c2ae"
+    root_url "https://github.com/rudini/Hybrid/releases/download/v0.1.1"
+    sha256 arm64_sequoia: "e36d00adc2c153a707072cc8c4d1f74ef1446398e5f9f337f37ab7bb70c14165"
   end
 
   # The built-in local model (MLX) needs Apple Silicon and macOS 13+.
@@ -46,6 +47,7 @@ class Veilo < Formula
   def caveats
     <<~EOS
       For the Veilo app in /Applications (Launchpad, Dock):
+        brew trust rudini/hybrid
         brew install --cask rudini/hybrid/veilo
 
       Or use Veilo from the terminal:
