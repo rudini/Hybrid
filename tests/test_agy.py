@@ -61,7 +61,11 @@ work = tmp / "work"
 work.mkdir()
 cfg = {"cloud": "antigravity", "cloud_model": ""}
 cmd = app.cloud_command(cfg, "Frage", "http://127.0.0.1:9/mcp", str(work), "sid-1", True, lock)
-assert cmd[:2] == ["agy", "-p"] and app.CLOUD_BRIEF in cmd[2] and "--mode" in cmd and cmd[cmd.index("--mode") + 1] == "accept-edits"
+assert cmd[0] == "agy" and "-p" not in cmd and cmd[-2] == "--" and app.CLOUD_BRIEF in cmd[-1] and "--mode" in cmd
+assert cmd[cmd.index("--input-format") + 1] == "stream-json" and cmd[cmd.index("--output-format") + 1] == "stream-json"
+exec_cmd, stdin_msg = app._split_stdin_prompt(cmd)  # #14: the prompt goes to stdin, not argv
+assert "--" not in exec_cmd and not any("Frage" in a for a in exec_cmd), exec_cmd
+assert json.loads(stdin_msg) == {"event": "user", "message": {"content": cmd[-1]}} and stdin_msg.endswith("\n") and cmd[cmd.index("--mode") + 1] == "accept-edits"
 assert "--settings" in cmd and "mcp(hybrid/list_files)" in cmd[cmd.index("--settings") + 1]
 mcp = json.loads((work / ".agents/mcp_config.json").read_text())["mcpServers"]["hybrid"]
 assert mcp["serverUrl"].endswith("/mcp") and mcp["headers"]["Authorization"] == "Bearer tok"
@@ -76,6 +80,9 @@ fake.parent.mkdir()
 fake.write_text(f"""#!{sys.executable}
 import json, os, subprocess, sys
 mode = os.environ["FAKE_AGY"]
+assert "--input-format" in sys.argv and not any("Frage" in a for a in sys.argv), sys.argv
+msgs = [json.loads(l) for l in sys.stdin if l.strip()]  # like agy: stream-json user messages until stdin closes
+assert len(msgs) == 1 and msgs[0]["event"] == "user" and "Frage" in msgs[0]["message"]["content"], msgs
 hooks = json.load(open(".agents/hooks.json"))["hybrid-guard"]
 def run(cmd, data): return subprocess.run(cmd, shell=True, input=json.dumps(data), capture_output=True, text=True).stdout
 def out(o): print(json.dumps(o), flush=True)
@@ -130,7 +137,7 @@ assert code == 0 and text == "Vollständige Antwort für Hans.", (code, text)
 assert tools == ["mcp__hybrid__read_file"], tools  # the blocked run_command was refused by the hook, not shown
 assert (work / ".agents/conversation-sid-1").read_text() == "conv-42"
 again = app.cloud_command(cfg, "Weiter", "http://127.0.0.1:9/mcp", str(work), "sid-1", False, None)
-assert again[again.index("--conversation") + 1] == "conv-42" and app.CLOUD_BRIEF not in again[2]
+assert again[again.index("--conversation") + 1] == "conv-42" and again[-1] == "Weiter"
 
 code, text, _ = run("nohooks")  # agy did not load the workspace hooks: stop before anything else
 assert code == 3 and "Antwort" not in text and any("nicht geladen" in l for l in logs), (code, text, logs)
