@@ -119,7 +119,7 @@ def folder_ok(path: Path) -> Path:
     rel = p.parts[len(home.parts):] if in_home else p.parts[len(volumes.parts):]
     # hidden folders (.ssh, .kube, .config …) and ~/Library (mail, messages, browser profiles) hold app data
     if any(part.startswith(".") for part in rel) or (in_home and rel and rel[0].casefold() == "library") \
-            or any(core._path_is_under(p, home / d) for d in core.DENIED_HOME_DIRS):
+            or any(core._path_is_under(p, home / d, ignore_case=True) for d in core.DENIED_HOME_DIRS):
         raise ValueError("Versteckte Ordner, die Library und Ordner mit Zugangsdaten bleiben immer gesperrt.")
     return p
 
