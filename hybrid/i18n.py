@@ -98,6 +98,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "de": {
         "none_paren": "(keiner)",
         "files_count": "{n} Dateien",
+        "files_count_one": "{n} Datei",
         "files_count_cap": "{n}+ Dateien",
         "local_remote": "Remote-Host: {host} — ungeschwärzt im Netz",
         "local_mac": "auf diesem Mac",
@@ -280,6 +281,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "en": {
         "none_paren": "(none)",
         "files_count": "{n} files",
+        "files_count_one": "{n} file",
         "files_count_cap": "{n}+ files",
         "local_remote": "Remote host: {host} — unredacted over network",
         "local_mac": "on this Mac",
