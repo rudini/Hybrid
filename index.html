@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Veilo Webseite</title>
-<meta name="claude:search" content="Marketing-Webseite für Veilo, eine Mac-App, die Fragen zu eigenen Dateien beantwortet und private Werte nur als Platzhalter an die Online-KI schickt. Man zieht eine Trennlinie über ein Beispieldokument und sieht links die echten Werte, rechts die geschwärzten Platzhalter. Helle Seite mit schwarzen Balken, gelbem Leuchtstift und einem Schalter für «Nur lokal». Landing page, Produktseite, Datenschutz, KI.">
+<meta name="claude:search" content="Marketing-Webseite für Veilo, eine Mac-App, die Fragen zu eigenen Dateien beantwortet und private Werte nur als Platzhalter an die Online-KI schickt. Man zieht eine Trennlinie über ein Beispieldokument und sieht links die echten Werte, rechts die geschwärzten Platzhalter. Helle Seite mit schwarzen Balken, gelbem Leuchtstift und einem Schalter für «Nur lokal». Unten stehen die Homebrew-Befehle zur Installation. Landing page, Produktseite, Datenschutz, KI.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -204,8 +204,23 @@
   /* ---------- end ---------- */
   .end { padding-bottom: clamp(56px, 8vw, 104px); }
   .endbox { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 28px 48px; align-items: end; padding-top: 28px; border-top: 2px solid var(--ink); }
+  .endbox { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: start; }
   .endbox h2 { max-width: 14ch; }
-  @media (max-width: 760px) { .endbox { grid-template-columns: 1fr; } }
+  @media (max-width: 860px) { .endbox { grid-template-columns: 1fr; } }
+  .install { display: grid; gap: 14px; }
+  .term { background: var(--ink); color: #ECEEF0; border-radius: 4px; overflow: hidden; }
+  .term-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 8px 8px 16px;
+            border-bottom: 1px solid rgba(255,255,255,.14); font: 500 13px var(--mono); color: #9AA3AD; }
+  .copy { font: 500 13px var(--mono); color: #ECEEF0; background: transparent; border: 1px solid rgba(255,255,255,.24);
+          border-radius: 4px; padding: 6px 10px; cursor: pointer; min-width: 9ch; }
+  .copy:hover { background: rgba(255,255,255,.08); }
+  .copy:focus-visible { outline-color: var(--mark); }
+  .term pre { margin: 0; padding: 14px 16px 16px; overflow-x: auto; font: 400 14.5px/1.75 var(--mono); }
+  .term pre .p { color: var(--mark); user-select: none; }
+  .term pre .c { color: #9AA3AD; }
+  .install ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+  .install li { padding-left: 18px; position: relative; }
+  .install li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 7px; height: 7px; border-radius: 50%; background: var(--safe); }
   footer { border-top: 1px solid var(--line); padding: 22px 0 40px; }
   footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 28px; justify-content: space-between; }
 
@@ -227,7 +242,7 @@
     <a class="link" href="#protokoll">Protokoll</a>
     <a class="link" href="#nur-lokal">Nur lokal</a>
     <a class="link" href="#grenzen">Grenzen</a>
-    <a class="btn" href="#laden">Laden</a>
+    <a class="btn" href="#laden">Installieren</a>
   </div>
 </header>
 
@@ -242,10 +257,10 @@
       <p class="lede">Veilo ist eine Mac-App für Fragen an Ihre eigenen Unterlagen. Ein Modell auf Ihrem Mac liest die Dateien. An die Online-KI gehen erkannte Namen, AHV-Nummern und Konten nur als Platzhalter. Die echten Werte setzt Veilo erst bei Ihnen wieder ein.</p>
       <div>
         <div class="cta">
-          <a class="btn" href="#laden">Veilo für macOS laden</a>
+          <a class="btn" href="#laden">Mit Homebrew installieren</a>
           <a class="btn ghost" href="#weg">So funktioniert es</a>
         </div>
-        <p class="small muted req">Auf Deutsch und Englisch.</p>
+        <p class="small muted req">Für Macs mit Apple Silicon. Auf Deutsch und Englisch.</p>
       </div>
     </div>
 
@@ -375,10 +390,23 @@
   <section class="end" id="laden">
     <div class="wrap">
       <div class="endbox">
-        <h2>Fragen Sie. Die Namen bleiben bei Ihnen.</h2>
-        <div>
-          <div class="cta"><a class="btn" href="#">Veilo für macOS laden</a></div>
-          <p class="small muted req">Das eingebaute Modell braucht einen Mac mit Apple Silicon.</p>
+        <div class="sec-head" style="margin:0">
+          <h2>Fragen Sie. Die Namen bleiben bei Ihnen.</h2>
+          <p class="muted">Veilo kommt über <a href="https://brew.sh">Homebrew</a>, fertig gebaut für Macs mit Apple Silicon. Der Quellcode liegt offen auf <a href="https://github.com/rudini/Hybrid">GitHub</a> (Apache-2.0).</p>
+        </div>
+        <div class="install">
+          <div class="term">
+            <div class="term-h"><span>Terminal</span><button class="copy" type="button" id="copy-install" aria-describedby="install-cmds">Kopieren</button></div>
+<pre id="install-cmds"><span class="p">$ </span>brew tap rudini/hybrid https://github.com/rudini/Hybrid
+<span class="p">$ </span>brew install rudini/hybrid/veilo
+<span class="c"># die App nach «Programme» kopieren</span>
+<span class="p">$ </span>cp -R "$(brew --prefix veilo)/Veilo.app" /Applications/</pre>
+          </div>
+          <ul class="small muted">
+            <li>Mac mit Apple Silicon (M1 oder neuer), macOS 13 oder neuer</li>
+            <li>Eine angemeldete Online-KI im Terminal, empfohlen <a href="https://claude.com/claude-code">Claude Code</a></li>
+            <li>Das lokale Modell lädt Veilo beim ersten Start, je nach Mac 2 bis 70 GB</li>
+          </ul>
         </div>
       </div>
     </div>
@@ -415,6 +443,15 @@
     };
     set(96); raf = requestAnimationFrame(tick);
   }
+
+  const copy = document.getElementById("copy-install");
+  copy.addEventListener("click", async () => {
+    const cmds = [...document.getElementById("install-cmds").textContent.split("\n")]
+      .filter(l => l.startsWith("$ ")).map(l => l.slice(2)).join("\n");
+    try { await navigator.clipboard.writeText(cmds); copy.textContent = "Kopiert"; }
+    catch { copy.textContent = "Bitte markieren"; }
+    setTimeout(() => { copy.textContent = "Kopieren"; }, 2000);
+  });
 
   const eyes = document.getElementById("eyes");
   eyes.addEventListener("animationend", () => eyes.classList.remove("blink"));
