@@ -138,4 +138,9 @@ assert code == 3 and "Antwort" not in text and any("nicht geladen" in l for l in
 logs.clear()
 code, text, _ = run("ignore")  # a blocked tool ran anyway: stop
 assert code == 3 and any("run_command" in l for l in logs), (code, logs)
+
+# the schema read is allowed only when no other argument names a file (#19)
+schema = str(Path.home() / ".gemini/antigravity-cli/mcp/hybrid/list_files.json")
+assert agy_hook._is_hybrid_schema_read("read_file", {"AbsolutePath": schema, "toolAction": "Reading"})
+assert not agy_hook._is_hybrid_schema_read("read_file", {"AbsolutePath": schema, "TargetFile": "~/Desktop/Pass.jpg"})
 print("ok")

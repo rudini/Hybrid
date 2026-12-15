@@ -473,6 +473,8 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
     uploads = Path(tempfile.mkdtemp(prefix=f"uploads-{os.getpid()}-", dir=app.gate_mod.HOME)).resolve()
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 60  # an idle or slow connection (no request, or a body that never ends) gives its thread back
+
         def log_message(self, *_):
             pass
 

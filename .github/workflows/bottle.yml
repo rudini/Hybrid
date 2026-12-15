@@ -11,8 +11,10 @@ on:
     paths: ["Formula/**", "Casks/**", ".github/workflows/bottle.yml", "macos/**", "pyproject.toml", "uv.lock"]
   workflow_dispatch: # started by release.yml for the new tag
 
+# The build runs third-party build code (Homebrew, Python packages): it gets a read-only token that is not kept in
+# .git/config. Only the release job, which runs no build code, can write. Actions are pinned to full commit SHAs.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   bottle:
@@ -21,9 +23,10 @@ jobs:
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       TAG: ${{ github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          persist-credentials: false
 
       - name: Point the formula at this commit or tag
         run: |
@@ -89,32 +92,69 @@ jobs:
           brew uninstall --cask rudini/hybrid/veilo
           test ! -e /Applications/Veilo.app
 
-      - name: Release
+      - name: Keep the bottle, the app archive, formula and cask for the release job
         if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: release
+          path: |
+            *.bottle.tar.gz
+            Veilo-*.zip
+            veilo.rb
+            veilo-cask.rb
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: bottle
+    if: github.ref_type == 'tag'
+    runs-on: macos-15   # to install the released bottle and app as a user would
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: release
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Veilo ${TAG#v}" --notes "Veilo for Macs with Apple Silicon: brew install --cask rudini/hybrid/veilo"
-          gh release upload "$TAG" ./*.bottle.tar.gz "Veilo-${VERSION}.zip" veilo.rb --clobber
+          gh release upload "$TAG" ./*.bottle.tar.gz ./Veilo-*.zip veilo.rb --clobber
 
       - name: Install the released bottle and app as a user would
-        if: github.ref_type == 'tag'
         run: |
-          brew uninstall rudini/hybrid/veilo
-          cp veilo-cask.rb "$(brew --repo rudini/hybrid)/Casks/veilo.rb"
+          brew tap-new --no-git rudini/hybrid
+          tap="$(brew --repo rudini/hybrid)"
+          mkdir -p "$tap/Casks"
+          cp veilo.rb "$tap/Formula/veilo.rb"
+          cp veilo-cask.rb "$tap/Casks/veilo.rb"
           brew install --cask rudini/hybrid/veilo 2>&1 | tee install.log
           grep -q "Pouring veilo" install.log
           hybrid --help >/dev/null
           test -x /Applications/Veilo.app/Contents/MacOS/Veilo
 
-      - name: Put the finished formula on the default branch
-        if: github.ref_type == 'tag'
+      - name: Put the finished formula and cask on the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           branch=$(gh api "repos/${GITHUB_REPOSITORY}" --jq .default_branch)
-          git fetch origin "$branch"
-          git checkout -B "$branch" "origin/$branch"
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch "$remote" "$branch"
+          git checkout -B "$branch" FETCH_HEAD
           cp veilo.rb Formula/veilo.rb
           cp veilo-cask.rb Casks/veilo.rb
           git diff --quiet && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "veilo ${TAG#v}: bottle for arm64_sequoia and app archive [skip ci]" Formula/veilo.rb Casks/veilo.rb
-          git push origin "$branch"
+          git push "$remote" "HEAD:$branch"

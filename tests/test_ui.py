@@ -599,4 +599,47 @@ with tempfile.TemporaryDirectory() as td_nb:
 # clearing the audit log leaves one entry saying so
 app.clear_audit()
 assert [json.loads(l)["tool"] for l in app.AUDIT_PATH.read_text().splitlines()] == ["audit_cleared"]
+
+# --- security fixes: documents that unfold into huge text are refused (#9, #24, #27, #28, #29) ---
+import re as _re
+import zipfile as _zf
+from docx import Document as _Doc
+with tempfile.TemporaryDirectory() as bomb_dir:
+    bd = Path(bomb_dir)
+    d = _Doc()
+    d.add_paragraph("Hallo")
+    tb = d.add_table(rows=1, cols=3)
+    tb.cell(0, 1).merge(tb.cell(0, 2))
+    tb.cell(0, 0).text, tb.cell(0, 1).text = "A", "B"
+    d.sections[0].header.paragraphs[0].text = "Kopf"
+    d.save(bd / "ok.docx")
+    assert app.read_text(bd / "ok.docx") == "Hallo\nA\tB\nKopf", app.read_text(bd / "ok.docx")
+    with _zf.ZipFile(bd / "ok.docx") as z:
+        parts = {n: z.read(n) for n in z.namelist()}
+    parts["word/document.xml"] = _re.sub(rb'<w:gridSpan w:val="\d+"/>', b'<w:gridSpan w:val="200000000"/>',
+                                         parts["word/document.xml"])
+    with _zf.ZipFile(bd / "span.docx", "w") as z:
+        for n, b in parts.items():
+            z.writestr(n, b)
+    t0 = time.monotonic()
+    assert app.read_text(bd / "span.docx") == "Hallo\nA\tB\nKopf" and time.monotonic() - t0 < 5
+    sheet = ('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+             + "".join(f'<row r="{i}"><c r="XFD{i}"><v>1</v></c></row>' for i in range(1, 5000)) + "</sheetData></worksheet>")
+    with _zf.ZipFile(bd / "pad.xlsx", "w", _zf.ZIP_DEFLATED) as z:
+        z.writestr("xl/workbook.xml", '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                                      '<sheets><sheet name="S"/></sheets></workbook>')
+        z.writestr("xl/worksheets/sheet1.xml", sheet)
+    try:
+        app.read_text(bd / "pad.xlsx")
+        raise AssertionError("padded workbook accepted")
+    except app.TextTooLarge:
+        pass
+# a name keeps its extension outside the span, a number keeps its dotted tail inside (#38)
+class _G:
+    def __init__(self, spans):
+        self.spans = spans
+    def scan(self, text):
+        return self.spans, ""
+assert app.name_spans(_G([(0, 11, "private_person")]), "Moretti.txt") == [(0, 7, "private_person")]
+assert app.name_spans(_G([(0, 16, "other_pii")]), "756.9217.0769.85") == [(0, 16, "other_pii")]
 print("ok")

@@ -180,9 +180,57 @@ def _is_our_localmodel_pid(pid: int) -> bool:
         return False
 
 
-def stop() -> None:
+_verified: tuple[int, float] | None = None  # (port, when): the listener was checked to be our model server
+
+
+def _listener_pid(port: int) -> int | None:
+    """PID of the process that listens on the loopback port (lsof on macOS)."""
+    try:
+        r = subprocess.run(["lsof", "-nP", f"-iTCP@127.0.0.1:{port}", "-sTCP:LISTEN", "-Fp"],
+                           capture_output=True, text=True, timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    pids = [int(line[1:]) for line in r.stdout.splitlines() if line.startswith("p") and line[1:].isdigit()]
+    return pids[0] if len(pids) == 1 else None
+
+
+def _parent_pid(pid: int) -> int | None:
+    try:
+        r = subprocess.run(["ps", "-p", str(pid), "-o", "ppid="], capture_output=True, text=True, timeout=2)
+        return int(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip().isdigit() else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def ensure_ours(local_url: str) -> None:
+    """Before file text goes to the built-in model: the port must still be the one of the running model process,
+    and the process that listens on it must be the server that process started. Another local program that took
+    the port (while the model was downloading, or after it stopped) never gets the text or the key."""
+    global _verified
+    from urllib.parse import urlparse
+
+    port = urlparse(local_url).port
+    st = _state()
+    if not port or not st or st.get("port") != port or not _pid_alive(st.get("pid")):
+        raise RuntimeError("Das eingebaute Modell läuft nicht mehr: bitte Veilo neu starten.")
+    if _verified and _verified[0] == port and time.monotonic() - _verified[1] < 10:
+        return
+    listener, ancestors = _listener_pid(port), []
+    pid = listener
+    for _ in range(3):  # the server is a child (or a worker of one) of the model process
+        pid = _parent_pid(pid) if pid else None
+        ancestors.append(pid)
+    if listener is None or st["pid"] not in ancestors or not _is_our_localmodel_pid(st["pid"]):
+        raise RuntimeError("Am Port des eingebauten Modells antwortet ein anderes Programm: es bekommt nichts.")
+    _verified = (port, time.monotonic())
+
+
+def stop(own_only: bool = False) -> None:
+    """Stop the model process. own_only: only if this hybrid started it (at exit), never one another instance uses."""
     global _proc
     st = _state()
+    if own_only and _proc is None:
+        return
     if _proc is not None and _proc.poll() is None:
         try:
             os.killpg(_proc.pid, signal.SIGTERM)
