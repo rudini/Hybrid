@@ -10,3 +10,23 @@ export const lastAnswer = target('letzte Antwort', (page) => lastTurn(page).loca
 export const lastAnswerBusy = target('letzte Antwort (in Arbeit)', (page) => lastTurn(page).locator('.answer[aria-busy="true"]'));
 export const lastAnswerMarks = target('hervorgehobene Werte der letzten Antwort', (page) => lastTurn(page).locator('.answer mark.pv'));
 export const lastQuestionHeading = target('Frage über der letzten Antwort', (page) => lastTurn(page).locator('h2'));
+export const lastTurn_ = target('letzte Antwort (ganz)', (page) => lastTurn(page));
+export const lastAlerts = target('Meldungen der letzten Antwort', (page) => lastTurn(page).locator('.alerts'));
+export const lastRetry = target('«Nochmals fragen» der Meldung', (page) => lastTurn(page).locator('.alerts button.retry').first());
+export const lastCopy = target('Kopieren', (page) => lastTurn(page).locator('.actions .copy'));
+export const stepsTab = target('Reiter Schritte', (page) => lastTurn(page).locator('[data-tab="steps"]'));
+export const stepList = target('Schritte', (page) => lastTurn(page).locator('.steplist'));
+export const sourcesTab = target('Reiter Quellen', (page) => lastTurn(page).locator('[data-tab="sources"]'));
+export const sourceList = target('Quellen', (page) => lastTurn(page).locator('.sources'));
+export const privacyBox = target('Datenschutz-Kasten', (page) => lastTurn(page).locator('details.privacy'));
+export const privacySummary = target('Kopf des Datenschutz-Kastens', (page) => lastTurn(page).locator('details.privacy > summary'));
+export const privacyVerdict = target('Urteil des Datenschutz-Kastens', (page) => lastTurn(page).locator('.privacy .verdict'));
+export const privacyRows = target('erkannte private Werte', (page) => lastTurn(page).locator('.pbody table tbody tr'));
+export const sentTexts = target('was an die Cloud ging', (page) => lastTurn(page).locator('.pbody pre.sent'));
+export const releaseButton = (value: string) =>
+	target(`«Nicht ersetzen» für ${value}`, (page) => lastTurn(page).locator(`[data-release="${value}"]`));
+export const webTool = target('Werkzeug «Im Web suchen»', (page) => page.locator('#webtool'));
+export const summaryTool = target('Werkzeug «Zusammenfassen»', (page) => page.locator('#sumtool'));
+/** The files of the privacy box by what happened to them (hybrid/ui.html, privacy(): badge local, cloud, raw) */
+export const filesKept = target('Dateien, die den Mac nicht verliessen', (page) => lastTurn(page).locator('.pbody li:has(.badge.local)'));
+export const filesChecked = target('Dateien, die geprüft an die Cloud gingen', (page) => lastTurn(page).locator('.pbody li:has(.badge.cloud)'));

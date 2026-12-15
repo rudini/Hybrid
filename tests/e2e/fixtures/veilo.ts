@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // One Veilo per scenario: the real `hybrid --ui` / `hybrid --tui` (tests/e2e/stack/veilo_e2e.py) in its own folder,
@@ -46,6 +46,8 @@ export class Veilo {
 	backendPid = 0;
 	url = '';
 	private stderr = '';
+	/** The folder each file was put in, to name it as the cloud does */
+	private readonly paths = new Map<string, string>();
 
 	constructor(name: string) {
 		this.dir = join(tmpdir(), 'veilo-e2e', `${name.replace(/[^\w-]+/g, '-').slice(0, 60)}-${process.pid}-${Date.now().toString(36)}`);
@@ -94,6 +96,7 @@ export class Veilo {
 		for (const [name, content] of Object.entries(files)) {
 			mkdirSync(dirname(join(full, name)), { recursive: true });
 			writeFileSync(join(full, name), content);
+			this.paths.set(name, full);
 		}
 		return full;
 	}
@@ -110,9 +113,20 @@ export class Veilo {
 		return full;
 	}
 
+	/** What the cloud does for a prompt containing `when`; a second call for the same `when` adds to its steps */
 	cloudAnswers(when: string, steps: CloudStep[]) {
-		this.cloud.plans.unshift({ when, steps });
+		const plan = this.cloud.plans.find((p) => p.when === when);
+		if (plan) plan.steps.push(...steps);
+		else this.cloud.plans.unshift({ when, steps });
 		this.flush();
+	}
+
+	/** How the cloud names a file of a connected folder */
+	pathOf(file: string) {
+		// relative to the first connected folder; the others by their alias (hybrid/app.py, _root_aliases)
+		const folder = this.paths.get(file);
+		if (!folder || folder === this.connected[0]) return file;
+		return `@${basename(folder)}/${file}`;
 	}
 
 	cloudLoggedIn(on: boolean) {

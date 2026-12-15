@@ -12,6 +12,8 @@ export class BrowseTheWeb {
 	/** What the browser logged and threw since the page loaded, shown when an interaction fails */
 	readonly console: string[] = [];
 	private opened = false;
+	/** The window the actor works in: the first one, unless it switched to another */
+	private current: Page | null = null;
 
 	constructor(
 		public readonly page: Page,
@@ -24,12 +26,17 @@ export class BrowseTheWeb {
 
 	/** Veilo starts at the first thing the actor does: what the scenario set up before is in place by then */
 	async open() {
-		if (this.opened) return this.page;
+		if (this.opened) return this.current ?? this.page;
 		this.opened = true;
 		const url = await this.veilo.startUi(this.surface);
 		await this.page.goto(url);
 		await this.page.locator('#q').waitFor();
 		return this.page;
+	}
+
+	/** Work goes on in another window of the same browser (null: back to the first) */
+	switchTo(page: Page | null) {
+		this.current = page;
 	}
 
 	/** The address with the session token, for a second window */

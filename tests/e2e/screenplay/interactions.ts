@@ -26,6 +26,11 @@ export const Open = {
 		await other.goto(actor.abilityTo(BrowseTheWeb).url);
 		await other.locator('#q').waitFor();
 		actor.remember('second window', other);
+		actor.abilityTo(BrowseTheWeb).switchTo(other);
+	}) as Activity,
+	/** Back to the first window */
+	firstWindow: (async (actor) => {
+		actor.abilityTo(BrowseTheWeb).switchTo(null);
 	}) as Activity
 };
 

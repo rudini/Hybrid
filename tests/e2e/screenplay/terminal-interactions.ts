@@ -45,13 +45,21 @@ export const Terminal = {
 			await new Promise((resolve) => setTimeout(resolve, 50));
 		}
 	}) as Activity,
-	/** Text typed and sent with Enter, the output after it read from here on */
+	/** Text typed and sent with Enter, the output after it read from here on; `\n` becomes a new line in the input */
 	submit: (text: string) =>
 		(async (actor) => {
 			await actor.attemptsTo(Terminal.start);
 			const terminal = await terminalOf(actor);
 			actor.remember(MARK, text);
-			await terminal.send(text);
+			// a line break in the text is typed as the TUI takes one: Esc+Enter
+			const lines = text.split('\n');
+			for (const [i, line] of lines.entries()) {
+				await terminal.send(line);
+				if (i < lines.length - 1) {
+					await new Promise((resolve) => setTimeout(resolve, 60));
+					await terminal.send(KEYS.escEnter);
+				}
+			}
 			await new Promise((resolve) => setTimeout(resolve, 60));
 			await terminal.send(KEYS.enter);
 		}) as Activity,
@@ -65,6 +73,16 @@ export const Terminal = {
 			await actor.attemptsTo(Terminal.start);
 			await (await terminalOf(actor)).send(KEYS[key]);
 		}) as Activity,
+	/** Waits until the TUI is done with the last input and asks for the next one (its prompt is back below it) */
+	idle: (async (actor) => {
+		const terminal = await terminalOf(actor);
+		const deadline = Date.now() + 30000;
+		const done = async () => after(await terminal.lines(), actor.recall<string>(MARK)).some((l) => l.startsWith('❯'));
+		while (!(await done())) {
+			if (Date.now() > deadline) throw new Error(`Die TUI wurde nicht fertig:\n${(await terminal.lines()).join('\n')}`);
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+	}) as Activity,
 	/** Waits until the screen shows a text: a prompt or a question of the TUI the next keystroke answers */
 	waitFor: (text: string, timeout = 15000) =>
 		(async (actor) => {

@@ -78,3 +78,18 @@ export const Document = {
 	copied: question('what the page copied', async (actor: Actor) =>
 		(await pageOf(actor)).evaluate(() => (window as unknown as { __copied?: string[] }).__copied ?? []))
 };
+
+/** The text of each element as the document holds it, also where it is folded away (closed <details>) */
+export const Content = {
+	ofAll: (target: Target) =>
+		about(target, 'the content of', async (element) => element.evaluateAll((all) => all.map((one) => one.textContent ?? '')))
+};
+
+/** The rows of a table: the text of each cell */
+export const Rows = {
+	of: (target: Target) =>
+		about(target, 'the rows of', async (element) =>
+			(await element.evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll('th, td')].map((c) => c.textContent ?? '')))).map(
+				(row) => row.map(normalized)
+			))
+};

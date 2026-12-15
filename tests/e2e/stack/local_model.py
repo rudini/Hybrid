@@ -31,7 +31,10 @@ def answer(messages: list[dict], with_tools: bool, override: dict) -> dict:
              for c in m.get("tool_calls") or []}
     if override.get("reply"):
         return {"role": "assistant", "content": override["reply"].replace("{question}", question)}
-    named = list({Path(p).name: p for p in FILE_RE.findall(question) if Path(p).name not in {Path(a or "").name for a in asked}}.values())
+    start = question.split("\nStart with: ", 1)  # ask_local names its files in full; a path may hold spaces
+    wanted = start[1].split(", ") if len(start) > 1 else FILE_RE.findall(question)
+    done = {Path(a or "").name for a in asked}
+    named = list({Path(p).name: p for p in wanted if Path(p).name not in done}.values())
     if with_tools and named and not results:
         calls = [{"id": f"call_{i}", "type": "function",
                   "function": {"name": "read_file", "arguments": json.dumps({"path": p})}} for i, p in enumerate(named)]

@@ -13,3 +13,7 @@ export const answerOf = screenTarget('Antwort', (lines) => {
 		.slice(start + 1, end < 0 ? undefined : end)
 		.filter((l) => l.trim() && !/^\s*[⏺●◆│╭╰─┃•▸✓✗⚠🛡]/.test(l));
 });
+
+/** Tool lines: a file that stayed on the Mac («🛡 BLEIBT LOKAL … name») and one that went out checked («→ AN CLOUD name») */
+export const filesKept = screenTarget('Dateien, die lokal blieben', (lines) => lines.filter((l) => /BLEIBT LOKAL|STAYS LOCAL/.test(l)));
+export const filesChecked = screenTarget('Dateien, die an die Cloud gingen', (lines) => lines.filter((l) => /AN CLOUD|TO CLOUD/.test(l)));
