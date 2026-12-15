@@ -23,7 +23,7 @@ import {
 	narrowTheWindow,
 	openTheMenu,
 	openVeilo,
-	pressCtrlKAfterTheAnswer,
+	pressAfterTheAnswer,
 	pressEsc,
 	pressSlashOutsideTheField,
 	startANewConversation,
@@ -69,8 +69,8 @@ When('der Treuhänder nach der Antwort ein neues Gespräch beginnt', async ({ tr
 	await treuhaender.attemptsTo(startANewConversation);
 });
 
-When('der Treuhänder nach der Antwort Ctrl+K drückt', async ({ treuhaender }) => {
-	await treuhaender.attemptsTo(pressCtrlKAfterTheAnswer);
+When('der Treuhänder nach der Antwort {string} drückt', async ({ treuhaender }, shortcut: string) => {
+	await treuhaender.attemptsTo(pressAfterTheAnswer(shortcut));
 });
 
 When('der Treuhänder das Menü öffnet', async ({ treuhaender }) => {

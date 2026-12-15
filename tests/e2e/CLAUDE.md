@@ -29,6 +29,7 @@ npm run lint:e2e && npm run typecheck:e2e          # Schichtregeln und Typen
 
 - Was die Cloud gesehen hat, steht in `.e2e/cloud-seen.jsonl` (`veilo.seen()`). Das ist die Grundlage aller Datenschutz-Prüfungen.
 - **Der PATH ist versiegelt.** Jedes Verzeichnis, das eine echte Cloud-CLI enthält, wird entfernt. Lockere diese Regel nie: Sonst findet Veilo z. B. ein installiertes `claude` und schickt Testfragen an den echten Dienst.
+- PDF-, Word-, Excel-, Bild- und ZIP-Dateien erzeugt `stack/make_document.py` im echten Format aus dem Text des Schritts (`im Ordner … liegt "bilanz.pdf" mit "…"`; ein leerer Text in einer `.pdf` ergibt einen Scan ohne Textebene).
 - Pfade in Fragen bildest du mit `veilo.pathOf(datei)`. Für den ersten verbundenen Ordner ist das ein relativer Pfad, für weitere Ordner `@<ordner>/datei`.
 
 ## Schichten

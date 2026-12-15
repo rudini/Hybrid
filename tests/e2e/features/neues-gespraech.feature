@@ -24,10 +24,15 @@ Funktionalität: Neues Gespräch
     Und fragt die Startseite "Was möchten Sie wissen?"
 
   @web @desktop
-  Szenario: Ctrl+K beginnt ein neues Gespräch
+  Szenariogrundriss: <Kürzel> beginnt ein neues Gespräch
     Wenn der Treuhänder fragt "Wie hoch ist die Mehrwertsteuer?"
-    Und der Treuhänder nach der Antwort Ctrl+K drückt
+    Und der Treuhänder nach der Antwort "<Kürzel>" drückt
     Dann zeigt Veilo keine Antworten mehr
+
+    Beispiele:
+      | Kürzel |
+      | Ctrl+K |
+      | ⌘K     |
 
   @web @desktop @tui
   Szenario: Im neuen Gespräch darf die Online-KI wieder Webseiten öffnen
