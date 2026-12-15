@@ -20,16 +20,24 @@ dependencies = [
 hybrid = "hybrid.app:main"
 
 [build-system]
-# exact version: the build backend runs code at install time (the Homebrew formula installs it from the
-# hash-checked "build" group below and builds without fetching anything)
+# exact version: the build backend runs code at install time. It is never fetched unhashed: `uv sync` installs it
+# from the hash-checked "build" group in uv.lock and builds hybrid without build isolation ([tool.uv] below),
+# and the Homebrew formula does the same offline.
 requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [dependency-groups]
 build = [
+    "editables==0.6",
     "hatchling==1.33.0",
 ]
 dev = [
     "playwright>=1.65.3",
     "pyarrow>=26.0.1",
 ]
+
+[tool.uv]
+# uv sync installs the "build" group (hatchling, hashed in uv.lock) into the venv first and builds hybrid there,
+# instead of resolving the build backend from PyPI in an isolated build environment without hashes (#31)
+default-groups = ["dev", "build"]
+no-build-isolation-package = ["hybrid"]
