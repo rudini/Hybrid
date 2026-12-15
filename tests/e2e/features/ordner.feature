@@ -9,6 +9,12 @@ Funktionalität: Ordner verbinden
     Angenommen im Ordner "Mandant Huber" liegt "notiz.txt" mit "Besprechung zum Jahresabschluss im Büro"
     Und im Ordner "Mandant Meier" liegt "meier.txt" mit "Offene Posten Meier"
 
+  @tui
+  Szenario: Die TUI nennt die Zahl der Dateien in der Einzahl
+    Angenommen der Ordner "Mandant Meier" ist verbunden
+    Wenn der Treuhänder die TUI startet
+    Dann zeigt die TUI beim Start "Ordner: Mandant Meier (1 Datei)"
+
   @web @desktop
   Szenario: Der Ordner-Bereich schlägt die üblichen Ordner vor
     Wenn der Treuhänder die Ordner öffnet

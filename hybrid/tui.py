@@ -531,7 +531,9 @@ class TuiApp:
     def print_banner(self) -> None:
         files = self.session._files("**/*") if hasattr(self.session, "_files") else []
         folder_names = ", ".join(self._folder_label(r) for r in self.session.roots) or self.t("none_paren")
-        count_txt = self.t("files_count_cap", n=len(files)) if len(files) >= 500 else self.t("files_count", n=len(files))
+        n_files = len(files)
+        count_key = "files_count_cap" if n_files >= 500 else "files_count_one" if n_files == 1 else "files_count"
+        count_txt = self.t(count_key, n=n_files)
         cloud = _esc(self.cfg.get("cloud", "claude"))
         cloud_m = self._active_cloud_model()
         cloud_desc = f"[bold]{cloud}[/] [dim]({_esc(cloud_m)})[/]" if cloud_m else f"[bold]{cloud}[/]"

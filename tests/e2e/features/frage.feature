@@ -48,6 +48,15 @@ Funktionalität: Frage stellen
     Und enthält die Antwort "Lohnausweis 2025 von Urs Tanner"
 
   @web @desktop @tui
+  Szenario: Eine Steuererklärung gilt auch ohne Namen als sensibel
+    Angenommen im Ordner "Mandant Huber" liegt "steuern.txt" mit "Steuererklärung 2025, Abgabe bis Ende März"
+    Und die Online-KI liest bei "Steuern" die Datei "steuern.txt"
+    Und die Online-KI lässt bei "Steuern" das lokale Modell "steuern.txt" zusammenfassen und antwortet "Zusammenfassung: {result}"
+    Wenn der Treuhänder fragt "Was steht in den Steuern?"
+    Dann bleibt die Datei "steuern.txt" auf dem Mac
+    Und enthält die Antwort "Steuererklärung 2025"
+
+  @web @desktop @tui
   Szenario: Eine unbedenkliche Datei geht geprüft an die Online-KI
     Angenommen die Online-KI liest bei "Notiz" die Datei "notiz.txt" und antwortet "Gelesen: {result}"
     Wenn der Treuhänder fragt "Was steht in der Notiz?"
