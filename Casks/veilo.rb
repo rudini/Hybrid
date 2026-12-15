@@ -13,16 +13,18 @@ cask "veilo" do
   homepage "https://rudini.github.io/Hybrid/"
 
   depends_on arch: :arm64
-  depends_on macos: ">= :ventura"
   depends_on formula: "rudini/hybrid/veilo"
+  depends_on macos: :ventura
 
   app "Veilo.app"
 
   # Veilo.app is not yet signed with an Apple Developer ID, so Gatekeeper would refuse the downloaded app.
   # It was built from this repository by the release workflow; take away the download quarantine.
-  postflight do
-    system_command "/usr/bin/xattr",
-                   args: ["-dr", "com.apple.quarantine", "#{appdir}/Veilo.app"]
+  postflight_steps do
+    run "/usr/bin/xattr",
+        args:           ["-dr", "com.apple.quarantine", "{{appdir}}/Veilo.app"],
+        writable_paths: ["Veilo.app"],
+        writable_base:  :appdir
   end
 
   zap trash: [
