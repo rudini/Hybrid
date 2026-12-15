@@ -1,6 +1,7 @@
 """Run: uv run python tests/test_vision.py"""
 import base64
 import json
+import shutil
 import struct
 import tempfile
 import zlib
@@ -111,16 +112,26 @@ with tempfile.TemporaryDirectory() as tmp:
             pass
 
     # Decompression bomb guard
-    orig_dims = app._sips_dims
+    # with sips the size comes from sips, without it from the file header: both paths must refuse
+    orig_dims, orig_header = app._sips_dims, app._header_dims
     try:
-        app._sips_dims = lambda p: (30000, 30000)
+        app._sips_dims = app._header_dims = lambda p: (30000, 30000)
         try:
             app.read_image(img)
             assert False, "decompression bomb should fail"
         except ValueError as exc:
             assert "Bildauflösung zu gross" in str(exc), exc
     finally:
-        app._sips_dims = orig_dims
+        app._sips_dims, app._header_dims = orig_dims, orig_header
+    if not shutil.which("sips"):  # a real header that claims 30000 x 30000 pixels, in a few bytes
+        bomb = root / "bomb.png"
+        bomb.write_bytes(b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + (30000).to_bytes(4, "big") * 2
+                         + b"\x08\x02\x00\x00\x00" + b"\x00" * 4)
+        try:
+            app.read_image(bomb)
+            assert False, "bomb.png should fail"
+        except ValueError as exc:
+            assert "Bildauflösung zu gross" in str(exc), exc
 
     # Video friendly German message
     try:

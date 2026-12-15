@@ -21,6 +21,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install Poppler (renders scanned PDFs; macOS uses sips instead)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - name: Install light dependencies
         run: pip install "mcp>=1.12,<2" "pypdf>=5" "python-docx>=1.1" "rich>=13" "prompt-toolkit>=3.0" "huggingface_hub>=0.20" "playwright>=1.50"
       - name: Core (patterns, pseudonyms, path guard, config)

@@ -601,6 +601,55 @@ def _strip_png_metadata(data: bytes) -> bytes:
     return bytes(out)
 
 
+def _image_format(data: bytes) -> str | None:
+    """MIME type from the file's magic bytes, or None if they are not those of a supported image."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _header_dims(data: bytes) -> tuple[int, int] | None:
+    """(width, height) from the header of a PNG, GIF, WebP or JPEG, without decoding it; None if not readable.
+    Stands in for sips where it is missing, so a small file that unpacks to a huge image is still refused."""
+    fmt = _image_format(data)
+    if fmt == "image/png" and len(data) >= 24 and data[12:16] == b"IHDR":
+        return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    if fmt == "image/gif" and len(data) >= 10:
+        return int.from_bytes(data[6:8], "little"), int.from_bytes(data[8:10], "little")
+    if fmt == "image/webp" and len(data) >= 30:
+        chunk = data[12:16]
+        if chunk == b"VP8X":
+            return int.from_bytes(data[24:27], "little") + 1, int.from_bytes(data[27:30], "little") + 1
+        if chunk == b"VP8L" and data[20] == 0x2F:
+            bits = int.from_bytes(data[21:25], "little")
+            return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+        if chunk == b"VP8 " and data[23:26] == b"\x9d\x01\x2a":
+            return int.from_bytes(data[26:28], "little") & 0x3FFF, int.from_bytes(data[28:30], "little") & 0x3FFF
+        return None
+    if fmt == "image/jpeg":
+        i = 2
+        while i + 9 < len(data):
+            if data[i] != 0xFF:
+                return None
+            marker = data[i + 1]
+            if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:  # markers without a length
+                i += 2
+                continue
+            if marker == 0xFF:  # fill byte
+                i += 1
+                continue
+            if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):  # start of frame
+                return int.from_bytes(data[i + 7:i + 9], "big"), int.from_bytes(data[i + 5:i + 7], "big")
+            i += 2 + int.from_bytes(data[i + 2:i + 4], "big")
+    return None
+
+
 def _strip_image_metadata(data: bytes, mime: str = "") -> bytes:
     """Strip metadata dispatching on magic bytes (not file extension) so renamed files cannot bypass stripping."""
     if data.startswith(b"\xff\xd8"):
@@ -689,7 +738,14 @@ def read_image(p: Path) -> tuple[str, int]:
         if size > MAX_RAW_IMAGE_BYTES:
             raise ValueError(f"{p.name}: Bilddatei zu gross ohne Skalierung ({size // (1024 * 1024)} MB)")
         data = p.read_bytes()
-        mime = IMAGE_MIMES[ext]
+        # Without sips nothing has looked inside the file yet: its bytes must be an image, whatever its ending says.
+        mime = _image_format(data)
+        dims = _header_dims(data) if mime else None
+        if mime is None or dims is None:
+            raise ValueError(f"{p.name}: ungültige oder beschädigte Bilddatei")
+        w, h = dims
+        if max(w, h) > MAX_IMAGE_EDGE or w * h > MAX_IMAGE_PIXELS:
+            raise ValueError(f"{p.name}: Bildauflösung zu gross ({w}x{h} px)")
     try:
         data = _strip_image_metadata(data, mime)
     except ValueError:  # an unusual but viewable file: a fresh encode has clean structure and no metadata

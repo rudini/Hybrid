@@ -1,0 +1,87 @@
+name: homebrew-bottle
+
+# Builds the Homebrew bottle of Formula/veilo.rb on Apple Silicon.
+# For a release tag (v*) it attaches the bottle and the finished formula (url, sha256, bottle block) to the release,
+# then installs the released bottle as a user would. A push that changes the formula only builds and tests it.
+on:
+  push:
+    tags: ["v*"]
+    branches: ["**"]
+    paths: ["Formula/**", ".github/workflows/bottle.yml", "macos/**", "pyproject.toml", "uv.lock"]
+
+permissions:
+  contents: write
+
+jobs:
+  bottle:
+    runs-on: macos-15   # arm64, macOS 15: the bottle (arm64_sequoia) also installs on later macOS; older ones build from source
+    timeout-minutes: 90
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Point the formula at this commit or tag
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            url="https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/${TAG}.tar.gz"
+          else
+            url="https://github.com/${GITHUB_REPOSITORY}/archive/${GITHUB_SHA}.tar.gz"
+          fi
+          curl -fsSL "$url" -o src.tar.gz
+          sha=$(shasum -a 256 src.tar.gz | cut -d' ' -f1)
+          sed -i '' -e "s|^  url \".*\"|  url \"$url\"|" -e "s|^  sha256 \".*\"|  sha256 \"$sha\"|" Formula/veilo.rb
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
+            perl -pi -e "s/^(  sha256 .*)\$/\$1\n  version \"$version\"/" Formula/veilo.rb
+          fi
+          cat Formula/veilo.rb | head -14
+          brew tap-new --no-git local/veilo
+          cp Formula/veilo.rb "$(brew --repo local/veilo)/Formula/veilo.rb"
+
+      - name: Build
+        run: brew install --build-bottle --verbose local/veilo/veilo
+
+      - name: Test
+        run: brew test local/veilo/veilo
+
+      - name: Bottle
+        run: |
+          brew bottle --json --root-url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}" local/veilo/veilo
+          for j in *.bottle.json; do
+            local=$(jq -r '.[].bottle.tags[].local_filename' "$j")
+            remote=$(jq -r '.[].bottle.tags[].filename' "$j")
+            mv "$local" "$remote"
+          done
+          brew bottle --merge --write --no-commit *.bottle.json
+          cp "$(brew --repo local/veilo)/Formula/veilo.rb" veilo.rb
+          cat veilo.rb
+
+      - name: Release
+        if: github.ref_type == 'tag'
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Veilo ${TAG#v}" --notes "Homebrew bottle for Apple Silicon."
+          gh release upload "$TAG" ./*.bottle.tar.gz veilo.rb --clobber
+
+      - name: Install the released bottle as a user would
+        if: github.ref_type == 'tag'
+        run: |
+          brew uninstall local/veilo/veilo
+          brew install local/veilo/veilo 2>&1 | tee install.log
+          grep -q "Pouring veilo" install.log
+          hybrid --help >/dev/null
+
+      - name: Put the finished formula on the default branch
+        if: github.ref_type == 'tag'
+        run: |
+          branch=$(gh api "repos/${GITHUB_REPOSITORY}" --jq .default_branch)
+          git fetch origin "$branch"
+          git checkout -B "$branch" "origin/$branch"
+          cp veilo.rb Formula/veilo.rb
+          git diff --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "veilo ${TAG#v}: bottle for arm64_sequoia [skip ci]" Formula/veilo.rb
+          git push origin "$branch"

@@ -150,11 +150,11 @@ def remote_host(url: str) -> str | None:
 DENIED_HOME_DIRS = (".ssh", ".aws", ".gnupg", "Library", ".config/hybrid")  # Library: keychains, mail, browser profiles
 
 
-def _path_is_under(p: Path, base: Path) -> bool:
-    """True when p is equal to or inside base; case-insensitive on macOS APFS."""
+def _path_is_under(p: Path, base: Path, ignore_case: bool = False) -> bool:
+    """True when p is equal to or inside base; case-insensitive on macOS APFS, or everywhere with ignore_case."""
     if p.is_relative_to(base):
         return True
-    if sys.platform == "darwin":
+    if ignore_case or sys.platform == "darwin":
         pp = tuple(unicodedata.normalize("NFC", part).casefold() for part in p.parts)
         bp = tuple(unicodedata.normalize("NFC", part).casefold() for part in base.parts)
         return len(pp) >= len(bp) and pp[: len(bp)] == bp
@@ -176,7 +176,8 @@ def resolve(path: str, roots: list[Path]) -> Path:
     if any(part.startswith(".") for part in rel_parts):  # .env, .git, .ssh copies on a drive …
         raise PermissionError(f"{path}: hidden files and folders are always blocked")
     home = Path.home().resolve()
-    if any(_path_is_under(p, home / d) for d in DENIED_HOME_DIRS):
+    # Blocking ignores case on every system: a case-insensitive volume elsewhere must not reopen ~/library.
+    if any(_path_is_under(p, home / d, ignore_case=True) for d in DENIED_HOME_DIRS):
         raise PermissionError(f"{path}: credential and app-data directories are always blocked")
     return p
 
