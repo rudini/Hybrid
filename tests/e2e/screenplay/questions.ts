@@ -75,6 +75,10 @@ export const Document = {
 		(await pageOf(actor)).evaluate(() => document.documentElement.lang)),
 	scrollsSideways: question('whether the page scrolls sideways', async (actor: Actor) =>
 		(await pageOf(actor)).evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)),
+	/** Everything the page holds, the values of its fields included: what a script on it could read */
+	everything: question('everything on the page', async (actor: Actor) =>
+		(await pageOf(actor)).evaluate(() =>
+			document.documentElement.outerHTML + [...document.querySelectorAll('input, textarea')].map((e) => (e as HTMLInputElement).value).join('\n'))),
 	copied: question('what the page copied', async (actor: Actor) =>
 		(await pageOf(actor)).evaluate(() => (window as unknown as { __copied?: string[] }).__copied ?? []))
 };
