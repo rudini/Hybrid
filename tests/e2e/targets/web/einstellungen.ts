@@ -48,3 +48,8 @@ export const extensionButton = (kind: Extension, name: string, label: 'Testen' |
 export const extensionMessage = (kind: Extension, name: string) =>
 	target(`Meldung zu «${name}»`, (page) => rowOf(page, kind, name).locator('p.msg'));
 export const cloudModelOption = (value: string) => target(`Modell ${value} zur Wahl`, (page) => page.locator(`#cloudpick option[value="${value}"]`));
+
+export const signInButton = target('Neu anmelden', (page) => page.locator('#cloudlogin'));
+export const signInCancel = target('Anmeldung abbrechen', (page) => page.locator('#cloudcancel'));
+export const signInMessage = target('Meldung zur Anmeldung', (page) => page.locator('#cloudauthmsg'));
+export const signInLink = target('Link zur Anmeldeseite', (page) => page.locator('#cloudauthmsg a.authlink'));

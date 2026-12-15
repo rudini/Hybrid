@@ -30,3 +30,5 @@ export const summaryTool = target('Werkzeug «Zusammenfassen»', (page) => page.
 /** The files of the privacy box by what happened to them (hybrid/ui.html, privacy(): badge local, cloud, raw) */
 export const filesKept = target('Dateien, die den Mac nicht verliessen', (page) => lastTurn(page).locator('.pbody li:has(.badge.local)'));
 export const filesChecked = target('Dateien, die geprüft an die Cloud gingen', (page) => lastTurn(page).locator('.pbody li:has(.badge.cloud)'));
+/** «Bei … anmelden» in the alert of an answer that failed for an expired sign-in */
+export const signInFromTheAnswer = target('Anmelden in der Meldung', (page) => lastTurn(page).locator('.alerts [data-login]'));

@@ -22,13 +22,24 @@ STACK = Path(__file__).resolve().parent
 REPO = STACK.parents[2]
 
 
+CLOUD_CLIS = ("claude", "codex", "opencode", "agy", "osascript")
+
+
+def _sealed_path(bin_dir: Path) -> str:
+    """PATH with the stand-ins first and without any directory that holds a real cloud CLI: a scenario where one is
+    "not installed" must not reach the real service (or anything else outside this machine)."""
+    keep = [d for d in os.environ.get("PATH", "").split(os.pathsep)
+            if d and not any((Path(d) / name).exists() for name in CLOUD_CLIS)]
+    return os.pathsep.join([str(bin_dir), *keep])
+
+
 def _write_shims(scenario: Path) -> Path:
     """Executable stand-ins on PATH, each running fake_cloud.py with this Python."""
     bin_dir = scenario / "bin"
     bin_dir.mkdir(exist_ok=True)
     cloud = json.loads((scenario / ".e2e/cloud.json").read_text()) if (scenario / ".e2e/cloud.json").exists() else {}
     missing = set(cloud.get("missing_clis") or [])
-    for name in ("claude", "codex", "opencode", "agy", "osascript"):
+    for name in CLOUD_CLIS:
         shim = bin_dir / name
         if name in missing:
             shim.unlink(missing_ok=True)
@@ -59,7 +70,7 @@ def main() -> None:
     e2e.mkdir(exist_ok=True)
     os.environ["HOME"] = str(home)  # before hybrid is imported: config, ~/.hybrid and the suggested folders live here
     os.environ["VEILO_E2E"] = str(e2e)
-    os.environ["PATH"] = f"{_write_shims(scenario)}{os.pathsep}{os.environ.get('PATH', '')}"
+    os.environ["PATH"] = _sealed_path(_write_shims(scenario))
     sys.path.insert(0, str(REPO))
     sys.path.insert(0, str(STACK))
 
