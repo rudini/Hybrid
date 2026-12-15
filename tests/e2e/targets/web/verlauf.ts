@@ -16,6 +16,3 @@ export const auditList = target('Einträge des Protokolls', (page) => page.locat
 export const clearAudit = target('Protokoll leeren', (page) => page.locator('#clearaudit'));
 export const answerPrivacyBody = target('Details des Datenschutz-Kastens', (page) => page.locator('#thread .turn').last().locator('.pbody'));
 
-export const openSettings = target('Einstellungen', (page) => page.locator('#side [data-settings]'));
-export const saveHistorySetting = target('Gespräche speichern', (page) => page.locator('#setform [name="save_history"]'));
-export const saveSettings = target('Speichern', (page) => page.locator('#save'));

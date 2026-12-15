@@ -8,11 +8,10 @@ import {
 	deleteHistoryEntry,
 	historyEntries,
 	historyEntry,
-	openAudit,
-	openSettings,
-	saveHistorySetting,
-	saveSettings
+	openAudit
 } from '../targets/web/verlauf';
+import { historyField } from '../targets/web/einstellungen';
+import { openTheSettings, save } from './einstellungen';
 import { command, waitForTheAnswer } from './frage';
 
 const historyShows = (title: string): Activity => async (actor) => {
@@ -35,7 +34,8 @@ export const clearTheHistory: Activity = async (actor) => {
 export const switchHistoryOffAndDeleteIt: Activity = async (actor) => {
 	await actor.attemptsTo(waitForTheAnswer);
 	await actor.sees(Count.of(historyEntries), { timeout: 15000 }).toBeGreaterThan(0);
-	await actor.attemptsTo(Click.on(openSettings), Check.off(saveHistorySetting), Dialogs.accept, Click.on(saveSettings));
+	// the dialog shows once Veilo filled it: switched off any earlier, the box is still empty and the uncheck does nothing
+	await actor.attemptsTo(openTheSettings, Check.off(historyField), Dialogs.accept, save);
 };
 
 export const openTheAuditLog = throughSurface<Activity>({
