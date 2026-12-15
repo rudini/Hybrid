@@ -57,13 +57,17 @@ For payroll, health and tax data or client names, use Local only.
 
 ```sh
 brew tap rudini/hybrid https://github.com/rudini/Hybrid
-brew install rudini/hybrid/veilo
-cp -R "$(brew --prefix veilo)/Veilo.app" /Applications/   # optional: the app in Launchpad and the Dock
+brew install --cask rudini/hybrid/veilo
 ```
 
-On macOS 15 and later Homebrew installs a prebuilt bottle; on older versions it builds Veilo from source.
-The formula is [`Formula/veilo.rb`](Formula/veilo.rb); [`.github/workflows/bottle.yml`](.github/workflows/bottle.yml)
-builds the bottle and attaches it to the release when a tag `v*` is pushed.
+This puts Veilo.app into /Applications and installs the backend with it.
+For the command line only (`hybrid`, `veilo`): `brew install rudini/hybrid/veilo`.
+
+The app comes from the cask [`Casks/veilo.rb`](Casks/veilo.rb), the backend from the formula [`Formula/veilo.rb`](Formula/veilo.rb).
+On macOS 15 and later Homebrew installs the backend as a prebuilt bottle; on older versions it builds it from source.
+[`.github/workflows/bottle.yml`](.github/workflows/bottle.yml) builds the bottle and the app and attaches them to the release
+when a tag `v*` is pushed. The app is not yet signed with an Apple Developer ID; the cask removes the download quarantine
+so that macOS opens it.
 
 ### From source
 
