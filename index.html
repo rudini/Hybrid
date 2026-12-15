@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Veilo Webseite</title>
-<meta name="claude:search" content="Marketing-Webseite für Veilo, eine Mac-App, die Fragen zu eigenen Dateien beantwortet und private Werte nur als Platzhalter an die Online-KI schickt. Man zieht eine Trennlinie über ein Beispieldokument und sieht links die echten Werte, rechts die geschwärzten Platzhalter. Helle Seite mit schwarzen Balken, gelbem Leuchtstift und einem Schalter für «Nur lokal». Unten stehen die Homebrew-Befehle zur Installation. Landing page, Produktseite, Datenschutz, KI.">
+<meta name="claude:search" content="Marketing-Webseite für Veilo, eine Mac-App, die Fragen zu eigenen Dateien beantwortet und private Werte nur als Platzhalter an die Online-KI schickt. Man zieht eine Trennlinie über ein Beispieldokument und sieht links die echten Werte, rechts die geschwärzten Platzhalter. Helle Seite mit schwarzen Balken, gelbem Leuchtstift und einem Schalter für «Nur lokal». Unten stehen die drei Homebrew-Befehle zur Installation. Landing page, Produktseite, Datenschutz, KI.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -398,9 +398,8 @@
           <div class="term">
             <div class="term-h"><span>Terminal</span><button class="copy" type="button" id="copy-install" aria-describedby="install-cmds">Kopieren</button></div>
 <pre id="install-cmds"><span class="p">$ </span>brew tap rudini/hybrid https://github.com/rudini/Hybrid
-<span class="p">$ </span>brew install rudini/hybrid/veilo
-<span class="c"># die App nach «Programme» kopieren</span>
-<span class="p">$ </span>cp -R "$(brew --prefix veilo)/Veilo.app" /Applications/</pre>
+<span class="p">$ </span>brew trust rudini/hybrid
+<span class="p">$ </span>brew install --cask rudini/hybrid/veilo</pre>
           </div>
           <ul class="small muted">
             <li>Mac mit Apple Silicon (M1 oder neuer), macOS 13 oder neuer</li>
