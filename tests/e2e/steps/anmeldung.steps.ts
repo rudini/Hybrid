@@ -1,7 +1,6 @@
 import { createBdd } from 'playwright-bdd';
 import { test } from '../fixtures/test';
-import { Attribute, Text } from '../screenplay/questions';
-import { signInLink, signInMessage } from '../targets/web/einstellungen';
+import { signInPage, signInStatus } from '../questions/anmeldung';
 import { cancelTheSignIn, signInFromTheAlert, signInInTheSettings } from '../tasks/anmeldung';
 
 const { Given, When, Then } = createBdd(test);
@@ -32,9 +31,9 @@ When('der Treuhänder die Anmeldung abbricht', async ({ treuhaender }) => {
 });
 
 Then('melden die Einstellungen zur Anmeldung {string}', async ({ treuhaender }, text: string) => {
-	await treuhaender.sees(Text.of(signInMessage), LONG).toContain(text);
+	await treuhaender.sees(signInStatus, LONG).toContain(text);
 });
 
 Then('führt der Link zur Anmeldung nach {string}', async ({ treuhaender }, url: string) => {
-	await treuhaender.sees(Attribute.named('href').of(signInLink), LONG).toBe(url);
+	await treuhaender.sees(signInPage, LONG).toBe(url);
 });

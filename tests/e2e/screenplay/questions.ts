@@ -1,5 +1,5 @@
 import type { Locator } from '@playwright/test';
-import { type Actor, type Question, question } from './actor';
+import { type Actor, question } from './actor';
 import { pageOf } from './interactions';
 import type { Target } from './target';
 

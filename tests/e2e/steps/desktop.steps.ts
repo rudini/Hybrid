@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
 import { test } from '../fixtures/test';
 import { settingsOpen } from '../questions/einstellungen';
-import { MacAppState } from '../screenplay/mac-app';
+import { dockAlert, menuBeeped, openedInBrowser, savedFiles, savedTexts as savedByTheApp } from '../questions/desktop';
 import { Document, Downloads } from '../screenplay/questions';
 import { throughSurface } from '../screenplay/abilities';
 import { TheMac } from '../screenplay/stand-ins';
@@ -20,7 +20,7 @@ import {
 
 const { When, Then } = createBdd(test);
 const LONG = { timeout: 15000 };
-const savedTexts = throughSurface({ web: Downloads.texts, desktop: MacAppState.savedTexts, tui: Downloads.texts });
+const savedTexts = throughSurface({ web: Downloads.texts, desktop: savedByTheApp, tui: Downloads.texts });
 
 When('der Treuhänder im Menü «Einstellungen …» wählt', async ({ treuhaender }) => {
 	await treuhaender.attemptsTo(chooseSettingsInTheMenu);
@@ -65,19 +65,19 @@ Then('sind die Einstellungen offen', async ({ treuhaender }) => {
 });
 
 Then('piept die App', async ({ treuhaender }) => {
-	await treuhaender.sees(MacAppState.menuBeeped).toBe(true);
+	await treuhaender.sees(menuBeeped).toBe(true);
 });
 
 Then('meldet die App keinen Fehler', async ({ treuhaender }) => {
-	await treuhaender.sees(MacAppState.dockAlert).toBe('');
+	await treuhaender.sees(dockAlert).toBe('');
 });
 
 Then('meldet die App {string}', async ({ treuhaender }, text: string) => {
-	await treuhaender.sees(MacAppState.dockAlert).toContain(text);
+	await treuhaender.sees(dockAlert).toContain(text);
 });
 
 Then('hat die App {string} gespeichert', async ({ treuhaender }, filename: string) => {
-	await treuhaender.sees(MacAppState.savedFiles, LONG).toContain(filename);
+	await treuhaender.sees(savedFiles, LONG).toContain(filename);
 });
 
 Then('hat der Browser {string} heruntergeladen', async ({ treuhaender }, filename: string) => {
@@ -89,7 +89,7 @@ Then('enthält die gespeicherte Datei {string}', async ({ treuhaender }, text: s
 });
 
 Then('öffnet die App {string} im Standardbrowser', async ({ treuhaender }, url: string) => {
-	await treuhaender.sees(MacAppState.openedInBrowser).toContain(url);
+	await treuhaender.sees(openedInBrowser).toContain(url);
 });
 
 Then('läuft Veilo nicht mehr', async ({ treuhaender }) => {

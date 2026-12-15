@@ -1,6 +1,6 @@
 import { createBdd } from 'playwright-bdd';
 import { test } from '../fixtures/test';
-import { Response } from '../screenplay/requests';
+import { answerStatus } from '../questions/sicherheit';
 import { TheCloud } from '../screenplay/stand-ins';
 import { askWithoutKey, fetchUnderHost, fetchWithTheWindowsKey, fetchWithoutKey } from '../tasks/sicherheit';
 import { openVeilo } from '../tasks/startseite';
@@ -33,11 +33,11 @@ When('eine fremde Webseite ohne Schlüssel eine Frage an {string} sendet', async
 });
 
 Then('lehnt Veilo mit {int} ab', async ({ fremdeWebseite }, status: number) => {
-	await fremdeWebseite.sees(Response.status).toBe(status);
+	await fremdeWebseite.sees(answerStatus).toBe(status);
 });
 
 Then('antwortet Veilo mit {int}', async ({ fremdeWebseite }, status: number) => {
-	await fremdeWebseite.sees(Response.status).toBe(status);
+	await fremdeWebseite.sees(answerStatus).toBe(status);
 });
 
 Then('hat die Online-KI nichts bekommen', async ({ fremdeWebseite }) => {

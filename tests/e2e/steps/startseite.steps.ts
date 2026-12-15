@@ -14,7 +14,8 @@ import {
 	summaryTipShown,
 	webToolUsable
 } from '../questions/startseite';
-import { Screen, Terminal } from '../screenplay/terminal-interactions';
+import { tuiScreen, tuiToolbar } from '../questions/tui';
+import { pressShiftTab, startTheTui } from '../tasks/tui';
 import { Document } from '../screenplay/questions';
 import { TheCloud } from '../screenplay/stand-ins';
 import {
@@ -45,7 +46,7 @@ When('der Treuhänder Veilo öffnet', async ({ treuhaender }) => {
 });
 
 When('der Treuhänder die TUI startet', async ({ treuhaender }) => {
-	await treuhaender.attemptsTo(Terminal.start);
+	await treuhaender.attemptsTo(startTheTui);
 });
 
 When('der Treuhänder auf «Nur lokal» umschaltet', async ({ treuhaender }) => {
@@ -57,7 +58,7 @@ When('der Treuhänder wieder auf «Cloud mit Schutz» umschaltet', async ({ treu
 });
 
 When('der Treuhänder Shift+Tab drückt', async ({ treuhaender }) => {
-	await treuhaender.attemptsTo(Terminal.press('shiftTab'));
+	await treuhaender.attemptsTo(pressShiftTab);
 });
 
 When('der Treuhänder dem Rat folgt', async ({ treuhaender }) => {
@@ -90,11 +91,11 @@ Then('sagt Veilo, dass nichts in die Cloud ging', async ({ treuhaender }) => {
 });
 
 Then('zeigt die Fusszeile der TUI {string}', async ({ treuhaender }, text: string) => {
-	await treuhaender.sees(Screen.toolbar).toContain(text);
+	await treuhaender.sees(tuiToolbar).toContain(text);
 });
 
 Then('zeigt die TUI beim Start {string}', async ({ treuhaender }, text: string) => {
-	await treuhaender.sees(Screen.all, { timeout: 30000 }).toContain(text);
+	await treuhaender.sees(tuiScreen, { timeout: 30000 }).toContain(text);
 });
 
 Then('lässt sich das Werkzeug «Im Web suchen» nicht wählen', async ({ treuhaender }) => {

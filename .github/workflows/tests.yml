@@ -44,3 +44,38 @@ jobs:
         run: PYTHONPATH=. python tests/test_tui_e2e.py
       - name: Browser UI end to end (Playwright)
         run: PYTHONPATH=. python tests/test_ui_e2e.py
+
+  # Acceptance tests in Gherkin (tests/e2e/CLAUDE.md): the real Veilo per scenario, driven as a Treuhänder through
+  # the browser UI (Chromium), the Mac app's page (WebKit, the engine of its WKWebView) and the TUI (a pseudo-terminal).
+  # Stand-ins replace the PII-Tracer model, the local model and the cloud CLIs, as in the job above.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install light dependencies
+        run: pip install "mcp>=1.12,<2" "pypdf>=5" "python-docx>=1.1" "rich>=13" "prompt-toolkit>=3.0" "huggingface_hub>=0.20"
+      - name: Install the test tools and browsers
+        run: npm ci && npx playwright install --with-deps chromium webkit
+      - name: Lint and type-check the test layers
+        run: npm run lint:e2e && npm run typecheck:e2e
+      - name: Acceptance tests (web, desktop, TUI)
+        run: npm run test:e2e -- --trace off
+        env:
+          VEILO_PYTHON: python
+      - name: Keep the report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            playwright-report/
+            cucumber-report/
+          retention-days: 7
