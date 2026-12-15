@@ -56,13 +56,19 @@ Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: «Nur lokal»
 
 ```sh
 brew tap rudini/hybrid https://github.com/rudini/Hybrid
-brew install rudini/hybrid/veilo
-cp -R "$(brew --prefix veilo)/Veilo.app" /Applications/   # optional: die App in Launchpad und Dock
+brew install --cask rudini/hybrid/veilo
 ```
 
-Ab macOS 15 installiert Homebrew ein fertig gebautes Bottle; auf älteren Versionen baut es Veilo aus dem Quellcode.
-Die Formel ist [`Formula/veilo.rb`](Formula/veilo.rb); [`.github/workflows/bottle.yml`](.github/workflows/bottle.yml)
-baut das Bottle und hängt es an das Release, sobald ein Tag `v*` gepusht wird.
+Das legt Veilo.app in den Ordner «Programme» und installiert das Backend gleich mit.
+Nur die Kommandozeile (`hybrid`, `veilo`): `brew install rudini/hybrid/veilo`.
+
+Die App kommt aus dem Cask [`Casks/veilo.rb`](Casks/veilo.rb), das Backend aus der Formel [`Formula/veilo.rb`](Formula/veilo.rb).
+Ab macOS 15 installiert Homebrew das Backend als fertig gebautes Bottle; auf älteren Versionen baut es das Backend aus dem Quellcode.
+Ein Release startet man von Hand unter Actions → [`release`](.github/workflows/release.yml) → Run workflow, mit der neuen
+Version (leer: die aus `pyproject.toml`). Der Workflow setzt die Version, taggt `v<version>` und legt das Release an;
+danach baut [`bottle.yml`](.github/workflows/bottle.yml) Bottle und App und hängt beides an.
+Die App ist noch nicht mit einer Apple Developer ID signiert; der Cask entfernt die
+Download-Quarantäne, damit macOS sie öffnet.
 
 ### Aus dem Quellcode
 

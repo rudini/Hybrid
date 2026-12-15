@@ -4,12 +4,12 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 MACOS_DIR="$ROOT_DIR/macos"
 OUT_APP="${1:-$ROOT_DIR/dist/Veilo.app}"
-# --no-project-dir: an installed app (Homebrew) must not point at the build folder, which is deleted after the
-# build and lies under a world-writable temp folder: another user could put a "hybrid" there that the app runs.
-PROJECT_DIR_TAG=1
-[ "${2:-}" = "--no-project-dir" ] && PROJECT_DIR_TAG=0
 [[ "$OUT_APP" == *.app ]] || { echo "OUT_APP must end with .app: $OUT_APP" >&2; exit 1; }
 CONTENTS="$OUT_APP/Contents"
+VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT_DIR/pyproject.toml")"
+# Where the app looks for .venv/bin/hybrid of a source checkout. Release builds set VEILO_PROJECT_DIR= (empty):
+# the app then finds `hybrid` on PATH, e.g. /opt/homebrew/bin from the Homebrew formula.
+PROJECT_DIR="${VEILO_PROJECT_DIR-$ROOT_DIR}"
 
 echo "Building Veilo.app -> $OUT_APP"
 rm -rf "$OUT_APP"
@@ -43,11 +43,9 @@ if command -v rsvg-convert >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&
 fi
 
 # 3. Write Info.plist with project path and local loopback networking permission
-ROOT_DIR_XML="${ROOT_DIR//&/&amp;}"
+ROOT_DIR_XML="${PROJECT_DIR//&/&amp;}"
 ROOT_DIR_XML="${ROOT_DIR_XML//</&lt;}"
 ROOT_DIR_XML="${ROOT_DIR_XML//>/&gt;}"
-PROJECT_DIR_XML=""
-[ "$PROJECT_DIR_TAG" = 1 ] && PROJECT_DIR_XML="  <key>HybridProjectDir</key><string>$ROOT_DIR_XML</string>"
 cat > "$CONTENTS/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -60,7 +58,7 @@ cat > "$CONTENTS/Info.plist" <<EOF
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>Veilo</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>1</string>
 $ICON_TAG
   <key>CFBundleDocumentTypes</key>
@@ -73,7 +71,7 @@ $ICON_TAG
       <array><string>public.folder</string></array>
     </dict>
   </array>
-$PROJECT_DIR_XML
+  <key>HybridProjectDir</key><string>$ROOT_DIR_XML</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAppTransportSecurity</key>
