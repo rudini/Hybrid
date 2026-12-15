@@ -8,8 +8,13 @@ class Veilo < Formula
   desc "Ask about your files: a local model reads them, the cloud only sees placeholders"
   homepage "https://rudini.github.io/Hybrid/"
   url "https://github.com/rudini/Hybrid/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  sha256 "72de6839b0fa002a7162bbf2be66b7b75b5b0060435497eb17edb65a9e6760ca"
   license "Apache-2.0"
+
+  bottle do
+    root_url "https://github.com/rudini/Hybrid/releases/download/v0.1.0"
+    sha256 arm64_sequoia: "6bb393faf779ef10c1d089e411a24d21ac4bbf25949656cf0438f85ffdd5c2ae"
+  end
 
   # The built-in local model (MLX) and the Swift app need Apple Silicon and macOS 13+.
   depends_on "librsvg" => :build # app icon
