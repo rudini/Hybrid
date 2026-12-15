@@ -85,6 +85,9 @@ jobs:
           mkdir -p "$tap/Casks"
           sed "s|^  url \".*\"|  url \"file://$PWD/Veilo-${VERSION}.zip\"|" veilo-cask.rb > "$tap/Casks/veilo.rb"
           brew style "$tap/Casks/veilo.rb"
+          # As users do (README): trust the tap, then install the cask, which needs the formula from the same tap.
+          brew untrust --formula rudini/hybrid/veilo || true
+          brew trust rudini/hybrid
           brew install --cask rudini/hybrid/veilo
           test -x /Applications/Veilo.app/Contents/MacOS/Veilo
           ! xattr -p com.apple.quarantine /Applications/Veilo.app 2>/dev/null
@@ -138,6 +141,7 @@ jobs:
           mkdir -p "$tap/Casks"
           cp veilo.rb "$tap/Formula/veilo.rb"
           cp veilo-cask.rb "$tap/Casks/veilo.rb"
+          brew trust rudini/hybrid   # as users do (README)
           brew install --cask rudini/hybrid/veilo 2>&1 | tee install.log
           grep -q "Pouring veilo" install.log
           hybrid --help >/dev/null

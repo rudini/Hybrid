@@ -57,6 +57,7 @@ For payroll, health and tax data or client names, use Local only.
 
 ```sh
 brew tap rudini/hybrid https://github.com/rudini/Hybrid
+brew trust rudini/hybrid   # Homebrew 6+: trust the tap, the app needs its backend formula too
 brew install --cask rudini/hybrid/veilo
 ```
 

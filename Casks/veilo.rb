@@ -1,11 +1,12 @@
 # Homebrew cask for the Veilo app. It puts Veilo.app into /Applications and installs the backend
 # (Formula/veilo.rb) as a dependency, which the app finds in /opt/homebrew/bin:
 #   brew tap rudini/hybrid https://github.com/rudini/Hybrid
+#   brew trust rudini/hybrid   # Homebrew 6+ trusts a tap's items only one by one; the dependency needs it too
 #   brew install --cask rudini/hybrid/veilo
 # version and sha256 are filled in by .github/workflows/bottle.yml for each release tag.
 cask "veilo" do
-  version "0.1.0"
-  sha256 :no_check
+  version "0.1.1"
+  sha256 "82fcc651ab6ea87e2655057fd10d843954c0aec6f7d63630f9af5fb08e09878c"
 
   url "https://github.com/rudini/Hybrid/releases/download/v#{version}/Veilo-#{version}.zip"
   name "Veilo"
