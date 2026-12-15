@@ -1,0 +1,60 @@
+name: homebrew-bottle
+
+# Builds the Homebrew bottle of Formula/veilo.rb on Apple Silicon for a release tag (v*),
+# attaches it to the GitHub release and uploads the formula with its url, sha256 and bottle block filled in.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  bottle:
+    runs-on: macos-14   # arm64, macOS 14: the bottle (arm64_sonoma) also installs on later macOS versions
+    timeout-minutes: 90
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Point the formula at this tag
+        run: |
+          url="https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/${TAG}.tar.gz"
+          curl -fsSL "$url" -o src.tar.gz
+          sha=$(shasum -a 256 src.tar.gz | cut -d' ' -f1)
+          sed -i '' -e "s|^  url \".*\"|  url \"$url\"|" -e "s|^  sha256 \".*\"|  sha256 \"$sha\"|" Formula/veilo.rb
+          brew tap-new --no-git local/veilo
+          cp Formula/veilo.rb "$(brew --repo local/veilo)/Formula/veilo.rb"
+
+      - name: Build
+        run: brew install --build-bottle --verbose local/veilo/veilo
+
+      - name: Test
+        run: brew test local/veilo/veilo
+
+      - name: Bottle
+        run: |
+          brew bottle --json --root-url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}" local/veilo/veilo
+          for j in *.bottle.json; do
+            local=$(jq -r '.[].bottle.tags[].local_filename' "$j")
+            remote=$(jq -r '.[].bottle.tags[].filename' "$j")
+            mv "$local" "$remote"
+          done
+          brew bottle --merge --write --no-commit *.bottle.json
+          cp "$(brew --repo local/veilo)/Formula/veilo.rb" veilo.rb
+          cat veilo.rb
+
+      - name: Release
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Veilo ${TAG#v}" --notes "Homebrew bottle for Apple Silicon."
+          gh release upload "$TAG" ./*.bottle.tar.gz veilo.rb --clobber
+
+      - name: Install the released bottle as a user would
+        run: |
+          brew uninstall local/veilo/veilo
+          brew install local/veilo/veilo 2>&1 | tee install.log
+          grep -q "Pouring veilo" install.log
+          hybrid --help >/dev/null
