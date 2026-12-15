@@ -18,6 +18,9 @@ import {
 const chips = (texts: string[]) => texts.map((t) => t.replace(/\s*×$/, ''));
 
 export const settingsOpen = Visibility.of(settingsDialog);
+/** Saving is over: the dialog closed, or it stays open with an error */
+export const savingFinished = question('whether saving the settings is over', async (actor) =>
+	!(await actor.answer(settingsOpen)) || /\bbad\b/.test((await actor.answer(Attribute.named('class').of(saveMessage))) ?? ''));
 export const settingsCanBeOpened = Enabled.of(settingsButton);
 export const settingsMessage = Text.of(saveMessage);
 export const connectionTestResult = Text.of(testMessage);

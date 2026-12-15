@@ -54,6 +54,36 @@ Funktionalität: Befehle der TUI
     Und der Treuhänder "/help" eingibt
     Dann zeigt die TUI "Commands"
 
+  Szenario: /cloud nennt die aktive Online-KI
+    Wenn der Treuhänder "/cloud" eingibt
+    Dann zeigt die TUI "Aktive Online-KI: claude"
+
+  Szenario: /cloud wechselt die Online-KI für diese Sitzung
+    Wenn der Treuhänder "/cloud codex" eingibt
+    Dann zeigt die TUI "Online-KI gewechselt zu codex"
+    Wenn der Treuhänder fragt "Wie hoch ist die Mehrwertsteuer?"
+    Dann hat Veilo die Frage an "codex" gestellt
+    Und steht in der gespeicherten Konfiguration nicht "codex"
+
+  Szenario: /cloud mit --save speichert die Online-KI dauerhaft
+    Wenn der Treuhänder "/cloud codex --save" eingibt
+    Dann zeigt die TUI "Online-KI gewechselt zu codex und gespeichert"
+    Und steht in der gespeicherten Konfiguration "codex"
+
+  Szenario: /cloud wählt auch ein bestimmtes Modell
+    Wenn der Treuhänder "/cloud opencode e2e/deep-model" eingibt
+    Und der Treuhänder fragt "Wie hoch ist die Mehrwertsteuer?"
+    Dann hat Veilo bei der Online-KI das Modell "e2e/deep-model" verlangt
+
+  Szenario: /cloud lehnt eine unbekannte Online-KI ab
+    Wenn der Treuhänder "/cloud gemini" eingibt
+    Dann zeigt die TUI "Unbekannte Online-KI: gemini"
+
+  Szenario: /cloud lehnt eine Online-KI ab, die auf dem Mac fehlt
+    Angenommen "codex" ist auf diesem Mac nicht installiert
+    Wenn der Treuhänder "/cloud codex" eingibt
+    Dann zeigt die TUI "codex ist auf diesem Mac nicht installiert"
+
   Szenariogrundriss: <Befehl> beendet die TUI ordentlich
     Wenn der Treuhänder "<Befehl>" eingibt
     Dann endet die TUI mit Code 0
@@ -62,6 +92,7 @@ Funktionalität: Befehle der TUI
       | Befehl |
       | /quit  |
       | /exit  |
+      | /q     |
 
   Szenario: Ctrl+D beendet die TUI
     Wenn der Treuhänder in der leeren Eingabe Ctrl+D drückt

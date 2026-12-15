@@ -38,5 +38,6 @@ export const TheMac = {
 	/** Files under ~/.hybrid starting with a prefix: uploads-… (raw copies), conversations, audit.jsonl */
 	filesIn: (prefix: string) =>
 		question(`the files in ~/.hybrid named ${prefix}…`, (actor: Actor) => veilo(actor).hybridFiles(prefix)),
+	savedConfig: question('the saved configuration', (actor: Actor) => veilo(actor).savedConfig()),
 	veiloRunning: question('whether Veilo still runs', (actor: Actor) => veilo(actor).running)
 };

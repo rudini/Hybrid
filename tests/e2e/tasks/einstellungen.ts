@@ -1,4 +1,5 @@
 import type { Activity } from '../screenplay/actor';
+import { savingFinished } from '../questions/einstellungen';
 import { Check, Click, Dialogs, Enter, Press, Select } from '../screenplay/interactions';
 import { Attribute, Count, Visibility } from '../screenplay/questions';
 import {
@@ -36,7 +37,11 @@ export const openTheSettings: Activity = async (actor) => {
 	await actor.attemptsTo(Click.on(settingsButton));
 	await actor.sees(Visibility.of(settingsDialog)).toBe(true);
 };
-export const save: Activity = Click.on(saveButton);
+/** Saves and waits for the server's answer, as the Treuhänder waits for the dialog to close or to show an error */
+export const save: Activity = async (actor) => {
+	await actor.attemptsTo(Click.on(saveButton));
+	await actor.sees(savingFinished, { timeout: 15000 }).toBe(true);
+};
 export const cancel: Activity = Click.on(cancelButton);
 
 export const chooseLanguage = (label: string): Activity => async (actor) =>

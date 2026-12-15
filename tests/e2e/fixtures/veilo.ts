@@ -188,6 +188,12 @@ export class Veilo {
 	}
 
 	/** The files under ~/.hybrid whose name starts with prefix (uploads-…, audit.jsonl, conversations …) */
+	/** config.toml as Veilo left it: what the Treuhänder saved survives the next start */
+	savedConfig() {
+		const path = join(this.home, '.config/hybrid/config.toml');
+		return existsSync(path) ? readFileSync(path, 'utf-8') : '';
+	}
+
 	hybridFiles(prefix: string) {
 		const dir = join(this.home, '.hybrid');
 		return existsSync(dir) ? readdirSync(dir).filter((name) => name.startsWith(prefix)) : [];
