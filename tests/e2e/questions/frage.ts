@@ -38,8 +38,7 @@ export const theAnswer = throughSurface({
 
 /** Whether the last answer is finished (also when it ended by a stop or an error) */
 export const answerFinished = throughSurface({
-	web: question('ob die Antwort fertig ist', async (actor) =>
-		(await Count.of(turns).answeredBy(actor)) > 0 && !(await Visibility.of(lastAnswerBusy).answeredBy(actor))),
+	web: question('ob die Antwort fertig ist', async (actor) => !(await Visibility.of(lastAnswerBusy).answeredBy(actor))),
 	tui: question('ob die Antwort fertig ist', async (actor) => (await Screen.of(turnFinished).answeredBy(actor)).length > 0)
 });
 

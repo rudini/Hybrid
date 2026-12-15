@@ -161,3 +161,7 @@ Then('steht der Cursor im Fragefeld', async ({ treuhaender }) => {
 Then('ist die Sprache der Seite {string}', async ({ treuhaender }, lang: string) => {
 	await treuhaender.sees(Document.language).toBe(lang);
 });
+
+When('der Treuhänder ein neues Gespräch beginnt', async ({ treuhaender }) => {
+	await treuhaender.attemptsTo(startANewConversation);
+});

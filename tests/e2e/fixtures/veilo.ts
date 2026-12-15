@@ -105,9 +105,14 @@ export class Veilo {
 		this.connected.push(join(this.home, path));
 	}
 
+	/** Where a file outside Veilo's folders lies */
+	outside(name: string) {
+		return join(this.dir, 'outside', name);
+	}
+
 	/** A file outside Veilo's folders (to attach or drop) */
 	file(name: string, content: string | Buffer) {
-		const full = join(this.dir, 'outside', name);
+		const full = this.outside(name);
 		mkdirSync(dirname(full), { recursive: true });
 		writeFileSync(full, content);
 		return full;
