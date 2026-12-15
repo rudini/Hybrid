@@ -151,10 +151,19 @@ DENIED_HOME_DIRS = (".ssh", ".aws", ".gnupg", "Library", ".config/hybrid")  # Li
 
 
 def _path_is_under(p: Path, base: Path, ignore_case: bool = False) -> bool:
-    """True when p is equal to or inside base; case-insensitive on macOS APFS, or everywhere with ignore_case."""
+    """True when p is equal to or inside base. On macOS the folder at base's depth must be the same folder as base
+    (same inode), which is case-insensitive on a case-insensitive volume and exact on a case-sensitive one.
+    ignore_case (for the deny list) compares the names case-insensitively everywhere."""
     if p.is_relative_to(base):
         return True
-    if ignore_case or sys.platform == "darwin":
+    if sys.platform == "darwin" and not ignore_case:
+        if len(p.parts) < len(base.parts):
+            return False
+        try:
+            return os.path.samefile(Path(*p.parts[: len(base.parts)]), base)
+        except OSError:
+            return False
+    if ignore_case:
         pp = tuple(unicodedata.normalize("NFC", part).casefold() for part in p.parts)
         bp = tuple(unicodedata.normalize("NFC", part).casefold() for part in base.parts)
         return len(pp) >= len(bp) and pp[: len(bp)] == bp
@@ -287,39 +296,44 @@ def _phone_ok(phone: str) -> bool:
 
 
 _PATTERNS = [
-    ("secret", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"), None),
+    # The body stops at the next BEGIN, so many BEGIN lines without an END cost linear time, not quadratic.
+    ("secret", re.compile(r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?:(?!-----BEGIN )[\s\S])*?"
+                          r"-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----"), None),
     ("secret", re.compile(
         r"\b(?:sk-[A-Za-z0-9_-]{20,}|sk_(?:live|test)_[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}"
         r"|glpat-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}"
-        r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+        r"|(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
         r"|AKIA[0-9A-Z]{16}|hf_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,})"), None),
-    ("account_number", re.compile(r"\b[A-Z]{2}\d{2}(?:[ \u00a0-]{0,2}[A-Z0-9]{4}){2,7}(?:[ \u00a0-]{0,2}[A-Z0-9]{1,3})?\b", re.IGNORECASE),
+    # Checksum values: '_' counts as a boundary, so "Lohn_756.1234.5678.97" or "IBAN_CH93\u2026" is still found.
+    ("account_number", re.compile(r"(?<![^\W_])[A-Z]{2}\d{2}(?:[ \u00a0-]{0,2}[A-Z0-9]{4}){2,7}(?:[ \u00a0-]{0,2}[A-Z0-9]{1,3})?(?![^\W_])", re.IGNORECASE),
      lambda m: _iban_ok(re.sub(r"[\s-]", "", m))),
-    ("card", re.compile(r"\b\d(?:[ -]?\d){12,18}\b"), lambda m: _luhn(re.sub(r"\D", "", m))),
-    ("other_pii", re.compile(r"\b756(?:[.\s-]{1,2}\d{4}[.\s-]{1,2}\d{4}[.\s-]{1,2}\d{2}|\d{10})\b"), _ahv_ok),  # Swiss AHV number (formatted or 13 digits)
+    ("card", re.compile(r"(?<![^\W_])\d(?:[ -]?\d){12,18}(?![^\W_])"), lambda m: _luhn(re.sub(r"\D", "", m))),
+    ("other_pii", re.compile(r"(?<![^\W_])756(?:[.\s-]{1,2}\d{4}[.\s-]{1,2}\d{4}[.\s-]{1,2}\d{2}|\d{10})(?![^\W_])"), _ahv_ok),  # Swiss AHV number (formatted or 13 digits)
     # Context words (as in Presidio): IDs without a checksum we know (passport, ID card, insurance, tax, staff and
     # patient numbers of CH/DE/AT) count only right after a word that names them. Group 1 is the value.
     ("other_pii", re.compile(
         r"(?i:\b(?:(?:Personal)?ausweis|Identitätskarte|ID-Karte|(?:Reise)?pass|Versicherten|Versicherungs|"
         r"(?:Sozial|Renten)versicherungs|SV|Personal|Pers\.|Patienten|Mitglied(?:s)?)-?\s?(?:nummer|nr\.?|no\.?)"
-        r"|\b(?:Steuer-?ID|Steueridentifikationsnummer|IdNr\.?|KVNR|SVNR|AHV(?:-?Nr\.?|-?Nummer)?))\s*[:#]?\s*"
+        r"|\b(?:Steuer-?ID|Steueridentifikationsnummer|IdNr\.?|KVNR|SVNR|AHV(?:-?Nr\.?|-?Nummer)?))\s*+(?:[:#]\s*+)?"
         r"([A-Za-z0-9]*\d[A-Za-z0-9]*(?:[ ./-](?:[A-Za-z]*\d[A-Za-z0-9]*|[A-Za-z](?= \d)))*)"), _id_ok),
     # Birth date after a word that says so: a date alone is not personal, a birth date is.
     ("private_date", re.compile(
         r"(?i:\b(?:geb\.|geboren(?:\s+am)?|Geburtsdatum|Geb\.-?Datum|DOB|date\s+of\s+birth|born(?:\s+on)?|"
-        r"née?\s+le|nat[oa]\s+il)\s*:?\s*)"
+        r"née?\s+le|nat[oa]\s+il)\s*+(?::\s*+)?)"
         r"(\d{1,2}\.[ \t\u00a0]{0,2}\d{1,2}\.[ \t\u00a0]{0,2}\d{2,4}|\d{1,2}/\d{1,2}/\d{2,4}|\d{4}-\d{2}-\d{2}"
         r"|\d{1,2}\.?[ \t\u00a0]{0,2}[A-ZÄÖÜa-zäöüéû]{3,}\.?[ \t\u00a0]{1,2}\d{4}"
         r"|[A-Z][a-z]{2,8}\.?[ \t\u00a0]{1,2}\d{1,2},?[ \t\u00a0]{1,2}\d{4})"), None),
-    ("private_email", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b"), None),
-    # international (+41 / 0041 / +43 (453) 14 ...) and Swiss national (079 555 12 34) numbers
+    # starts only at the beginning of a run, so a long 'a.a.a.a…' without '@' is scanned once, not from each dot
+    ("private_email", re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]++(?:\.[\w-]++)+\b"), None),
+    # international (+41 / 0041 / +43 (453) 14 ...) and Swiss national (079 555 12 34) numbers. Digit blocks are
+    # possessive and need a separator between them, so a long digit run is never split in every possible way.
     ("private_phone", re.compile(
-        r"(?<![\w+])(?:(?:\+|00)[1-9]\d{0,2}(?:[ ./-]?\(0?\d{0,5}\))?(?:[ ./-]?\d{2,8}){1,5}"
+        r"(?<![\w+])(?:(?:\+|00)[1-9]\d{0,2}(?:[ ./-]?\(0?\d{0,5}\))?[ ./-]?\d{2,15}+(?:[ ./-]\d{2,15}+){0,4}+"
         r"|0[1-9]\d[ ./-]?\d{3}[ ./-]?\d{2}[ ./-]?\d{2})(?!\w)"), _phone_ok),
     # Firms the detector does not know: "Schreinerei Gerber AG" names the owner. 1-4 capitalised words + legal form.
     ("organization", re.compile(
-        r"\b(?:(?!(?:Die|Der|Das|Den|Dem|Des|Ein|Eine|Bei|Von|Vom|Mit|Und|Für|Ist|An|Im|In|Zur|Zum)\b)"
-        r"(?:[A-ZÄÖÜ][\w&'-]*|&)[ \t]+){1,4}(?:AG|GmbH|SA|Sàrl|SARL|KlG|KmG|KG|Genossenschaft|Stiftung|e\.V\.|Ltd\.?|LLC|Inc\.)(?![\w])"),
+        r"(?<![\w&'-])\b(?:(?!(?:Die|Der|Das|Den|Dem|Des|Ein|Eine|Bei|Von|Vom|Mit|Und|Für|Ist|An|Im|In|Zur|Zum)\b)"
+        r"(?:[A-ZÄÖÜ][\w&'-]*+|&)[ \t]++){1,4}(?:AG|GmbH|SA|Sàrl|SARL|KlG|KmG|KG|Genossenschaft|Stiftung|e\.V\.|Ltd\.?|LLC|Inc\.)(?![\w])"),
      lambda m: not known_firm(m)),
 ]
 # Pattern hits with these labels are replaced but do not keep a whole file local on their own.
@@ -354,6 +368,39 @@ def loose_id_spans(text: str) -> list[Span]:
     return out
 
 
+# Characters joined by separators the checksum patterns do not know ("756;1234;5678;97", "CH93|0076|…").
+_OBF_RUN = re.compile(r"[A-Za-z0-9]+(?:\s?[^\sA-Za-z0-9]{1,3}\s?[A-Za-z0-9]+)+")
+_OBF_PLAIN_SEP = re.compile(r"[\s.\-\u00a0]*")
+
+_IBAN_LEN = {"CH": 21, "LI": 21, "DE": 22, "AT": 20, "FR": 27, "IT": 27, "NL": 18, "BE": 16, "LU": 20, "ES": 24,
+             "PT": 25, "GB": 22, "IE": 22}
+
+
+def _obfuscated_checksums(text: str) -> list[str]:
+    """Runs whose characters, with odd separators removed, hold a valid AHV, card or IBAN number. The regex patterns
+    only know spaces, dots and dashes, so these would otherwise pass in a local model's answer or an MCP result."""
+    found = []
+    for m in _OBF_RUN.finditer(text):
+        run = m.group()
+        seps = re.findall(r"[^A-Za-z0-9]+", run)
+        if all(_OBF_PLAIN_SEP.fullmatch(s) for s in seps):
+            continue  # only the usual separators: regex_spans reads these
+        # token prefixes go first, so digits split over fake tokens ([PII_7561][PII_2345]…) are read together
+        flat = re.sub(r"[^A-Za-z0-9]", "", re.sub(r"[A-Z]+_(?=\d)", "", run)).upper()
+        hit = any(_ahv_ok(flat[i:i + 13]) for i in range(len(flat) - 12)
+                  if flat.startswith("756", i) and flat[i:i + 13].isdigit())
+        hit = hit or any(_luhn(d) for d in re.findall(r"\d{13,19}", flat))
+        if not hit:
+            for i in range(len(flat) - 14):
+                n = _IBAN_LEN.get(flat[i:i + 2])
+                if n and flat[i + 2:i + 4].isdigit() and i + n <= len(flat) and _iban_ok(flat[i:i + n]):
+                    hit = True
+                    break
+        if hit:
+            found.append(run)
+    return found
+
+
 def encoded_spans(text: str) -> list[str]:
     """Pieces of text that carry a value in a form the gate cannot read: six or more digits written as words,
     spaced-out character sequences, hex-encoded text, or a Base64 block that decodes to readable text."""
@@ -362,6 +409,7 @@ def encoded_spans(text: str) -> list[str]:
 
     found = [m.group() for m in _SPELLED.finditer(text)]
     found += [m.group() for m in _SPACED_CHARS.finditer(text)]
+    found += _obfuscated_checksums(text)
     for m in _HEX.finditer(text):
         hx = m.group(1)
         if len(hx) % 2 != 0:
@@ -738,15 +786,17 @@ def _swapped_name(value: str) -> str | None:
 _TOKEN_RE = re.compile(r"\[[A-Z]+_\d+\]")
 
 
-def _is_placeholder(tok: str, issued=None) -> bool:
-    """True if tok is an issued placeholder or uses one of Hybrid's own token prefixes ([PERSON_1], [FILE_1], ...)."""
-    if issued is not None and tok in issued:
+def _is_placeholder(tok: str, issued) -> bool:
+    """True if this session issued tok, or tok uses one of Hybrid's own prefixes with a short counter ([FILE_1] from an
+    earlier conversation). A long number in token shape ([PII_7561234567897]) is no counter: it is scanned like any
+    other text, so a value cannot ride past the gate inside a fake token."""
+    if tok in issued:
         return True
-    prefix = tok[1:].split("_", 1)[0]
-    return prefix in _SHORT_VALUES or prefix == "PII"
+    prefix, _, num = tok[1:-1].partition("_")
+    return (prefix in _SHORT_VALUES or prefix == "PII") and len(num) <= 4
 
 
-def _sub_outside_tokens(text: str, rx: re.Pattern, repl, issued=None) -> tuple[str, int]:
+def _sub_outside_tokens(text: str, rx: re.Pattern, repl, issued=()) -> tuple[str, int]:
     """Apply rx.subn only to segments outside Hybrid [TOKEN_n] placeholders so real tokens are never corrupted."""
     protected = [
         (m.start(), m.end())
@@ -772,6 +822,9 @@ def _sub_outside_tokens(text: str, rx: re.Pattern, repl, issued=None) -> tuple[s
         total += k
     out.append(tail)
     return "".join(out), total
+
+
+MAX_LOOSE_PATTERNS = 2000
 
 
 class Pseudonyms:
@@ -810,8 +863,12 @@ class Pseudonyms:
                             self._person_parts.setdefault(
                                 w, re.compile(r"(?<![^\W_])" + re.escape(w) + r"(?=s?(?![^\W_]))")
                             )
-            self._loose += [(rx, token) for rx in rxs]
-            self._loose.sort(key=lambda p: len(p[0].pattern), reverse=True)
+            # Each loose pattern runs over every later text: past a bound, a value is still replaced where the
+            # detector finds it, but is no longer searched for in other forms (a file of thousands of values
+            # would otherwise stall every redaction of the session).
+            if len(self._loose) < MAX_LOOSE_PATTERNS:
+                self._loose += [(rx, token) for rx in rxs]
+                self._loose.sort(key=lambda p: len(p[0].pattern), reverse=True)
         return self.token_of[value]
 
     def _part_token(self, value: str) -> str:
@@ -822,7 +879,7 @@ class Pseudonyms:
         with self._lock:
             # Values already in the table count as spans too, so a shorter detector hit inside one ("Zurbuchen"
             # in "Beat Zurbuchen") cannot split it and let the rest ("Beat") through.
-            # Only protect Hybrid placeholders (issued tokens or known prefixes like [FILE_1]), not arbitrary [NAME_1] text.
+            # Only protect placeholders this session issued, not text that is merely shaped like one.
             tok_ranges = [
                 (m.start(), m.end())
                 for m in _TOKEN_RE.finditer(text)
@@ -864,8 +921,13 @@ class Pseudonyms:
                 if label == "private_person":  # "Herr Urs Tanner" and "Urs Tanner" must share one token
                     start += _TITLES.match(text[start:end]).end()
                 value = text[start:end].strip()
-                if start < pos or not value:  # overlaps an earlier, longer span
+                if end <= pos or not value:  # inside an earlier, longer span
                     continue
+                if start < pos:  # starts inside an earlier span but ends after it: the rest is replaced too
+                    start = pos + len(text[pos:end]) - len(text[pos:end].lstrip())
+                    value = text[start:end].strip()
+                    if not any(ch.isalnum() for ch in value):
+                        continue
                 out += [text[pos:start], label if label in self.value_of else self._token(label, value)]
                 pos, n = end, n + 1
             # Normalize to NFC after span slicing so macOS NFD filenames match NFC loose patterns too.

@@ -4,6 +4,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 MACOS_DIR="$ROOT_DIR/macos"
 OUT_APP="${1:-$ROOT_DIR/dist/Veilo.app}"
+# --no-project-dir: an installed app (Homebrew) must not point at the build folder, which is deleted after the
+# build and lies under a world-writable temp folder: another user could put a "hybrid" there that the app runs.
+PROJECT_DIR_TAG=1
+[ "${2:-}" = "--no-project-dir" ] && PROJECT_DIR_TAG=0
 [[ "$OUT_APP" == *.app ]] || { echo "OUT_APP must end with .app: $OUT_APP" >&2; exit 1; }
 CONTENTS="$OUT_APP/Contents"
 
@@ -42,6 +46,8 @@ fi
 ROOT_DIR_XML="${ROOT_DIR//&/&amp;}"
 ROOT_DIR_XML="${ROOT_DIR_XML//</&lt;}"
 ROOT_DIR_XML="${ROOT_DIR_XML//>/&gt;}"
+PROJECT_DIR_XML=""
+[ "$PROJECT_DIR_TAG" = 1 ] && PROJECT_DIR_XML="  <key>HybridProjectDir</key><string>$ROOT_DIR_XML</string>"
 cat > "$CONTENTS/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -67,7 +73,7 @@ $ICON_TAG
       <array><string>public.folder</string></array>
     </dict>
   </array>
-  <key>HybridProjectDir</key><string>$ROOT_DIR_XML</string>
+$PROJECT_DIR_XML
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAppTransportSecurity</key>

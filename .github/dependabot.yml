@@ -1,0 +1,7 @@
+# Keeps the actions in .github/workflows current: they are pinned to commit SHAs, so updates come as pull requests.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

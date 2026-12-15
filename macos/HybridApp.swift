@@ -308,6 +308,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         return parts.joined(separator: ":")
     }
 
+    /// A development checkout is only used when the file belongs to this user (or root) and no folder on its way
+    /// can be written by other users: a build folder under /private/tmp could be recreated by another account.
+    private func isTrustedPath(_ url: URL) -> Bool {
+        let fm = FileManager.default
+        let me = NSNumber(value: getuid())
+        var path = url.resolvingSymlinksInPath().path
+        while true {
+            guard let attrs = try? fm.attributesOfItem(atPath: path),
+                  let owner = attrs[.ownerAccountID] as? NSNumber,
+                  let perms = attrs[.posixPermissions] as? NSNumber else { return false }
+            if owner != me && owner.intValue != 0 { return false }
+            if perms.intValue & 0o022 != 0 { return false }  // group- or world-writable
+            if path == "/" { return true }
+            path = (path as NSString).deletingLastPathComponent
+            if path.isEmpty { return false }
+        }
+    }
+
     private func findHybridExecutable(in pathEnv: String) -> URL? {
         let fm = FileManager.default
         if let bundled = Bundle.main.resourceURL?.appendingPathComponent("venv/bin/hybrid"),
@@ -317,7 +335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         if let projectDir = Bundle.main.object(forInfoDictionaryKey: "HybridProjectDir") as? String,
            !projectDir.isEmpty {
             let candidate = URL(fileURLWithPath: projectDir).appendingPathComponent(".venv/bin/hybrid")
-            if fm.isExecutableFile(atPath: candidate.path) {
+            if fm.isExecutableFile(atPath: candidate.path), isTrustedPath(candidate) {
                 return candidate
             }
         }

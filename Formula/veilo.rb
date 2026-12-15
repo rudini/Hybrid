@@ -37,13 +37,19 @@ class Veilo < Formula
     virtualenv_create(libexec, python3)
     system "uv", "pip", "install", "--python", libexec/"bin/python", "--require-hashes", "--no-deps",
            "-r", "requirements.txt"
-    system "uv", "pip", "install", "--python", libexec/"bin/python", "--no-deps", "."
+    # The build backend too: hatchling and its dependencies from uv.lock with their hashes, and no build
+    # isolation, so building Veilo itself fetches nothing unpinned from PyPI.
+    system "uv", "export", "--frozen", "--only-group", "build", "--no-emit-project", "--format", "requirements-txt",
+           "--output-file", "build-requirements.txt"
+    system "uv", "pip", "install", "--python", libexec/"bin/python", "--require-hashes", "--no-deps",
+           "-r", "build-requirements.txt"
+    system "uv", "pip", "install", "--python", libexec/"bin/python", "--no-deps", "--no-build-isolation", "--offline", "."
 
     bin.install_symlink libexec/"bin/hybrid"
     bin.install_symlink libexec/"bin/hybrid" => "veilo"
 
     # Veilo.app finds `hybrid` in /opt/homebrew/bin.
-    system "bash", "macos/build_app.sh", prefix/"Veilo.app"
+    system "bash", "macos/build_app.sh", prefix/"Veilo.app", "--no-project-dir"
   end
 
   def caveats

@@ -1115,7 +1115,10 @@ function inline(s) {
   if (linkless) return marks(fmt(esc(s)));
   const links = [];
   const withPlaceholders = esc(safeLinks(s)).replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => {
-    const idx = links.push(`<a class="cite" href="${tokens(u)}" target="_blank" rel="noopener noreferrer">${fmt(t)}</a>`) - 1;
+    const href = tokens(u);
+    // a marker left in the target (a value cut by a line break, …) may carry a real value: no link then, only text
+    const idx = links.push(/[\uE000-\uE002]/.test(href) ? fmt(t)
+      : `<a class="cite" href="${href}" target="_blank" rel="noopener noreferrer">${fmt(t)}</a>`) - 1;
     return `\uE005L${idx}\uE006`;
   });
   return marks(fmt(withPlaceholders).replace(/\uE005L(\d+)\uE006/g, (_, i) => links[Number(i)]));
@@ -1124,6 +1127,8 @@ function inline(s) {
 // shortcut: minimal Markdown (paragraphs, headings, lists, tables, code, links, bold). Swap in a vetted renderer
 // only if answers need more, and keep it local: the page shows real, unredacted values.
 function md(src) {
+  // a restored value may hold line breaks: keep each marked value on one line, so the split below cannot cut it
+  src = src.replace(/\uE000[^\uE001]*\uE001/g, (m) => m.replace(/\r?\n/g, " "));
   const out = []; let para = [], list = null, code = null;
   const endPara = () => { if (para.length) out.push("<p>" + para.map(inline).join("<br>") + "</p>"); para = []; };
   const endList = () => { if (list) out.push(`</${list}>`); list = null; };
