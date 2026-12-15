@@ -1,0 +1,27 @@
+{
+  "name": "veilo-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Akzeptanztests von Veilo (Gherkin, Playwright, Screenplay) über Web, Desktop und TUI",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "bddgen": "bddgen",
+    "test:e2e": "bddgen && playwright test",
+    "test:e2e:web": "bddgen && playwright test --project=web",
+    "test:e2e:desktop": "bddgen && playwright test --project=desktop",
+    "test:e2e:tui": "bddgen && playwright test --project=tui",
+    "test:e2e:wip": "bddgen --tags @wip && playwright test",
+    "lint:e2e": "eslint tests/e2e playwright.config.ts --max-warnings 0",
+    "typecheck:e2e": "tsc --noEmit -p tests/e2e"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "^26.6.12",
+    "@xterm/headless": "^6.0.0",
+    "eslint": "^10.17.0",
+    "playwright-bdd": "^9.2.1",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}
