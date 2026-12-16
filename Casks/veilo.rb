@@ -29,7 +29,16 @@ cask "veilo" do
   end
 
   zap trash: [
+    "~/.config/veilo",
+    "~/.veilo",
+    "~/Library/Caches/local.veilo.app",
+    "~/Library/HTTPStorages/local.veilo.app",
+    "~/Library/Preferences/local.veilo.app.plist",
+    "~/Library/Saved Application State/local.veilo.app.savedState",
+    "~/Library/WebKit/local.veilo.app",
+    # from versions up to 0.1.3, when the project was still called hybrid
     "~/.config/hybrid",
+    "~/.hybrid",
     "~/Library/Caches/local.hybrid.app",
     "~/Library/HTTPStorages/local.hybrid.app",
     "~/Library/Preferences/local.hybrid.app.plist",

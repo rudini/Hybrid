@@ -35,9 +35,9 @@ export const TheLocalModel = {
 };
 
 export const TheMac = {
-	/** Files under ~/.hybrid starting with a prefix: uploads-… (raw copies), conversations, audit.jsonl */
+	/** Files under ~/.veilo starting with a prefix: uploads-… (raw copies), conversations, audit.jsonl */
 	filesIn: (prefix: string) =>
-		question(`the files in ~/.hybrid named ${prefix}…`, (actor: Actor) => veilo(actor).hybridFiles(prefix)),
+		question(`the files in ~/.veilo named ${prefix}…`, (actor: Actor) => veilo(actor).veiloFiles(prefix)),
 	savedConfig: question('the saved configuration', (actor: Actor) => veilo(actor).savedConfig()),
 	veiloRunning: question('whether Veilo still runs', (actor: Actor) => veilo(actor).running)
 };

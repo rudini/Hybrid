@@ -1,6 +1,6 @@
-"""Interactive Claude-Code-style terminal UI for hybrid (`hybrid --tui`).
+"""Interactive Claude-Code-style terminal UI for veilo (`veilo --tui`).
 
-Runs in the normal terminal scrollback using Rich + prompt_toolkit, sharing SessionRunner with hybrid/ui.py.
+Runs in the normal terminal scrollback using Rich + prompt_toolkit, sharing SessionRunner with veilo/ui.py.
 Supports German (de) and English (en) via `language` in config.toml, `--lang`, or `/lang de|en`.
 """
 from __future__ import annotations
@@ -190,7 +190,7 @@ def _typeahead(raw: bytes) -> str:
 
 def _version() -> str:
     try:
-        return importlib.metadata.version("hybrid")
+        return importlib.metadata.version("veilo")
     except importlib.metadata.PackageNotFoundError:
         return "0.1.0"
 
@@ -311,16 +311,16 @@ def _short_host(url: str) -> str:
 
 def _format_tool_header(name: str, raw_args: dict, shown: dict, lang: str = "de") -> Text:
     t = Text()
-    if name == "mcp__hybrid__read_file":
+    if name == "mcp__veilo__read_file":
         t.append("● ", style=SAFE)
         t.append("Datei lesen" if lang == "de" else "read_file", style="bold")
         t.append(f" ({_safe(shown.get('path') or raw_args.get('path', ''))})", style="dim")
-    elif name == "mcp__hybrid__list_files":
+    elif name == "mcp__veilo__list_files":
         t.append("● ", style=SAFE)
         t.append("Dateien auflisten" if lang == "de" else "list_files", style="bold")
         pat = _safe(shown.get("pattern") or raw_args.get("pattern") or "**/*")
         t.append(f" ({pat})", style="dim")
-    elif name == "mcp__hybrid__ask_local":
+    elif name == "mcp__veilo__ask_local":
         t.append("● ", style=SAFE)
         t.append("Lokales Modell fragen" if lang == "de" else "ask_local", style="bold")
         task = _safe(shown.get("task") or raw_args.get("task") or "").strip()
@@ -743,7 +743,7 @@ class TuiApp:
                                 self.console.print(Text(f"  ⎿  {self.t('sources_found', n=len(urls), hosts=hosts)}", style="dim"))
                         else:
                             self.console.print(_format_tool_header(name, ev.get("input") or {}, ev.get("shown") or {}, lang=self.lang))
-                        if name == "mcp__hybrid__ask_local":
+                        if name == "mcp__veilo__ask_local":
                             resume_status(self.t("working_local_named", model=(self.cfg.get("local_label") or self.cfg.get("local_model", ""))))
                         else:
                             resume_status(self.t("working_cloud", cloud=self.cfg.get("cloud", "cloud")))
@@ -1476,7 +1476,7 @@ class TuiApp:
 
         tui_ref = self
 
-        class _HybridCompleter(Completer):
+        class _VeiloCompleter(Completer):
             def get_completions(self, document, complete_event):
                 text = document.text_before_cursor
                 if not text.startswith("/"):
@@ -1597,7 +1597,7 @@ class TuiApp:
                                 comp = shlex.quote(s) if " " in s else s
                                 yield Completion(comp, start_position=start, display_meta=tui_ref._folder_label(p))
 
-        return _HybridCompleter()
+        return _VeiloCompleter()
 
     def _build_prompt_session(self):
         from prompt_toolkit import PromptSession

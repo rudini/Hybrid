@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Veilo</title>
 <style>
-  /* hybrid design system
+  /* veilo design system
      Quiet and precise: system type, cool neutrals, hairlines, one soft shadow under the composer.
      Colour only marks what is yours: green = stays on this Mac, marker yellow = a private value
      (the cloud saw a placeholder, drawn as an ink bar), red = left unchecked. The cloud itself has no colour.
@@ -260,7 +260,7 @@
                      display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: var(--r-l);
                      background: color-mix(in srgb, var(--bg) 90%, transparent); font-size: var(--t-l); font-weight: var(--w-strong); color: var(--accent); }
 
-  /* folder panel: the folders hybrid may read, as tiles; sage and a check mark the connected ones */
+  /* folder panel: the folders veilo may read, as tiles; sage and a check mark the connected ones */
   .folderpanel { padding: var(--s-4); border-top: 1px solid var(--line); }
   .fgrid { display: flex; flex-wrap: wrap; gap: var(--s-1); }
   .ftile { position: relative; width: 124px; padding: var(--s-3) var(--s-2); border: 0; border-radius: var(--r-m); background: transparent;
@@ -735,7 +735,7 @@
       <h3 id="rules-legend"></h3>
       <p class="fine" id="rulesnote"></p>
     </div>
-    <p class="note" id="setnote">Gespeichert in <code id="cfgpath"></code>, der API-Key separat in <code id="envpath"></code> (Variable <code>HYBRID_LOCAL_API_KEY</code>). Beide nur für Ihr Benutzerkonto lesbar; der Key wird nie an diese Seite zurückgegeben.</p>
+    <p class="note" id="setnote">Gespeichert in <code id="cfgpath"></code>, der API-Key separat in <code id="envpath"></code> (Variable <code>VEILO_LOCAL_API_KEY</code>). Beide nur für Ihr Benutzerkonto lesbar; der Key wird nie an diese Seite zurückgegeben.</p>
     </details>
     <div class="foot"><p class="msg" id="savemsg" role="status"></p>
       <button class="btn" type="button" id="cancel">Abbrechen</button><button class="btn primary" type="submit" id="save">Speichern</button></div>
@@ -891,7 +891,7 @@ const I18N = {
     urlHelp: "Zum Beispiel http://localhost:1234/v1 (LM Studio) oder http://localhost:11434/v1 (Ollama). Unverschlüsseltes HTTP nur auf diesem Mac oder über Tailscale.",
     trust: "Ich vertraue diesem Gerät; es darf meine Dateien ungeschwärzt lesen.",
     keyHint: "Nur nötig, wenn der Server einen verlangt.", clearKey: "Gespeicherten Key löschen", modelName: "Modellname",
-    setNote: 'Gespeichert in <code id="cfgpath"></code>, der API-Key separat in <code id="envpath"></code> (Variable <code>HYBRID_LOCAL_API_KEY</code>). Beide nur für Ihr Benutzerkonto lesbar; der Key wird nie an diese Seite zurückgegeben.',
+    setNote: 'Gespeichert in <code id="cfgpath"></code>, der API-Key separat in <code id="envpath"></code> (Variable <code>VEILO_LOCAL_API_KEY</code>). Beide nur für Ihr Benutzerkonto lesbar; der Key wird nie an diese Seite zurückgegeben.',
   },
   en: {
     gate: "Privacy gate on", newChat: "New chat", settings: "Settings", audit: "Audit log",
@@ -925,7 +925,7 @@ const I18N = {
     urlHelp: "For example http://localhost:1234/v1 (LM Studio) or http://localhost:11434/v1 (Ollama). Unencrypted HTTP only on this Mac or over Tailscale.",
     trust: "I trust this device; it may read my files unredacted.",
     keyHint: "Only needed if the server requires one.", clearKey: "Delete the saved key", modelName: "Model name",
-    setNote: 'Saved in <code id="cfgpath"></code>, the API key separately in <code id="envpath"></code> (variable <code>HYBRID_LOCAL_API_KEY</code>). Both are readable by your user account only; the key is never returned to this page.',
+    setNote: 'Saved in <code id="cfgpath"></code>, the API key separately in <code id="envpath"></code> (variable <code>VEILO_LOCAL_API_KEY</code>). Both are readable by your user account only; the key is never returned to this page.',
   },
 };
 
@@ -1186,12 +1186,12 @@ function step(name, input, shown = {}) {
     case "WebSearch": return [ICON.search, L("Websuche: ", "Web search: ") + (input.query || ""), null];
     case "WebSearchResult": return [ICON.dot, `${(input.urls || []).length} ${L("Treffer", pl((input.urls || []).length, "result", "results"))}`, { webs: input.urls || [] }];
     case "WebFetch": return [ICON.globe, L("Liest Webseite ", "Reads web page ") + (input.url || ""), { web: input.url }];
-    case "mcp__hybrid__list_files": return [ICON.file, L("Dateiliste anfordern", "Request the file list"), null];
-    case "mcp__hybrid__read_file": return [ICON.file, L("Datei anfordern: ", "Request file: ") + base(f("path") || ""), { file: f("path") }];
-    case "mcp__hybrid__ask_local": return [ICON.chip, L("Auftrag ans lokale Modell: ", "Task for the local model: ") + (f("task") || ""), { files: f("paths") || [] }];
-    case "mcp__hybrid__mcp_tools": return [ICON.dot, L("Verbundene Tools auflisten", "List connected tools"), null];
-    case "mcp__hybrid__mcp_call": return [ICON.dot, `MCP ${input.server || ""}/${input.tool || ""}`, null];
-    case "mcp__hybrid__load_skill": return [ICON.dot, input.name ? `Skill: ${input.name}` : L("Skills auflisten", "List skills"), null];
+    case "mcp__veilo__list_files": return [ICON.file, L("Dateiliste anfordern", "Request the file list"), null];
+    case "mcp__veilo__read_file": return [ICON.file, L("Datei anfordern: ", "Request file: ") + base(f("path") || ""), { file: f("path") }];
+    case "mcp__veilo__ask_local": return [ICON.chip, L("Auftrag ans lokale Modell: ", "Task for the local model: ") + (f("task") || ""), { files: f("paths") || [] }];
+    case "mcp__veilo__mcp_tools": return [ICON.dot, L("Verbundene Tools auflisten", "List connected tools"), null];
+    case "mcp__veilo__mcp_call": return [ICON.dot, `MCP ${input.server || ""}/${input.tool || ""}`, null];
+    case "mcp__veilo__load_skill": return [ICON.dot, input.name ? `Skill: ${input.name}` : L("Skills auflisten", "List skills"), null];
     default: return [ICON.dot, name, null];
   }
 }
@@ -1557,8 +1557,8 @@ function addTurn(question) {
     const b = e.target.closest("[data-save]"); if (!b || !outbox) return;
     const o = outbox[+b.dataset.save];
     const filename = L("an-die-cloud-", "to-cloud-") + srv(o.label).toLowerCase().replace(/[^a-z0-9äöü]+/g, "-").replace(/^-|-$/g, "") + ".txt";
-    if (window.webkit?.messageHandlers?.hybridSave) {
-      window.webkit.messageHandlers.hybridSave.postMessage({ filename, text: o.text });
+    if (window.webkit?.messageHandlers?.veiloSave) {
+      window.webkit.messageHandlers.veiloSave.postMessage({ filename, text: o.text });
       return;
     }
     const a = document.createElement("a");
@@ -1762,7 +1762,7 @@ async function ask(question, note = "") {
     else t.alert(L("Verbindung zum Veilo-Server unterbrochen", "Connection to the Veilo server lost"),
       L("In der Veilo-App: Menü «Veilo» › «Backend neu starten» startet Veilo neu. Im Browser: Veilo neu starten und diese Seite neu laden.",
         "In the Veilo app: menu “Veilo” › “Backend neu starten”. In the browser: restart Veilo and reload this page."),
-      `${err.message} – ${L("im Terminal", "in the terminal")}: hybrid --ui`, false);
+      `${err.message} – ${L("im Terminal", "in the terminal")}: veilo --ui`, false);
     if (!busyElsewhere) checkLocal();
   } finally {
     setRunning(false);
@@ -2225,7 +2225,7 @@ const fill = (c) => {
   sf.local_api_key.value = ""; sf.clear_api_key.checked = false; sf.save_history.checked = historyWasOn = c.save_history !== false; historyDays = c.history_days || 0; histText();
   sf.local_api_key.placeholder = c.local_api_key_set ? L("gespeichert – leer lassen, um ihn zu behalten", "saved – leave empty to keep it") : L("kein Key gespeichert", "no key saved");
   $("clearkey").hidden = !c.local_api_key_set || c.local_api_key_env;
-  $("keyhint").textContent = c.local_api_key_env ? L("Der Key kommt aus der Umgebungsvariable HYBRID_LOCAL_API_KEY; ändern oder löschen Sie ihn dort.", "The key comes from the environment variable HYBRID_LOCAL_API_KEY; change or remove it there.") : I18N[LANG].keyHint;
+  $("keyhint").textContent = c.local_api_key_env ? L("Der Key kommt aus der Umgebungsvariable VEILO_LOCAL_API_KEY; ändern oder löschen Sie ihn dort.", "The key comes from the environment variable VEILO_LOCAL_API_KEY; change or remove it there.") : I18N[LANG].keyHint;
   $("remote").hidden = true; sf.confirm_remote.checked = false;
   savedUrl = c.local_url; savedKey = c.local_api_key_set;
   // the model runs on another device: say so where the address is set, not only in the sidebar
@@ -2284,7 +2284,7 @@ $("clearaudit").addEventListener("click", async () => {
   }
 });
 
-// folders: connect or disconnect with one click; the panel says what hybrid may read
+// folders: connect or disconnect with one click; the panel says what veilo may read
 const FOLDER_ART = '<svg class="fold" viewBox="0 0 64 52" aria-hidden="true"><path class="back" d="M4 8a4 4 0 0 1 4-4h16l6 6h26a4 4 0 0 1 4 4v30a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z"/><path class="front" d="M2 18a4 4 0 0 1 4-4h52a4 4 0 0 1 4 4v26a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4z"/></svg>';
 const CHECK = '<svg class="fcheck" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>';
 const CARDS = new Map();  // path -> what /folders last said (shown name, items), for the sidebar

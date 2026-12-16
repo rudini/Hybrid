@@ -7,10 +7,20 @@ a model on your Mac reads the files, and a local Privacy Gate decides what may l
 Detected names, Swiss social security (AHV) numbers, bank accounts and addresses only go out as placeholders such as
 `[PERSON_1]`; Veilo puts the real values back into the answer on your Mac and highlights them in yellow.
 
-The code and the command-line program are still called `hybrid`; the app is called Veilo.
 The interface is available in German and English.
 
-![Veilo answering a question about a Swiss salary statement](docs/hybrid_sneak_peek.png)
+![Veilo answering a question about a Swiss salary statement](docs/veilo_sneak_peek.png)
+
+## Three ways to use Veilo
+
+| | Start | |
+|---|---|---|
+| **Mac app** (desktop) | from the Dock or Launchpad, or `open -a Veilo` | its own window; drag files into it |
+| **Browser** (web) | `veilo --ui` | the same interface in Safari, Chrome or Firefox, served on 127.0.0.1 only |
+| **Terminal** (TUI) | `veilo --tui` | for working in the terminal; Shift+Tab switches to Local only, `/help` lists the commands |
+
+All three use the same Privacy Gate, audit log, settings and Local only switch. The Homebrew cask installs the app
+together with the `veilo` command. For a single question without an interface: `veilo "…"` (see [Usage](#usage)).
 
 ## How a question travels
 
@@ -25,7 +35,7 @@ The interface is available in German and English.
 4. **Put back.** The answer comes back and Veilo replaces the placeholders with the real values.
 
 Every text that goes to the cloud AI, a search engine or a web page is listed in the audit log with its character
-count and the number of values replaced (`~/.hybrid/audit.jsonl`, in the app under "Audit log").
+count and the number of values replaced (`~/.veilo/audit.jsonl`, in the app under "Audit log").
 
 With **Local only** (`--local`, a switch in the app) only the local model answers; nothing goes to the cloud AI.
 
@@ -62,7 +72,7 @@ brew install --cask rudini/hybrid/veilo
 ```
 
 This puts Veilo.app into /Applications and installs the backend with it.
-For the command line only (`hybrid`, `veilo`): `brew install rudini/hybrid/veilo`.
+For the command line only (`veilo`): `brew install rudini/hybrid/veilo`.
 
 The app comes from the cask [`Casks/veilo.rb`](Casks/veilo.rb), the backend from the formula [`Formula/veilo.rb`](Formula/veilo.rb).
 On macOS 15 and later Homebrew installs the backend as a prebuilt bottle; on older versions it builds it from source.
@@ -89,17 +99,17 @@ macos/build_app.sh            # creates dist/Veilo.app
 ```
 
 The script compiles the Swift wrapper (Cocoa and WebKit), creates the icon if `rsvg-convert` is installed, and signs
-the app ad hoc. The app runs `hybrid --ui` in the background and looks for the program in this order: in the app
+the app ad hoc. The app runs `veilo --ui` in the background and looks for the program in this order: in the app
 bundle under `Resources/venv`, in `.venv` of the project folder it was built from, then on `PATH`.
 After `uv sync` it works without further steps, as long as the project folder stays where it is.
 
 ## Usage
 
 ```sh
-uv run hybrid --ui                     # browser interface on 127.0.0.1
-uv run hybrid --tui                    # interactive interface in the terminal
-uv run hybrid "Summarise contract.pdf" # a single question
-uv run hybrid --local "…"              # local model only, nothing goes to a cloud
+uv run veilo --ui                    # browser interface on 127.0.0.1
+uv run veilo --tui                   # interactive interface in the terminal
+uv run veilo "Summarise contract.pdf" # a single question
+uv run veilo --local "…"             # local model only, nothing goes to a cloud
 ```
 
 By default the current folder is connected. Main options:
@@ -140,7 +150,7 @@ Two options, set in the app under "Settings" or in `config.toml` with `local_mod
 
 ## Configuration
 
-The app writes the settings itself. By hand: `~/.config/hybrid/config.toml`. Unknown keys are an error.
+The app writes the settings itself. By hand: `~/.config/veilo/config.toml`. Unknown keys are an error.
 An excerpt:
 
 ```toml
@@ -162,19 +172,19 @@ history_days = 90
 # local = true only for a server that keeps data on this Mac and does not go online.
 ```
 
-All keys, with comments, are in `DEFAULTS` in [`hybrid/core.py`](hybrid/core.py).
+All keys, with comments, are in `DEFAULTS` in [`veilo/core.py`](veilo/core.py).
 
 The API key for a local server does not belong in `config.toml`. Put it in the environment variable
-`HYBRID_LOCAL_API_KEY` or in `~/.config/hybrid/.env`. Both files are readable only by your user account.
+`VEILO_LOCAL_API_KEY` or in `~/.config/veilo/.env`. Both files are readable only by your user account.
 
 ### Where data is stored
 
 | Path | Contents |
 |---|---|
-| `~/.config/hybrid/` | settings, API key, skills |
-| `~/.hybrid/audit.jsonl` | audit log of what left the Mac |
-| `~/.hybrid/conversations/` | history, only with `save_history = true` |
-| `~/.hybrid/gate.*`, `localmodel.*` | socket, logs and state of the background processes |
+| `~/.config/veilo/` | settings, API key, skills |
+| `~/.veilo/audit.jsonl` | audit log of what left the Mac |
+| `~/.veilo/conversations/` | history, only with `save_history = true` |
+| `~/.veilo/gate.*`, `localmodel.*` | socket, logs and state of the background processes |
 
 ## Development
 
@@ -182,16 +192,16 @@ The API key for a local server does not belong in `config.toml`. Put it in the e
 
 | File | Job |
 |---|---|
-| `hybrid/app.py` | command line, session, MCP server with the tools for the cloud AI, audit log |
-| `hybrid/core.py` | pure logic: config, path guard, patterns, placeholders; no model, no network |
-| `hybrid/gate.py` | Privacy Gate as a resident process (`python -m hybrid.gate`), exits when idle |
-| `hybrid/localmodel.py` | built-in MLX model: choice by memory, download, server on loopback |
-| `hybrid/runner.py` | one conversation turn, shared by the browser and terminal interfaces |
-| `hybrid/ui.py`, `ui.html` | browser interface; answers stream back as NDJSON |
-| `hybrid/tui.py` | terminal interface (Rich and prompt_toolkit) |
-| `hybrid/history.py` | local history |
-| `hybrid/agy_hook.py` | guard hook for Antigravity: only the hybrid tools and web search may run |
-| `hybrid/i18n.py` | German and English strings |
+| `veilo/app.py` | command line, session, MCP server with the tools for the cloud AI, audit log |
+| `veilo/core.py` | pure logic: config, path guard, patterns, placeholders; no model, no network |
+| `veilo/gate.py` | Privacy Gate as a resident process (`python -m veilo.gate`), exits when idle |
+| `veilo/localmodel.py` | built-in MLX model: choice by memory, download, server on loopback |
+| `veilo/runner.py` | one conversation turn, shared by the browser and terminal interfaces |
+| `veilo/ui.py`, `ui.html` | browser interface; answers stream back as NDJSON |
+| `veilo/tui.py` | terminal interface (Rich and prompt_toolkit) |
+| `veilo/history.py` | local history |
+| `veilo/agy_hook.py` | guard hook for Antigravity: only the veilo tools and web search may run |
+| `veilo/i18n.py` | German and English strings |
 | `macos/` | Swift wrapper of the app, icon, build script |
 | `eval/` | evaluation of routing and redaction |
 | `site/` | marketing website |

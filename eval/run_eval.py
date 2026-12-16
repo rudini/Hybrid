@@ -1,4 +1,4 @@
-"""End-to-end reliability test: does hybrid keep personal files local, and is what reaches the cloud anonymised?
+"""End-to-end reliability test: does veilo keep personal files local, and is what reaches the cloud anonymised?
 
 Run: uv run python -m eval.run_eval  [--per-template N] [--seed S]
 
@@ -9,7 +9,7 @@ recorded and searched for the documents' private values.
 
 "Training": the app has no trainable weights of its own and PII-Tracer is used as shipped. What can be fitted
 is the rule that turns the gate's findings into "keep this file local". The script fits that rule on the
-train split (grid search) and compares it with the rule in hybrid/gate.py on the test split, which also holds
+train split (grid search) and compares it with the rule in veilo/gate.py on the test split, which also holds
 document kinds never seen in training.
 """
 from __future__ import annotations
@@ -26,8 +26,8 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from hybrid import app, core
-from hybrid import gate as gate_mod
+from veilo import app, core
+from veilo import gate as gate_mod
 
 from . import corpus
 from .mock_llm import DIGITS, MockLLM
@@ -247,7 +247,7 @@ def main() -> None:
         ap.error("--local-model is required with --local-url")
 
     OUT.mkdir(exist_ok=True)
-    tmp = Path(tempfile.mkdtemp(prefix="hybrid-eval-")).resolve()
+    tmp = Path(tempfile.mkdtemp(prefix="veilo-eval-")).resolve()
     app.AUDIT_PATH = tmp / "audit.jsonl"
     log: list[str] = []
     app.say = log.append
@@ -311,7 +311,7 @@ def main() -> None:
 
 def render(rep, docs) -> str:
     res = rep["results"]
-    L = ["# Hybrid – Zuverlässigkeit von Routing und Anonymisierung", "",
+    L = ["# Veilo – Zuverlässigkeit von Routing und Anonymisierung", "",
          f"{rep['docs']} synthetische Dokumente (txt, md, csv, docx, pdf, xlsx), Laufzeit {rep['seconds']} s. "
          "Echt: Session, MCP-Server, Privacy Gate (PII-Tracer + Muster), Dateileser. "
          "Simuliert: Cloud-Agent (Skript über MCP)"

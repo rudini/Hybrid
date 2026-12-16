@@ -1,6 +1,6 @@
 import { target } from '../../screenplay/target';
 
-// The settings dialog (hybrid/ui.html: #settings, #setform); its fields by their form names
+// The settings dialog (veilo/ui.html: #settings, #setform); its fields by their form names
 
 const form = (page: Parameters<Parameters<typeof target>[1]>[0]) => page.locator('#setform');
 const field = (name: string, description: string) => target(description, (page) => form(page).locator(`[name="${name}"]`));

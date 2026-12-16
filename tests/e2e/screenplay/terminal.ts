@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import xterm from '@xterm/headless';
 
-// The TUI's protocol driver: `hybrid --tui` in a real pseudo-terminal (tests/e2e/stack/pty_bridge.py), drawn by
+// The TUI's protocol driver: `veilo --tui` in a real pseudo-terminal (tests/e2e/stack/pty_bridge.py), drawn by
 // xterm.js (headless) as Terminal.app or iTerm2 would draw it. Questions read the drawn screen, never the raw bytes.
 
 const { Terminal } = xterm;

@@ -1,4 +1,4 @@
-"""hybrid CLI: runs a cloud agent CLI with no file access of its own and serves it gated tools over local MCP."""
+"""veilo CLI: runs a cloud agent CLI with no file access of its own and serves it gated tools over local MCP."""
 from __future__ import annotations
 
 import argparse
@@ -32,7 +32,8 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from . import gate as gate_mod
-from .agy_hook import HYBRID_TOOLS
+from .agy_hook import VEILO_TOOLS
+from .migrate import migrate as migrate_legacy
 from .core import (CONFIG_PATH, HARD_LABELS, Pseudonyms, _write_private_file, check_local_url, encoded_spans, known_firm,
                    load_config, loose_id_spans, matches, remote_host, resolve, sanitize_terminal)
 
@@ -69,9 +70,9 @@ def is_auth_error(text: str) -> bool:
 
 
 def _clean_env(keep: tuple[str, ...] = ()) -> dict[str, str]:
-    """Return os.environ stripped of HYBRID_* secrets (except explicitly kept keys)."""
+    """Return os.environ stripped of VEILO_* secrets (except explicitly kept keys)."""
     keep_set = set(keep)
-    return {k: v for k, v in os.environ.items() if not k.startswith("HYBRID_") or k in keep_set}
+    return {k: v for k, v in os.environ.items() if not k.startswith("VEILO_") or k in keep_set}
 
 
 def cloud_auth_status(cloud: str) -> tuple[bool | None, str]:
@@ -309,8 +310,8 @@ MAX_ZIP_ENTRIES = 200
 MAX_ZIP_RATIO = 100  # zip-bomb compression ratio guard for entries > 1 MB
 
 CLOUD_BRIEF = (
-    "You are the cloud half of a hybrid setup and have no direct access to the user's files. "
-    "Use the `hybrid` MCP tools: list_files, read_file, ask_local. They are strictly read-only: you cannot "
+    "You are the cloud half of a veilo setup and have no direct access to the user's files. "
+    "Use the `veilo` MCP tools: list_files, read_file, ask_local. They are strictly read-only: you cannot "
     "create, edit, or save files on the user's computer, so never offer to save or write a file. "
     "read_file returns non-sensitive text documents. "
     "When it refuses a file (sensitive files, images, scanned PDFs, or ZIP archives), call ask_local(task, paths): "
@@ -2336,7 +2337,7 @@ _DEVNULL = open(os.devnull, "w")  # one handle for every MCP server's stderr
 @contextlib.asynccontextmanager
 async def _mcp_client(conf: dict):
     """One client session to a configured MCP server. stdio servers get the MCP SDK's default environment
-    (HOME, PATH, USER …) plus their own env, never HYBRID_TOKEN or the local model's key."""
+    (HOME, PATH, USER …) plus their own env, never VEILO_TOKEN or the local model's key."""
     from mcp import ClientSession
     if conf.get("url"):
         check_local_url(conf["url"])
@@ -2394,7 +2395,7 @@ def serve(session: Session, token: str) -> str:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    mcp = FastMCP("hybrid", host="127.0.0.1", port=port, log_level="CRITICAL")
+    mcp = FastMCP("veilo", host="127.0.0.1", port=port, log_level="CRITICAL")
     # Client CLIs (e.g. agy) close the SSE stream when a turn ends; FastMCP logs ClosedResourceError as ERROR.
     logging.getLogger("mcp.server.streamable_http").setLevel(logging.CRITICAL)
 
@@ -2502,7 +2503,7 @@ def serve(session: Session, token: str) -> str:
 
 def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: str, first: bool,
                   fetch_lock: Path | None = None) -> list[str]:
-    """Each adapter removes the agent's own file and shell tools; only web and the hybrid MCP server remain.
+    """Each adapter removes the agent's own file and shell tools; only web and the veilo MCP server remain.
     fetch_lock: once that file exists, WebFetch is refused (and WebSearch too when cfg['strict_privacy'] is True)."""
     cloud, model = cfg["cloud"], cfg["cloud_model"]
     strict = bool(cfg.get("strict_privacy"))
@@ -2512,9 +2513,9 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
     brief = cloud_brief(cfg)
     if cloud == "claude":
         locked = file_locked  # Claude's PreToolUse hook below turns web access off in the turn the lock appears
-        mcp = {"mcpServers": {"hybrid": {"type": "http", "url": url,
-                                         "headers": {"Authorization": f"Bearer {os.environ['HYBRID_TOKEN']}"}}}}
-        # Write MCP config to a 0o600 file inside workdir so HYBRID_TOKEN never appears in process argv (`ps aux`).
+        mcp = {"mcpServers": {"veilo": {"type": "http", "url": url,
+                                         "headers": {"Authorization": f"Bearer {os.environ['VEILO_TOKEN']}"}}}}
+        # Write MCP config to a 0o600 file inside workdir so VEILO_TOKEN never appears in process argv (`ps aux`).
         mcp_path = Path(workdir) / "claude-mcp.json"
         _write_private_file(mcp_path, json.dumps(mcp))
         if locked and strict:
@@ -2523,7 +2524,7 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
             web = "WebSearch"
         else:
             web = "WebSearch,WebFetch"
-        allowed = f"mcp__hybrid,{web}" if web else "mcp__hybrid"
+        allowed = f"mcp__veilo,{web}" if web else "mcp__veilo"
         cmd = ["claude", "-p", "--tools", web, "--strict-mcp-config",
                "--mcp-config", str(mcp_path), "--allowedTools", allowed,
                "--append-system-prompt", brief,
@@ -2541,7 +2542,7 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
         cmd += ["--session-id", session_id] if first else ["--resume", session_id]
         return cmd + (["--model", model] if model else []) + ["--", prompt]
     if cloud == "codex":
-        # Track Codex thread_id per hybrid session inside workdir so resume never crosses into another Codex session.
+        # Track Codex thread_id per veilo session inside workdir so resume never crosses into another Codex session.
         (Path(workdir) / "codex-session").write_text(session_id)
         thread_file = Path(workdir) / f"codex-thread-{session_id}"
         if first:
@@ -2557,10 +2558,10 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
                 # (unknown feature keys only warn, so an older Codex still starts)
                 "-c", "features.view_image=false", "-c", "features.unified_exec=false",
                 "-c", 'approval_policy="never"',
-                "-c", f'mcp_servers.hybrid.url="{url}"',
-                "-c", 'mcp_servers.hybrid.bearer_token_env_var="HYBRID_TOKEN"',
-                "-c", "mcp_servers.hybrid.tool_timeout_sec=1800",
-                "-c", 'mcp_servers.hybrid.default_tools_approval_mode="approve"']
+                "-c", f'mcp_servers.veilo.url="{url}"',
+                "-c", 'mcp_servers.veilo.bearer_token_env_var="VEILO_TOKEN"',
+                "-c", "mcp_servers.veilo.tool_timeout_sec=1800",
+                "-c", 'mcp_servers.veilo.default_tools_approval_mode="approve"']
         if locked:  # no same-turn hook: off for good in strict mode, else from the run after file contents went out
             cmd += ["-c", 'web_search="disabled"']
         cmd += ["-m", model] if model else []
@@ -2571,11 +2572,11 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
         oc_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         config = {
             "$schema": "https://opencode.ai/config.json",
-            "mcp": {"hybrid": {"type": "remote", "url": url, "oauth": False,
-                               "headers": {"Authorization": "Bearer {env:HYBRID_TOKEN}"}}},
+            "mcp": {"veilo": {"type": "remote", "url": url, "oauth": False,
+                               "headers": {"Authorization": "Bearer {env:VEILO_TOKEN}"}}},
             "permission": {
                 "*": "deny",
-                "hybrid_*": "allow",
+                "veilo_*": "allow",
                 "webfetch": "deny",
                 "websearch": "deny" if locked else "allow",  # no same-turn hook, as above
             },
@@ -2595,7 +2596,7 @@ AGY_HOOK = Path(__file__).with_name("agy_hook.py")
 def _agy_command(prompt, url, workdir, session_id, first, fetch_lock, model, strict: bool = False,
                  brief: str = CLOUD_BRIEF) -> list[str]:
     """Antigravity CLI (agy, Google account or AI Pro/Ultra plan). Its built-in tools cannot be switched off by
-    flag, so a PreToolUse hook in the workdir's .agents/ blocks every tool but the hybrid ones and web search
+    flag, so a PreToolUse hook in the workdir's .agents/ blocks every tool but the veilo ones and web search
     (agy_hook.py), and run_cloud stops the run if the hooks did not load or a blocked tool ran anyway."""
     agents = Path(workdir, ".agents")
     agents.mkdir(mode=0o700, exist_ok=True)
@@ -2605,10 +2606,10 @@ def _agy_command(prompt, url, workdir, session_id, first, fetch_lock, model, str
     guard = " ".join(shlex.quote(a) for a in (sys.executable, "-I", str(AGY_HOOK), str(fetch_lock or ""), str(marker)))
     pre_cmd = f"{guard} pre strict" if strict else f"{guard} pre"
     files = {
-        "mcp_config.json": {"mcpServers": {"hybrid": {
-            "serverUrl": url, "headers": {"Authorization": f"Bearer {os.environ['HYBRID_TOKEN']}"},
-            "enabledTools": list(HYBRID_TOOLS), "timeoutSeconds": 1800}}},
-        "hooks.json": {"hybrid-guard": {
+        "mcp_config.json": {"mcpServers": {"veilo": {
+            "serverUrl": url, "headers": {"Authorization": f"Bearer {os.environ['VEILO_TOKEN']}"},
+            "enabledTools": list(VEILO_TOOLS), "timeoutSeconds": 1800}}},
+        "hooks.json": {"veilo-guard": {
             "PreInvocation": [{"type": "command", "command": f"{guard} invocation", "timeout": 10}],
             "PreToolUse": [{"matcher": "", "hooks": [{"type": "command", "command": pre_cmd, "timeout": 10}]}]}},
     }
@@ -2616,7 +2617,7 @@ def _agy_command(prompt, url, workdir, session_id, first, fetch_lock, model, str
         _write_private_file(agents / name, json.dumps(content))
     agy_settings = json.dumps({
         "permissions": {
-            "allow": [f"mcp(hybrid/{t})" for t in HYBRID_TOOLS]
+            "allow": [f"mcp(veilo/{t})" for t in VEILO_TOOLS]
         }
     })
     # the prompt goes in on stdin as one stream-json user message (_split_stdin_prompt), never in argv (#14)
@@ -2678,7 +2679,7 @@ def run_cloud(cmd: list[str], cwd: str, restore, out=_stdout, on_tool=None, on_s
     # Own process group, so stop() reaches its children; Ctrl-C then no longer reaches it directly (see below).
     capture_err = say_quiet or (on_stderr is not None)
     stderr_target = subprocess.PIPE if capture_err else None
-    keep_keys = ("HYBRID_TOKEN",) if cmd and Path(cmd[0]).name in ("codex", "opencode") else ()
+    keep_keys = ("VEILO_TOKEN",) if cmd and Path(cmd[0]).name in ("codex", "opencode") else ()
     exec_cmd, stdin_prompt = _split_stdin_prompt(cmd)
     proc = subprocess.Popen(
         exec_cmd, cwd=cwd,
@@ -2856,15 +2857,15 @@ def _stream(proc, cmd, cwd, restore, out, on_tool, on_model=None, on_stderr=None
     return proc.wait()
 
 
-# Item types of `codex exec --json` that hybrid lets through. Anything else (command_execution, file_change, a
+# Item types of `codex exec --json` that veilo lets through. Anything else (command_execution, file_change, a
 # generic tool_call such as the image viewer, sub-agents, item types of a newer Codex) stops the run: only the
-# hybrid MCP tools and web search may act.
+# veilo MCP tools and web search may act.
 _CODEX_ITEMS_OK = {"agent_message", "reasoning", "mcp_tool_call", "web_search", "todo_list", "error"}
 
 
 def _stream_codex(proc, workdir: Path, emit, on_tool, on_model=None, on_stderr=None) -> int:
     """Parse `codex exec --json` JSONL events: persist thread_id for scoped resume, audit tool/web events,
-    and stream agent_message text cleanly. A tool event other than hybrid's or web search stops the run."""
+    and stream agent_message text cleanly. A tool event other than veilo's or web search stops the run."""
     seen: set[str] = set()
     seen_results: set[str] = set()
     wrote, reported_model = False, ""
@@ -2886,7 +2887,7 @@ def _stream_codex(proc, workdir: Path, emit, on_tool, on_model=None, on_stderr=N
             item = ev.get("item") or {}
             itype = item.get("type")
             item_id = str(item.get("id") or "")
-            if itype not in _CODEX_ITEMS_OK or (itype == "mcp_tool_call" and item.get("server") != "hybrid"):
+            if itype not in _CODEX_ITEMS_OK or (itype == "mcp_tool_call" and item.get("server") != "veilo"):
                 msg = f"Codex-Lauf gestoppt: nicht erlaubtes Werkzeug ({itype or 'unbekannt'})"
                 say(msg)
                 if on_stderr:
@@ -2910,8 +2911,8 @@ def _stream_codex(proc, workdir: Path, emit, on_tool, on_model=None, on_stderr=N
                     tool = item.get("tool") or ""
                     server = item.get("server") or ""
                     args = item.get("arguments") if isinstance(item.get("arguments"), dict) else {}
-                    if server == "hybrid" and tool:
-                        on_tool(f"mcp__hybrid__{tool}", args)
+                    if server == "veilo" and tool:
+                        on_tool(f"mcp__veilo__{tool}", args)
                 elif itype == "web_search":
                     seen.add(item_id)
                     on_tool("WebSearch", {"query": str(item.get("query") or "")})
@@ -2944,7 +2945,7 @@ def _stream_codex(proc, workdir: Path, emit, on_tool, on_model=None, on_stderr=N
 def _stream_agy(proc, workdir: Path, emit, on_tool, on_model=None, on_stderr=None) -> int:
     """agy stream-json: init, step_update (text_delta, tool steps), result. Stops the run when the guard hooks
     are not in effect: no PreInvocation marker by the first tool step, or a tool the guard blocks that ran."""
-    from .agy_hook import decide, hybrid_tool_call
+    from .agy_hook import decide, veilo_tool_call
 
     agents = workdir / ".agents"
     seen, seen_results, unsafe, reported_model = set(), set(), "", ""
@@ -2998,9 +2999,9 @@ def _stream_agy(proc, workdir: Path, emit, on_tool, on_model=None, on_stderr=Non
             key = step.get("step_index")
             if on_tool and key not in seen:
                 seen.add(key)
-                if hit := hybrid_tool_call(name, args):
+                if hit := veilo_tool_call(name, args):
                     tool, inner_args = hit
-                    on_tool(f"mcp__hybrid__{tool}", inner_args)
+                    on_tool(f"mcp__veilo__{tool}", inner_args)
                 elif name == "search_web":
                     on_tool("WebSearch", {"query": args.get("query", "")})
                 elif name == "read_url_content":
@@ -3037,7 +3038,7 @@ def _stream_agy(proc, workdir: Path, emit, on_tool, on_model=None, on_stderr=Non
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(prog="hybrid", description=__doc__)
+    ap = argparse.ArgumentParser(prog="veilo", description=__doc__)
     ap.add_argument("task", nargs="*")
     ap.add_argument("--cloud", choices=list(CLOUD_BINARY))
     ap.add_argument("--model", help="cloud model (opencode: provider/model)")
@@ -3052,6 +3053,8 @@ def main() -> None:
     ap.add_argument("--exit-with-parent", action="store_true", help="exit when the launching process is gone (the macOS app)")
     ap.add_argument("--stop-gate", action="store_true", help="stop the resident Privacy Gate process")
     args = ap.parse_args()
+    for note in migrate_legacy():  # data of the former name "hybrid" (~/.hybrid, ~/.config/hybrid)
+        print(f"veilo: moved {note}", file=sys.stderr)
     if args.stop_gate:
         print("Privacy Gate gestoppt." if gate_mod.stop() else "Privacy Gate lief nicht.")
         return
@@ -3061,7 +3064,7 @@ def main() -> None:
         ap.error("choose either --ui or --tui, not both")
     if not args.task and not args.ui and not args.tui:
         if sys.stdin.isatty() and sys.stdout.isatty():
-            print("Verwendung: 'hybrid --tui' (Terminal), 'hybrid --ui' (Browser) oder 'hybrid \"Ihre Frage\"'.")
+            print("Verwendung: 'veilo --tui' (Terminal), 'veilo --ui' (Browser) oder 'veilo \"Ihre Frage\"'.")
             raise SystemExit(0)
         ap.error("task required")
 
@@ -3117,9 +3120,9 @@ def main() -> None:
             raise SystemExit("Das Privacy Gate konnte nicht gestartet werden. Ohne die Prüfung sendet Veilo nichts. "
                              f"Details: {gate_mod.HOME / 'gate.log'}") from None
         session = Session(cfg, roots, gate)
-        os.environ["HYBRID_TOKEN"] = secrets.token_urlsafe(32)
-        url = serve(session, os.environ["HYBRID_TOKEN"])
-        # Keep workdir under ~/.hybrid (0700) rather than the system temp dir: MCP config files inside hold HYBRID_TOKEN.
+        os.environ["VEILO_TOKEN"] = secrets.token_urlsafe(32)
+        url = serve(session, os.environ["VEILO_TOKEN"])
+        # Keep workdir under ~/.veilo (0700) rather than the system temp dir: MCP config files inside hold VEILO_TOKEN.
         gate_mod.HOME.mkdir(mode=0o700, exist_ok=True)
         os.chmod(gate_mod.HOME, 0o700)
         workdir = tempfile.mkdtemp(prefix="work-", dir=gate_mod.HOME)  # empty: the cloud agent has nothing to read here
@@ -3167,7 +3170,7 @@ def main() -> None:
     finally:
         if workdir is not None:
             shutil.rmtree(workdir, ignore_errors=True)
-        if "_network" in cfg:  # the built-in model holds GBs of memory: it ends with the hybrid that started it
+        if "_network" in cfg:  # the built-in model holds GBs of memory: it ends with the veilo that started it
             from . import localmodel
 
             localmodel.stop(own_only=True)

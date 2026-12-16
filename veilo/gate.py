@@ -1,7 +1,7 @@
 """Privacy Gate: PII-Tracer (MIT, perplexity-ai) on this Mac plus fixed patterns.
 
-The model lives in a resident process (`python -m hybrid.gate`) so it is loaded once, not per `hybrid` call.
-The first `hybrid` call starts it; it exits after IDLE_SECONDS without a request.
+The model lives in a resident process (`python -m veilo.gate`) so it is loaded once, not per `veilo` call.
+The first `veilo` call starts it; it exits after IDLE_SECONDS without a request.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ REPO = "perplexity-ai/PII-Tracer"
 REVISION = "d25c16f2e57e321f6d2527715c01df9112f956f5"
 WINDOW_TOKENS = 4000  # model truncates at 4096
 OVERLAP_TOKENS = 200
-HOME = Path.home() / ".hybrid"  # mode 700: socket and audit log are for this user only
+HOME = Path.home() / ".veilo"  # mode 700: socket and audit log are for this user only
 SOCK = HOME / "gate.sock"
 IDLE_SECONDS = 3600
 
@@ -100,8 +100,8 @@ class Gate:
             fd = os.open(str(log_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             os.chmod(fd, 0o600)
             with os.fdopen(fd, "ab") as log:
-                env = {k: v for k, v in os.environ.items() if not k.startswith("HYBRID_")}
-                proc = subprocess.Popen([sys.executable, "-m", "hybrid.gate"], stdin=subprocess.DEVNULL,
+                env = {k: v for k, v in os.environ.items() if not k.startswith("VEILO_")}
+                proc = subprocess.Popen([sys.executable, "-m", "veilo.gate"], stdin=subprocess.DEVNULL,
                                         stdout=log, stderr=log, start_new_session=True, env=env)
             deadline = time.time() + 900  # first start downloads 1.2 GB
             while not _alive():

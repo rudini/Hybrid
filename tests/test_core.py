@@ -4,8 +4,8 @@ from pathlib import Path
 
 import os
 
-from hybrid.core import ENV_KEY, Pseudonyms, column_spans, company_imprint, counts, encoded_spans, public_contact, split_long, check_local_url, load_config, matches, read_env, regex_spans, resolve, write_env
-from hybrid.gate import clean, keep_local, local_reason
+from veilo.core import ENV_KEY, Pseudonyms, column_spans, company_imprint, counts, encoded_spans, public_contact, split_long, check_local_url, load_config, matches, read_env, regex_spans, resolve, write_env
+from veilo.gate import clean, keep_local, local_reason
 
 
 def labels(text):
@@ -196,7 +196,7 @@ assert ("c1234567", "other_pii") in labels("Passnummer: c1234567")
 assert ("15/04/1985", "private_date") in labels("né le 15/04/1985")
 
 # every pattern without a context word has no group: regex_spans takes group 0 for it
-from hybrid.core import _PATTERNS
+from veilo.core import _PATTERNS
 assert sum(rx.groups for _, rx, _ in _PATTERNS) == 2
 
 # columns: cells under a personal header count as findings, other columns and text after a blank line do not
@@ -219,7 +219,7 @@ short = "Vorname\tNachname\tBemerkung\nAnna\tKeller"  # read_xlsx drops the empt
 assert {(short[s:e], l) for s, e, l in column_spans(short)} == {("Anna", "private_person"), ("Keller", "private_person")}
 # read_xlsx keeps empty cells in the middle (cell references), so a value stays under its own header
 import zipfile
-from hybrid.app import read_xlsx
+from veilo.app import read_xlsx
 with tempfile.TemporaryDirectory() as d:
     m = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
     cell = lambda r, v: f'<c r="{r}" t="inlineStr"><is><t>{v}</t></is></c>'
@@ -276,7 +276,7 @@ assert keep_local("Strafbefehl wegen Verletzung von Verkehrsregeln", [], [])
 assert not keep_local("Projektplan Q4: Meilensteine und Architektur-Notizen für die Web-App.", [], [])
 
 # Privacy by Default: save_history is opt-in (False)
-from hybrid.core import DEFAULTS
+from veilo.core import DEFAULTS
 assert DEFAULTS["save_history"] is False
 
 # API key: environment > .env beside config.toml > config.toml; write_env keeps other lines and mode 600
@@ -284,14 +284,14 @@ with tempfile.TemporaryDirectory() as d:
     cfgp, env = Path(d) / "config.toml", Path(d) / ".env"
     cfgp.write_text('local_api_key = "toml"\n')
     assert load_config(cfgp)["local_api_key"] == "toml"
-    env.write_text('# c\nexport HYBRID_LOCAL_API_KEY="dot"\nOTHER=1\n')
+    env.write_text('# c\nexport VEILO_LOCAL_API_KEY="dot"\nOTHER=1\n')
     assert load_config(cfgp)["local_api_key"] == "dot"
     os.environ[ENV_KEY] = "shell"
     assert load_config(cfgp)["local_api_key"] == "shell"
     del os.environ[ENV_KEY]
     write_env(env, ENV_KEY, "")
     assert read_env(env) == {"OTHER": "1"} and oct(env.stat().st_mode)[-3:] == "600"
-assert raises(PermissionError, resolve, "~/.config/hybrid/.env", [Path.home()])
+assert raises(PermissionError, resolve, "~/.config/veilo/.env", [Path.home()])
 
 # Review regressions: Pseudonyms token boundaries, EN/FR/IT sensitive_category, PGP & Stripe secrets
 pt2 = Pseudonyms()
@@ -332,7 +332,7 @@ out_punct, n_punct = pt3.redact(f"({tok_p1})", [(0, len(tok_p1) + 2, "other_pii"
 assert out_punct == f"({tok_p1})" and n_punct == 0, (out_punct, n_punct)
 
 # Finding 9: Gate.scan validates response structure instead of raising KeyError
-from hybrid import gate as gate_mod
+from veilo import gate as gate_mod
 orig_req = gate_mod._request
 try:
     g = gate_mod.Gate.__new__(gate_mod.Gate)
@@ -344,7 +344,7 @@ finally:
     gate_mod._request = orig_req
 
 # short surnames and the genitive of a known person are replaced too, and come back exactly
-from hybrid.core import sensitive_category
+from veilo.core import sensitive_category
 ps = Pseudonyms()
 ps.redact("Urs Ott und Anna Keller", [(0, 7, "private_person"), (12, 23, "private_person")])
 short, _ = ps.redact("Herr Ott ging, Kellers Akte blieb. Otto und Kellermann nicht.", [])
@@ -401,5 +401,17 @@ assert "6238" not in out_ov and "5295" not in out_ov, out_ov
 assert encoded_spans("Nr: 756;9217;0769;85") and encoded_spans("CH93|0076|2011|6238|5295|7")
 assert not encoded_spans("Total: 1'234'567, Datum 12/03/1980; Seite 3/4")
 assert encoded_spans("[PII_7569][PII_2170][PII_7698][PII_5]")
+
+# Data of the former name "hybrid" moves once to Veilo's places; the API key in .env is renamed with it.
+from veilo.migrate import migrate
+with tempfile.TemporaryDirectory() as d:
+    h = Path(d)
+    (h / ".hybrid/conversations").mkdir(parents=True)
+    (h / ".config/hybrid").mkdir(parents=True)
+    (h / ".config/hybrid/.env").write_text("HYBRID_LOCAL_API_KEY=k1\n")
+    assert len(migrate(h)) == 2 and (h / ".veilo/conversations").is_dir() and not (h / ".hybrid").exists()
+    assert read_env(h / ".config/veilo/.env") == {ENV_KEY: "k1"}
+    (h / ".hybrid").mkdir()
+    assert migrate(h) == [] and (h / ".hybrid").is_dir(), "never merged into an existing ~/.veilo"
 
 print("ok")

@@ -71,9 +71,9 @@ jobs:
           import os, re
           path, version = "uv.lock", os.environ["VERSION"]
           text = open(path).read()
-          new, n = re.subn(r'(\[\[package\]\]\nname = "hybrid"\nversion = )"[^"]*"', rf'\1"{version}"', text)
+          new, n = re.subn(r'(\[\[package\]\]\nname = "veilo"\nversion = )"[^"]*"', rf'\1"{version}"', text)
           if n != 1:
-              raise SystemExit("hybrid package entry not found in uv.lock")
+              raise SystemExit("veilo package entry not found in uv.lock")
           open(path, "w").write(new)
           EOF
           git diff

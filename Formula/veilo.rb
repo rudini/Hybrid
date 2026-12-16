@@ -1,4 +1,4 @@
-# Homebrew formula for Veilo's backend and command line (`hybrid`, `veilo`). This repository is its own tap:
+# Homebrew formula for Veilo's backend and command line (`veilo`). This repository is its own tap:
 #   brew tap rudini/hybrid https://github.com/rudini/Hybrid
 #   brew trust rudini/hybrid                  # Homebrew 6+: the cask needs this formula from the same tap
 #   brew install --cask rudini/hybrid/veilo   # the app (Casks/veilo.rb), pulls in this formula
@@ -46,8 +46,7 @@ class Veilo < Formula
            "-r", "build-requirements.txt"
     system "uv", "pip", "install", "--python", libexec/"bin/python", "--no-deps", "--no-build-isolation", "--offline", "."
 
-    bin.install_symlink libexec/"bin/hybrid"
-    bin.install_symlink libexec/"bin/hybrid" => "veilo"
+    bin.install_symlink libexec/"bin/veilo"
   end
 
   def caveats
@@ -57,14 +56,14 @@ class Veilo < Formula
         brew install --cask rudini/hybrid/veilo
 
       Or use Veilo from the terminal:
-        hybrid --ui
+        veilo --ui
 
       Veilo also needs a cloud AI command-line tool you are signed in to, such as Claude Code (`claude`).
     EOS
   end
 
   test do
-    assert_match "usage: hybrid", shell_output("#{bin}/hybrid --help")
-    system libexec/"bin/python", "-c", "import hybrid.core, hybrid.gate, hybrid.localmodel"
+    assert_match "usage: veilo", shell_output("#{bin}/veilo --help")
+    system libexec/"bin/python", "-c", "import veilo.core, veilo.gate, veilo.localmodel"
   end
 end

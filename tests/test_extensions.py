@@ -1,4 +1,4 @@
-"""MCP servers and skills through hybrid: every situation the cloud agent, the user or a server can create.
+"""MCP servers and skills through veilo: every situation the cloud agent, the user or a server can create.
 Run: uv run python tests/test_extensions.py  (no cloud CLI, no model: a fake gate, a real MCP server over HTTP,
 and tests/fixtures/mcp_fixture.py as the user's MCP server)"""
 import asyncio
@@ -12,19 +12,19 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-TMP = Path(tempfile.mkdtemp(prefix="hybrid-ext-")).resolve()
+TMP = Path(tempfile.mkdtemp(prefix="veilo-ext-")).resolve()
 __import__("atexit").register(__import__("shutil").rmtree, TMP, ignore_errors=True)
 
 from mcp import ClientSession  # noqa: E402
 from mcp.client.streamable_http import streamablehttp_client  # noqa: E402
 
-from hybrid import agy_hook, app, core, ui  # noqa: E402
+from veilo import agy_hook, app, core, ui  # noqa: E402
 
 app.AUDIT_PATH = TMP / "audit.jsonl"  # never the user's real audit log
 app.say_quiet = True
 SAID: list[str] = []
 app.say_hook = SAID.append
-os.environ["HYBRID_LOCAL_API_KEY"] = "local-model-key"  # must never reach an MCP server
+os.environ["VEILO_LOCAL_API_KEY"] = "local-model-key"  # must never reach an MCP server
 
 FIXTURE = Path(__file__).with_name("fixtures") / "mcp_fixture.py"
 LOG = TMP / "received.jsonl"
@@ -57,7 +57,7 @@ SKILLS = TMP / "skills"
 cfg = dict(core.DEFAULTS) | {"skills_dir": str(SKILLS), "mcp_servers": {}}
 session = app.Session(cfg, [docs], FakeGate())
 TOKEN = secrets.token_urlsafe(16)
-os.environ["HYBRID_TOKEN"] = TOKEN
+os.environ["VEILO_TOKEN"] = TOKEN
 URL = app.serve(session, TOKEN)
 
 
@@ -94,16 +94,16 @@ def audit_tools() -> list[str]:
     return [json.loads(line)["tool"] for line in app.AUDIT_PATH.read_text().splitlines()] if app.AUDIT_PATH.exists() else []
 
 
-# ---------------------------------------------------------------- the hybrid MCP server itself
+# ---------------------------------------------------------------- the veilo MCP server itself
 async def _tools():
     async with streamablehttp_client(URL, headers={"Authorization": f"Bearer {TOKEN}"}) as (r, w, _), ClientSession(r, w) as c:
         await c.initialize()
         return {t.name for t in (await c.list_tools()).tools}
-assert asyncio.run(_tools()) == set(agy_hook.HYBRID_TOOLS), "hybrid offers exactly the tools the agy guard knows"
+assert asyncio.run(_tools()) == set(agy_hook.VEILO_TOOLS), "veilo offers exactly the tools the agy guard knows"
 req = urllib.request.Request(URL, data=b"{}", headers={"Content-Type": "application/json"})
 try:
     urllib.request.urlopen(req)
-    raise AssertionError("hybrid MCP server answered without the bearer token")
+    raise AssertionError("veilo MCP server answered without the bearer token")
 except urllib.error.HTTPError as e:
     assert e.code == 401
 
@@ -190,10 +190,10 @@ assert call("mcp_call", server="nope", tool="x") == "error: no such server; call
 # ---------------------------------------------------------------- what a stdio server gets from this process
 fresh({"loc": LOCAL})
 env = json.loads(call("mcp_call", server="loc", tool="env"))  # also: no arguments at all
-assert "HYBRID_TOKEN" not in env["keys"] and "HYBRID_LOCAL_API_KEY" not in env["keys"], env["keys"]
+assert "VEILO_TOKEN" not in env["keys"] and "VEILO_LOCAL_API_KEY" not in env["keys"], env["keys"]
 assert env["value"] == "v1" and "PATH" in env["keys"] and "HOME" in env["keys"]
 
-# ---------------------------------------------------------------- settings change while hybrid runs
+# ---------------------------------------------------------------- settings change while veilo runs
 fresh({})
 assert call("mcp_call", server="late", tool="echo", arguments={"text": "a"}).startswith("error: no such server")
 session.cfg["mcp_servers"]["late"] = LOCAL
@@ -237,33 +237,33 @@ for cloud in ("claude", "codex", "opencode", "antigravity"):
     assert any(brief in a for a in first), f"{cloud}: the brief names the new tools"
     assert not any(str(SKILLS) in a or "FIXTURE" in a for a in first), f"{cloud}: no local path or server config in argv"
     if cloud == "claude":
-        assert first[first.index("--allowedTools") + 1].startswith("mcp__hybrid") and "--strict-mcp-config" in first
-        assert set(json.loads((wd / "claude-mcp.json").read_text())["mcpServers"]) == {"hybrid"}, "only hybrid, never the user's servers"
+        assert first[first.index("--allowedTools") + 1].startswith("mcp__veilo") and "--strict-mcp-config" in first
+        assert set(json.loads((wd / "claude-mcp.json").read_text())["mcpServers"]) == {"veilo"}, "only veilo, never the user's servers"
     if cloud == "opencode":
         conf = json.loads(next(wd.glob("oc-*/opencode.json")).read_text())
-        assert conf["permission"]["*"] == "deny" and conf["permission"]["hybrid_*"] == "allow" and set(conf["mcp"]) == {"hybrid"}
+        assert conf["permission"]["*"] == "deny" and conf["permission"]["veilo_*"] == "allow" and set(conf["mcp"]) == {"veilo"}
     if cloud == "antigravity":
         mcp = json.loads((wd / ".agents" / "mcp_config.json").read_text())["mcpServers"]
-        assert set(mcp) == {"hybrid"} and set(mcp["hybrid"]["enabledTools"]) == set(agy_hook.HYBRID_TOOLS)
+        assert set(mcp) == {"veilo"} and set(mcp["veilo"]["enabledTools"]) == set(agy_hook.VEILO_TOOLS)
         allow = json.loads(first[first.index("--settings") + 1])["permissions"]["allow"]
-        assert {"mcp(hybrid/mcp_call)", "mcp(hybrid/mcp_tools)", "mcp(hybrid/load_skill)"} <= set(allow)
+        assert {"mcp(veilo/mcp_call)", "mcp(veilo/mcp_tools)", "mcp(veilo/load_skill)"} <= set(allow)
     if cloud in ("codex", "opencode"):
         again = app.cloud_command(full | {"cloud": cloud}, "noch", URL, str(wd), "sid-1", False, wd / "nofetch")
         assert not any(brief in a for a in again), f"{cloud}: the brief goes only into the first turn"
 
 # ---------------------------------------------------------------- the agy guard and its after-the-fact check
 for tool in ("mcp_tools", "mcp_call", "load_skill"):
-    assert agy_hook.decide("call_mcp_tool", False, {"ServerName": "hybrid", "ToolName": tool, "Arguments": {}}) == \
-        ("allow", "", [f"mcp(hybrid/{tool})"])
-    assert agy_hook.decide("call_mcp_tool", True, {"ServerName": "hybrid", "ToolName": tool})[0] == "allow", \
-        "the lock is hybrid's job (it refuses outside servers itself), not the hook's"
-    for name in (f"mcp_hybrid_{tool}", f"hybrid/{tool}", f"mcp__hybrid__{tool}"):
+    assert agy_hook.decide("call_mcp_tool", False, {"ServerName": "veilo", "ToolName": tool, "Arguments": {}}) == \
+        ("allow", "", [f"mcp(veilo/{tool})"])
+    assert agy_hook.decide("call_mcp_tool", True, {"ServerName": "veilo", "ToolName": tool})[0] == "allow", \
+        "the lock is veilo's job (it refuses outside servers itself), not the hook's"
+    for name in (f"mcp_veilo_{tool}", f"veilo/{tool}", f"mcp__veilo__{tool}"):
         assert agy_hook.decide(name, False)[0] == "allow", name
     for name in (tool, f"other/{tool}", f"mcp_other_{tool}"):
         assert agy_hook.decide(name, False)[0] == "deny", name
     assert agy_hook.decide("call_mcp_tool", False, {"ServerName": "crm", "ToolName": tool})[0] == "deny"
 assert agy_hook.decide("call_mcp_tool", False, {"ServerName": "crm", "ToolName": "customer"})[0] == "deny", \
-    "the user's servers are reached only through hybrid, never directly"
+    "the user's servers are reached only through veilo, never directly"
 
 
 def agy_run(steps: list[dict]) -> tuple[int, list]:
@@ -290,10 +290,10 @@ def agy_run(steps: list[dict]) -> tuple[int, list]:
 
 
 ok_step = {"step_type": "tool", "tool_name": "call_mcp_tool", "state": "DONE", "step_index": 1,
-           "tool_info": {"parameters": {"ServerName": "hybrid", "ToolName": "mcp_call",
+           "tool_info": {"parameters": {"ServerName": "veilo", "ToolName": "mcp_call",
                                         "Arguments": {"server": "crm", "tool": "customer"}}}}
 code, tools = agy_run([ok_step])
-assert code != 3 and tools == [("mcp__hybrid__mcp_call", {"server": "crm", "tool": "customer"})], (code, tools)
+assert code != 3 and tools == [("mcp__veilo__mcp_call", {"server": "crm", "tool": "customer"})], (code, tools)
 bad_step = ok_step | {"step_index": 2, "tool_info": {"parameters": {"ServerName": "crm", "ToolName": "customer"}}}
 code, _ = agy_run([bad_step])
 assert code == 3, "a direct call to another MCP server that ran anyway stops the run"

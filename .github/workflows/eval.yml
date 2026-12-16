@@ -24,7 +24,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.cache/huggingface
-          key: hf-pii-tracer-${{ hashFiles('hybrid/gate.py') }}
+          key: hf-pii-tracer-${{ hashFiles('veilo/gate.py') }}
           restore-keys: hf-pii-tracer-
       - name: Install dependencies (incl. dev/eval)
         run: uv sync --python 3.12

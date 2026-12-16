@@ -1,7 +1,7 @@
 # Privacy & Data Protection Review (Dr. Miriam Keller)
 
 **Persona:** Dr. Miriam Keller — Datenschutzbeauftragte / Privacy Engineer (Swiss revDSG & EU DSGVO)  
-**Goal:** Verify that Hybrid honors its privacy promises end-to-end — data minimization, truthful transparency, clean local data-at-rest hygiene, and robust pseudonymization without subtle leaks.
+**Goal:** Verify that Veilo honors its privacy promises end-to-end — data minimization, truthful transparency, clean local data-at-rest hygiene, and robust pseudonymization without subtle leaks.
 
 ## Evaluation Criteria
 
@@ -17,9 +17,9 @@
    - Check fail-closed behaviour: gate down, gate timeout, gate error, unreadable file — the text is refused, not sent unchecked.
 
 2. **Data-at-Rest & Local Hygiene (Art. 6 Abs. 4 & Art. 8 revDSG / Art. 32 DSGVO)**
-   - Inspect everything persisted locally: prompt history (must not save blocked secrets or `/local` prompts in cleartext), `~/.hybrid/audit.jsonl` (`0o600`, rotation, `/audit clear`), `~/.hybrid/gate.log`, `~/.config/hybrid/.env` (`0o600`), temporary workdirs & `fetch_lock` cleanup.
-   - Saved conversations (`~/.hybrid/conversations/`, `save_history`, `save_private_history`, `history_days`): what a turn stores (question, answer, `known` and `known_blocked` values in cleartext), retention and pruning, delete one and delete all on every surface, whether "off" really writes nothing.
-   - Uploads (`~/.hybrid/uploads-<pid>-…`): raw copies of attached files, permissions, removal on new conversation, quit, crash and force-quit of the Mac app.
+   - Inspect everything persisted locally: prompt history (must not save blocked secrets or `/local` prompts in cleartext), `~/.veilo/audit.jsonl` (`0o600`, rotation, `/audit clear`), `~/.veilo/gate.log`, `~/.config/veilo/.env` (`0o600`), temporary workdirs & `fetch_lock` cleanup.
+   - Saved conversations (`~/.veilo/conversations/`, `save_history`, `save_private_history`, `history_days`): what a turn stores (question, answer, `known` and `known_blocked` values in cleartext), retention and pruning, delete one and delete all on every surface, whether "off" really writes nothing.
+   - Uploads (`~/.veilo/uploads-<pid>-…`): raw copies of attached files, permissions, removal on new conversation, quit, crash and force-quit of the Mac app.
    - `localmodel.log` and the built-in model's state file: no prompts, document text or keys.
    - Audit log content: what each entry records (paths, sizes, host) and whether the entry itself holds personal data (file names, search terms).
 

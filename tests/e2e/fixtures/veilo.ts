@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// One Veilo per scenario: the real `hybrid --ui` / `hybrid --tui` (tests/e2e/stack/veilo_e2e.py) in its own folder,
-// with its own HOME (config, ~/.hybrid, the Treuhänder's folders). Only the Privacy Gate's model, the local model and
+// One Veilo per scenario: the real `veilo --ui` / `veilo --tui` (tests/e2e/stack/veilo_e2e.py) in its own folder,
+// with its own HOME (config, ~/.veilo, the Treuhänder's folders). Only the Privacy Gate's model, the local model and
 // the cloud CLIs are stand-ins; what they do is written here before or while the scenario runs.
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -135,7 +135,7 @@ export class Veilo {
 
 	/** How the cloud names a file of a connected folder */
 	pathOf(file: string) {
-		// relative to the first connected folder; the others by their alias (hybrid/app.py, _root_aliases)
+		// relative to the first connected folder; the others by their alias (veilo/app.py, _root_aliases)
 		const folder = this.paths.get(file);
 		if (!folder || folder === this.connected[0]) return file;
 		return `@${basename(folder)}/${file}`;
@@ -194,10 +194,10 @@ export class Veilo {
 		return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
 	}
 
-	/** The files under ~/.hybrid whose name starts with prefix (uploads-…, audit.jsonl, conversations …) */
-	/** A conversation Veilo saved some days ago (~/.hybrid/conversations, as hybrid/history.py writes it) */
+	/** The files under ~/.veilo whose name starts with prefix (uploads-…, audit.jsonl, conversations …) */
+	/** A conversation Veilo saved some days ago (~/.veilo/conversations, as veilo/history.py writes it) */
 	savedConversation(title: string, daysAgo: number) {
-		const dir = join(this.home, '.hybrid/conversations');
+		const dir = join(this.home, '.veilo/conversations');
 		mkdirSync(dir, { recursive: true, mode: 0o700 });
 		const when = new Date(Date.now() - daysAgo * 86_400_000);
 		const ts = when.toISOString().slice(0, 19);
@@ -210,20 +210,20 @@ export class Veilo {
 
 	/** config.toml as Veilo left it: what the Treuhänder saved survives the next start */
 	savedConfig() {
-		const path = join(this.home, '.config/hybrid/config.toml');
+		const path = join(this.home, '.config/veilo/config.toml');
 		return existsSync(path) ? readFileSync(path, 'utf-8') : '';
 	}
 
-	hybridFiles(prefix: string) {
-		const dir = join(this.home, '.hybrid');
+	veiloFiles(prefix: string) {
+		const dir = join(this.home, '.veilo');
 		return existsSync(dir) ? readdirSync(dir).filter((name) => name.startsWith(prefix)) : [];
 	}
 
-	/** The arguments `hybrid` gets: a surface's own, then the folders connected at start */
+	/** The arguments `veilo` gets: a surface's own, then the folders connected at start */
 	private args(surface: Surface) {
 		const dirs = this.connected.flatMap((d) => ['--dir', d]);
 		if (surface === 'tui') return ['--tui', '--no-cwd', ...dirs];
-		// the macOS app (HybridApp.swift, startBackend): no folder until the person picks one, ends with the app
+		// the macOS app (VeiloApp.swift, startBackend): no folder until the person picks one, ends with the app
 		if (surface === 'desktop') return ['--ui', '--no-open', '--no-cwd', '--exit-with-parent', ...dirs];
 		return ['--ui', '--no-open', '--no-cwd', ...dirs];
 	}
@@ -233,7 +233,7 @@ export class Veilo {
 		return [PYTHON, join(STACK, 'veilo_e2e.py'), this.dir, ...this.args(surface)];
 	}
 
-	/** Starts the browser UI and answers its address, as `hybrid UI: <url>` announces it */
+	/** Starts the browser UI and answers its address, as `veilo UI: <url>` announces it */
 	async startUi(surface: Exclude<Surface, 'tui'>) {
 		this.flush();
 		const [cmd, ...args] = this.command(surface);
@@ -252,7 +252,7 @@ export class Veilo {
 			const timer = setTimeout(() => reject(new Error(`Veilo startete nicht:\n${this.stderr}`)), 30000);
 			proc.stderr!.on('data', (chunk: Buffer) => {
 				this.stderr += chunk.toString();
-				const m = this.stderr.match(/hybrid UI: (http:\/\/127\.0\.0\.1:\d+\/\?t=\S+)/);
+				const m = this.stderr.match(/veilo UI: (http:\/\/127\.0\.0\.1:\d+\/\?t=\S+)/);
 				if (m) {
 					clearTimeout(timer);
 					resolve(m[1]);

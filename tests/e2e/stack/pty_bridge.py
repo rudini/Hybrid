@@ -1,6 +1,6 @@
 """Runs a command in a real pseudo-terminal and relays it over pipes: stdin -> terminal, terminal -> stdout.
 
-The acceptance tests drive `hybrid --tui` through it (Node has no pty without a native module); the bytes are
+The acceptance tests drive `veilo --tui` through it (Node has no pty without a native module); the bytes are
 unchanged, a terminal emulator on the other side (xterm.js headless) draws the screen and answers its queries.
 Usage: pty_bridge.py <cols> <rows> <command> [args ...]
 """

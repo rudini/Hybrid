@@ -1,6 +1,6 @@
-"""Shared turn runner for hybrid UIs (browser UI and terminal TUI).
+"""Shared turn runner for veilo UIs (browser UI and terminal TUI).
 
-Runs one conversation turn (cloud+local hybrid or local-only), emitting structured events onto a queue:
+Runs one conversation turn (cloud+local veilo or local-only), emitting structured events onto a queue:
   text, tool, log, local_output, privacy, audit, outbox, fetchlock, localonly, stopped, error.
 """
 from __future__ import annotations
@@ -80,7 +80,7 @@ def _accepts_kw(fn, name: str) -> bool:
 
 
 class SessionRunner:
-    """Orchestrates conversation turns and privacy/audit event streaming for any hybrid frontend."""
+    """Orchestrates conversation turns and privacy/audit event streaming for any veilo frontend."""
 
     def __init__(self, cfg: dict, session, gate, mcp_url: str, workdir: str) -> None:
         self.cfg = cfg

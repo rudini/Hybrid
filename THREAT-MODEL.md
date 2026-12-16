@@ -1,11 +1,11 @@
-# Threat model: Veilo (hybrid)
+# Threat model: Veilo
 <!-- threat-model-format: 1 -->
 
 Draft written from the code on 2026-12-15. Statements marked (assumed) are not in the repository: an owner must confirm
 or correct them. This file is a draft until an owner has read it.
 
 ## System
-Veilo is a single-user Mac app (package and command `hybrid`) that answers questions about the user's own files.
+Veilo is a single-user Mac app (package and command `veilo`) that answers questions about the user's own files.
 A cloud AI command-line tool (Claude Code, Codex, OpenCode or Antigravity) plans and searches the web; it has no file
 access of its own and reaches files only through a local MCP server on 127.0.0.1. A local model (built-in MLX model or an
 OpenAI-compatible server) reads the files. A Privacy Gate (PII-Tracer plus checksum patterns) replaces private values
@@ -32,7 +32,7 @@ and processes (assumed); the local model may run on another device reached over 
 
 ## Assets
 - A1 Private values and contents of the user's files (names, AHV numbers, IBANs, addresses, health and pay data).
-- A2 Files outside connected folders: `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/Library`, `~/.config/hybrid`, hidden files.
+- A2 Files outside connected folders: `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/Library`, `~/.config/veilo`, hidden files.
 - A3 Secrets: cloud CLI sessions, the local model API key, MCP server credentials, the UI and MCP bearer tokens.
 - A4 The audit log as a true record of what left the Mac, and the saved conversation history.
 
@@ -64,71 +64,71 @@ and processes (assumed); the local model may run on another device reached over 
 
 ## Surfaces
 ### S1 Cloud tool server (MCP)
-- paths: `hybrid/app.py`
+- paths: `veilo/app.py`
 - reached by: P2, P1 (through P2), P4 (loopback port)
 - input: tool names and arguments, glob patterns, paths, tasks for the local model, MCP server and tool names
 - invariants:
-  - I1 Every text returned to the cloud passes the gate and redaction. Enforced: `hybrid/app.py` `Session._release`, `Session.release_external`.
-  - I2 Every HTTP request to the MCP server carries the per-run bearer token. Enforced: `hybrid/app.py` `serve` (inner `app`, `hmac.compare_digest`).
-  - I3 Files on `always_local` are neither read for the cloud nor given to the local model in an `ask_local` answer. Enforced: `hybrid/app.py` `Session.read_file`, `Session.ask_local`.
-  - I4 A file the gate cannot check counts as sensitive and stays local. Enforced: `hybrid/app.py` `Session.read_file`.
-  - I5 A non-local MCP server gets no restored real values and is refused once file contents were shared. Enforced: `hybrid/app.py` `serve` `mcp_call`.
+  - I1 Every text returned to the cloud passes the gate and redaction. Enforced: `veilo/app.py` `Session._release`, `Session.release_external`.
+  - I2 Every HTTP request to the MCP server carries the per-run bearer token. Enforced: `veilo/app.py` `serve` (inner `app`, `hmac.compare_digest`).
+  - I3 Files on `always_local` are neither read for the cloud nor given to the local model in an `ask_local` answer. Enforced: `veilo/app.py` `Session.read_file`, `Session.ask_local`.
+  - I4 A file the gate cannot check counts as sensitive and stays local. Enforced: `veilo/app.py` `Session.read_file`.
+  - I5 A non-local MCP server gets no restored real values and is refused once file contents were shared. Enforced: `veilo/app.py` `serve` `mcp_call`.
 - sinks: text returned to the cloud CLI; arguments sent to external MCP servers
 
 ### S2 Privacy Gate and pseudonyms
-- paths: `hybrid/core.py`, `hybrid/gate.py`
+- paths: `veilo/core.py`, `veilo/gate.py`
 - reached by: P1 (file text), P2 (prompts and arguments)
 - input: any text bound for the cloud
 - invariants:
-  - I6 Values of the checksum patterns (IBAN, AHV, card) are replaced regardless of the model. Enforced: `hybrid/core.py` `regex_spans`, `Pseudonyms.redact`.
-  - I7 The gate socket is reachable only by the user. Enforced: `hybrid/gate.py` (socket 0600 in `~/.hybrid` 0700).
-  - I8 The PII-Tracer model loads only at the pinned revision. Enforced: `hybrid/gate.py` `REVISION`.
+  - I6 Values of the checksum patterns (IBAN, AHV, card) are replaced regardless of the model. Enforced: `veilo/core.py` `regex_spans`, `Pseudonyms.redact`.
+  - I7 The gate socket is reachable only by the user. Enforced: `veilo/gate.py` (socket 0600 in `~/.veilo` 0700).
+  - I8 The PII-Tracer model loads only at the pinned revision. Enforced: `veilo/gate.py` `REVISION`.
 - sinks: the redacted text itself
 
 ### S3 Browser UI server
-- paths: `hybrid/ui.py`, `hybrid/ui.html`, `hybrid/runner.py`
+- paths: `veilo/ui.py`, `veilo/ui.html`, `veilo/runner.py`
 - reached by: P7 (browser), P3, P4
 - input: HTTP requests on a loopback port: questions, uploads, settings, folder choices, MCP server definitions
 - invariants:
-  - I9 Every route checks the Host header and the per-run token. Enforced: `hybrid/ui.py` `allowed`, `Handler._authorized`.
-  - I10 The page never receives the stored API key. Enforced: `hybrid/ui.py` `public_settings`.
-  - I11 A folder the user connects is never the home folder, a drive's top level, a hidden folder or a blocked folder. Enforced: `hybrid/ui.py` `folder_ok`.
+  - I9 Every route checks the Host header and the per-run token. Enforced: `veilo/ui.py` `allowed`, `Handler._authorized`.
+  - I10 The page never receives the stored API key. Enforced: `veilo/ui.py` `public_settings`.
+  - I11 A folder the user connects is never the home folder, a drive's top level, a hidden folder or a blocked folder. Enforced: `veilo/ui.py` `folder_ok`.
 - sinks: settings file, MCP server commands that later run, folder roots of the session
 
 ### S4 Cloud CLI launch and web lock
-- paths: `hybrid/app.py`, `hybrid/agy_hook.py`
+- paths: `veilo/app.py`, `veilo/agy_hook.py`
 - reached by: P2, P1 (through P2)
 - input: the cloud's tool calls and streamed output
 - invariants:
-  - I12 The Claude CLI gets only web tools and the hybrid MCP server. Enforced: `hybrid/app.py` `cloud_command` (`--tools`, `--strict-mcp-config`).
-  - I13 Antigravity runs only allow-listed tools; anything else is denied. Enforced: `hybrid/agy_hook.py` `decide`.
-  - I14 After file contents were shared, WebFetch is refused for the rest of the conversation. Enforced: `hybrid/app.py` `cloud_command` (fetch lock hook).
+  - I12 The Claude CLI gets only web tools and the veilo MCP server. Enforced: `veilo/app.py` `cloud_command` (`--tools`, `--strict-mcp-config`).
+  - I13 Antigravity runs only allow-listed tools; anything else is denied. Enforced: `veilo/agy_hook.py` `decide`.
+  - I14 After file contents were shared, WebFetch is refused for the rest of the conversation. Enforced: `veilo/app.py` `cloud_command` (fetch lock hook).
 - sinks: web requests of the cloud CLI; the answer shown to the user with restored values
 
 ### S5 File readers and local model
-- paths: `hybrid/app.py`, `hybrid/localmodel.py`, `hybrid/core.py`
+- paths: `veilo/app.py`, `veilo/localmodel.py`, `veilo/core.py`
 - reached by: P1, P2 (path choice), P6
 - input: file bytes (txt, md, csv, docx, xlsx, pdf, images, ZIP), file names, archive entry names
 - invariants:
-  - I15 Every path resolves inside a connected folder, outside hidden and blocked folders, after symlinks. Enforced: `hybrid/core.py` `resolve`.
-  - I16 Images are checked for format and size before they reach a model. Enforced: `hybrid/app.py` `read_image`.
-  - I17 Built-in models load only at pinned revisions. Enforced: `hybrid/localmodel.py` `TIERS`.
+  - I15 Every path resolves inside a connected folder, outside hidden and blocked folders, after symlinks. Enforced: `veilo/core.py` `resolve`.
+  - I16 Images are checked for format and size before they reach a model. Enforced: `veilo/app.py` `read_image`.
+  - I17 Built-in models load only at pinned revisions. Enforced: `veilo/localmodel.py` `TIERS`.
 - sinks: the local model's context; text handed on to S1
 
 ### S6 History, audit log and terminal UI
-- paths: `hybrid/history.py`, `hybrid/tui.py`
+- paths: `veilo/history.py`, `veilo/tui.py`
 - reached by: P7, P4
 - input: conversation turns, conversation ids
 - invariants:
-  - I18 History is opt-in and stored in a 0700 folder with 0600 files under a validated id. Enforced: `hybrid/history.py` `_valid_id`, `_ensure_dir`.
-- sinks: files under `~/.hybrid`
+  - I18 History is opt-in and stored in a 0700 folder with 0600 files under a validated id. Enforced: `veilo/history.py` `_valid_id`, `_ensure_dir`.
+- sinks: files under `~/.veilo`
 
 ### S7 macOS app
 - paths: `macos/**`
 - reached by: P7, P3 (links in answers)
 - input: navigation requests inside the web view
 - invariants:
-  - I19 The web view stays on the local UI; every other link opens in the default browser. Enforced: `macos/HybridApp.swift` `decidePolicyFor`.
+  - I19 The web view stays on the local UI; every other link opens in the default browser. Enforced: `macos/VeiloApp.swift` `decidePolicyFor`.
 - sinks: the WKWebView session, `NSWorkspace.open`
 
 ### S8 Build and release
@@ -140,5 +140,5 @@ and processes (assumed); the local model may run on another device reached over 
 - sinks: the installed app on users' Macs
 
 ## Global invariants
-- G1 Nothing the gate has not checked leaves the Mac, except files on `upload_anyway`. Enforced: `hybrid/app.py` `Session._release`.
-- G2 Every text that leaves the Mac is written to the audit log (assumed for web searches). Enforced: `hybrid/app.py` `Session.audit`.
+- G1 Nothing the gate has not checked leaves the Mac, except files on `upload_anyway`. Enforced: `veilo/app.py` `Session._release`.
+- G2 Every text that leaves the Mac is written to the audit log (assumed for web searches). Enforced: `veilo/app.py` `Session.audit`.

@@ -1,8 +1,8 @@
 import Cocoa
 import WebKit
 
-/// Native macOS wrapper for Veilo (command and package are still `hybrid`): runs `hybrid --ui --no-open` in the background and renders
-/// its local UI (`hybrid/ui.html`) inside a native WKWebView window.
+/// Native macOS wrapper for Veilo (command and package are still `veilo`): runs `veilo --ui --no-open` in the background and renders
+/// its local UI (`veilo/ui.html`) inside a native WKWebView window.
 /// The wrapper's own text: German is the source, every other system language gets English.
 func L(_ de: String, _ en: String) -> String {
     Locale.preferredLanguages.first?.hasPrefix("de") == true ? de : en
@@ -110,11 +110,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     private func setupWindow() {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
-        let devExtras = ProcessInfo.processInfo.environment["HYBRID_DEBUG"] == "1"
+        let devExtras = ProcessInfo.processInfo.environment["VEILO_DEBUG"] == "1"
             || UserDefaults.standard.bool(forKey: "DeveloperExtras")
         config.preferences.setValue(devExtras, forKey: "developerExtrasEnabled")
         let contentController = WKUserContentController()
-        contentController.add(RetryHandler { [weak self] in self?.restartBackend() }, name: "hybridRetry")
+        contentController.add(RetryHandler { [weak self] in self?.restartBackend() }, name: "veiloRetry")
         contentController.add(SaveHandler { [weak self] filename, text in
             guard let self = self else { return }
             let panel = NSSavePanel()
@@ -128,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                     }
                 }
             }
-        }, name: "hybridSave")
+        }, name: "veiloSave")
         // The page runs under a transparent title bar; this class lets its CSS keep the traffic lights free.
         contentController.addUserScript(WKUserScript(
             source: "document.documentElement.classList.add('macapp')",
@@ -152,7 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         window.titlebarAppearsTransparent = true
         window.minSize = NSSize(width: 900, height: 600)  // above the page's 860px single-column breakpoint
         window.center()
-        window.setFrameAutosaveName("HybridMainWindow")
+        window.setFrameAutosaveName("VeiloMainWindow")
         window.contentView = webView
         // The web view fills the window and takes every click, also where the title bar used to be:
         // a clear strip on top of it gives the window back its handle.
@@ -326,21 +326,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         }
     }
 
-    private func findHybridExecutable(in pathEnv: String) -> URL? {
+    private func findVeiloExecutable(in pathEnv: String) -> URL? {
         let fm = FileManager.default
-        if let bundled = Bundle.main.resourceURL?.appendingPathComponent("venv/bin/hybrid"),
+        if let bundled = Bundle.main.resourceURL?.appendingPathComponent("venv/bin/veilo"),
            fm.isExecutableFile(atPath: bundled.path) {
             return bundled
         }
-        if let projectDir = Bundle.main.object(forInfoDictionaryKey: "HybridProjectDir") as? String,
+        if let projectDir = Bundle.main.object(forInfoDictionaryKey: "VeiloProjectDir") as? String,
            !projectDir.isEmpty {
-            let candidate = URL(fileURLWithPath: projectDir).appendingPathComponent(".venv/bin/hybrid")
+            let candidate = URL(fileURLWithPath: projectDir).appendingPathComponent(".venv/bin/veilo")
             if fm.isExecutableFile(atPath: candidate.path), isTrustedPath(candidate) {
                 return candidate
             }
         }
         for dir in pathEnv.split(separator: ":") {
-            let candidate = URL(fileURLWithPath: String(dir)).appendingPathComponent("hybrid")
+            let candidate = URL(fileURLWithPath: String(dir)).appendingPathComponent("veilo")
             if fm.isExecutableFile(atPath: candidate.path) {
                 return candidate
             }
@@ -354,7 +354,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
             let shellPath = self.resolveShellPath()
-            let exe = self.findHybridExecutable(in: shellPath)
+            let exe = self.findVeiloExecutable(in: shellPath)
             DispatchQueue.main.async { [weak self] in
                 guard let self = self, !self.isShuttingDown, gen == self.launchGeneration else { return }
                 guard let exe = exe else {
@@ -460,8 +460,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
         // Later log lines echo text from documents and models: only the backend's own first announcement
         // counts, and only for a page on this Mac. Anything else could steer the window to a foreign server.
-        if backendURL == nil, line.hasPrefix("hybrid UI: ") {
-            let urlStr = String(line.dropFirst("hybrid UI: ".count)).trimmingCharacters(in: .whitespaces)
+        if backendURL == nil, line.hasPrefix("veilo UI: ") {
+            let urlStr = String(line.dropFirst("veilo UI: ".count)).trimmingCharacters(in: .whitespaces)
             if let url = URL(string: urlStr), url.scheme == "http", url.host == "127.0.0.1", url.port != nil {
                 self.backendURL = url
                 self.backendPort = url.port
@@ -563,7 +563,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             <h1>\(escapeHTML(title))</h1>
             <p>\(escapeHTML(detail))</p>
             \(tech)
-            <button onclick="window.webkit.messageHandlers.hybridRetry.postMessage(null)">\(L("Erneut versuchen", "Try again"))</button>
+            <button onclick="window.webkit.messageHandlers.veiloRetry.postMessage(null)">\(L("Erneut versuchen", "Try again"))</button>
           </div>
         </body></html>
         """

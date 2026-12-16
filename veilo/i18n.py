@@ -1,4 +1,4 @@
-"""Bilingual (German / English) UI strings and helpers for hybrid."""
+"""Bilingual (German / English) UI strings and helpers for veilo."""
 from __future__ import annotations
 
 LANGS = ("de", "en")
@@ -180,7 +180,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "strict_on_saved": "[#0B6B43]🔒 Strikter Privacy-Modus EIN und gespeichert:[/] Nach dem ersten Dateizugriff wird neben WebFetch auch WebSearch gesperrt.\n",
         "strict_off": "[dim]Strikter Privacy-Modus AUS (für diese Sitzung; dauerhaft mit `/strict off --save`): WebSearch bleibt nach Dateizugriff erlaubt (WebFetch bleibt gesperrt).[/]\n",
         "strict_off_saved": "[dim]Strikter Privacy-Modus AUS und gespeichert: WebSearch bleibt nach Dateizugriff erlaubt (WebFetch bleibt gesperrt).[/]\n",
-        "lang_set": "[#0B6B43]● Sprache auf Deutsch gestellt[/] [dim](für diese Sitzung; dauerhaft in ~/.config/hybrid/config.toml mit `language = \"de\"` oder via `/lang de --save`).[/]\n",
+        "lang_set": "[#0B6B43]● Sprache auf Deutsch gestellt[/] [dim](für diese Sitzung; dauerhaft in ~/.config/veilo/config.toml mit `language = \"de\"` oder via `/lang de --save`).[/]\n",
         "lang_saved": "[#0B6B43]● Sprache auf Deutsch gestellt und gespeichert.[/]\n",
         "lang_usage": "[dim]Aktive Sprache: Deutsch (de). Wechseln mit `/lang en` oder `/lang de` (optional `--save`).[/]\n",
         "lang_unknown": "Unbekannte Sprache: {val} (erlaubt: de, en)\n",
@@ -363,7 +363,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "strict_on_saved": "[#0B6B43]🔒 Strict Privacy Mode ON and saved:[/] After first file access, WebSearch is blocked in addition to WebFetch.\n",
         "strict_off": "[dim]Strict Privacy Mode OFF (this session; persist with `/strict off --save`): WebSearch remains allowed after file access (WebFetch stays locked).[/]\n",
         "strict_off_saved": "[dim]Strict Privacy Mode OFF and saved: WebSearch remains allowed after file access (WebFetch stays locked).[/]\n",
-        "lang_set": "[#0B6B43]● Language set to English[/] [dim](this session; persist in ~/.config/hybrid/config.toml via `language = \"en\"` or `/lang en --save`).[/]\n",
+        "lang_set": "[#0B6B43]● Language set to English[/] [dim](this session; persist in ~/.config/veilo/config.toml via `language = \"en\"` or `/lang en --save`).[/]\n",
         "lang_saved": "[#0B6B43]● Language set to English and saved.[/]\n",
         "lang_usage": "[dim]Active language: English (en). Switch with `/lang de` or `/lang en` (optional `--save`).[/]\n",
         "lang_unknown": "Unknown language: {val} (allowed: de, en)\n",

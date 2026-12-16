@@ -3,7 +3,7 @@ import { type Activity, type Actor, question } from './actor';
 import { type MacAppBridge, UseTheMacApp } from './abilities';
 import { pageOf } from './interactions';
 
-// What Veilo.app (macos/HybridApp.swift) does to the page and the backend, done the same way: the same JavaScript
+// What Veilo.app (macos/VeiloApp.swift) does to the page and the backend, done the same way: the same JavaScript
 // for its menu items, the same request for a folder dropped on the Dock icon, the same signal when it quits.
 
 const app = (actor: Actor) => actor.abilityTo(UseTheMacApp);
@@ -18,11 +18,11 @@ export async function installMacApp(context: BrowserContext, ability: MacAppBrid
 	});
 	await context.addInitScript(() => {
 		const w = window as unknown as Record<string, unknown>;
-		// WKScriptMessageHandlers: hybridSave (SaveHandler) and hybridRetry (RetryHandler)
+		// WKScriptMessageHandlers: veiloSave (SaveHandler) and veiloRetry (RetryHandler)
 		w.webkit = {
 			messageHandlers: {
-				hybridSave: { postMessage: (m: unknown) => (w.__veiloSave as (m: unknown) => void)(m) },
-				hybridRetry: { postMessage: () => location.reload() }
+				veiloSave: { postMessage: (m: unknown) => (w.__veiloSave as (m: unknown) => void)(m) },
+				veiloRetry: { postMessage: () => location.reload() }
 			}
 		};
 		// createWebViewWith / decidePolicyFor: links outside Veilo open in the default browser, never in the window

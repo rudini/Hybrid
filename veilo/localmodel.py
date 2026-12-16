@@ -1,9 +1,9 @@
 """Built-in local model: an MLX model on this Mac, chosen for its memory, downloaded once and served on loopback.
 
-Like the Privacy Gate, the model runs in its own process that hybrid starts. `python -m hybrid.localmodel` downloads
+Like the Privacy Gate, the model runs in its own process that veilo starts. `python -m veilo.localmodel` downloads
 the pinned model from Hugging Face and runs `mlx_vlm.server` (OpenAI-compatible: chat, tool calls, images) behind a
 random key on 127.0.0.1. Unlike the gate it does not stay resident: it holds many GB of memory, so it ends with
-the hybrid process that started it.
+the veilo process that started it.
 """
 from __future__ import annotations
 
@@ -101,7 +101,7 @@ def _state() -> dict:
         return {}
 
 
-_proc: subprocess.Popen | None = None  # the model process, if this hybrid started it
+_proc: subprocess.Popen | None = None  # the model process, if this veilo started it
 
 
 def _pid_alive(pid: int) -> bool:
@@ -163,19 +163,19 @@ def start(repo: str = "") -> None:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     key = secrets.token_urlsafe(32)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("HYBRID_")} | {"MLX_VLM_SERVER_API_KEY": key}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("VEILO_")} | {"MLX_VLM_SERVER_API_KEY": key}
     fd = os.open(LOG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as log:
-        proc = _proc = subprocess.Popen([sys.executable, "-m", "hybrid.localmodel", tier["repo"], tier["rev"], str(port), str(ctx)],
+        proc = _proc = subprocess.Popen([sys.executable, "-m", "veilo.localmodel", tier["repo"], tier["rev"], str(port), str(ctx)],
                                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, start_new_session=True)
     _write_private_file(STATE, json.dumps({"pid": proc.pid, "port": port, "key": key, "repo": tier["repo"], "ctx": ctx}))
 
 
 def _is_our_localmodel_pid(pid: int) -> bool:
-    """Confirm a PID is still a `hybrid.localmodel` process (guards against PID reuse while downloading/loading)."""
+    """Confirm a PID is still a `veilo.localmodel` process (guards against PID reuse while downloading/loading)."""
     try:
         r = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=2)
-        return r.returncode == 0 and "hybrid.localmodel" in r.stdout
+        return r.returncode == 0 and "veilo.localmodel" in r.stdout
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -226,7 +226,7 @@ def ensure_ours(local_url: str) -> None:
 
 
 def stop(own_only: bool = False) -> None:
-    """Stop the model process. own_only: only if this hybrid started it (at exit), never one another instance uses."""
+    """Stop the model process. own_only: only if this veilo started it (at exit), never one another instance uses."""
     global _proc
     st = _state()
     if own_only and _proc is None:
@@ -280,7 +280,7 @@ def _snapshot(repo: str) -> Path:
 
 
 def _serve(repo: str, rev: str, port: str, ctx: str) -> int:
-    """The model process: download (resumes where it stopped), then serve until the hybrid that started us is gone."""
+    """The model process: download (resumes where it stopped), then serve until the veilo that started us is gone."""
     from huggingface_hub import snapshot_download
 
     parent = os.getppid()

@@ -1,6 +1,6 @@
 import { target } from '../../screenplay/target';
 
-// The folder panel under the question field and the attachments above it (hybrid/ui.html: #folderpanel, #attached)
+// The folder panel under the question field and the attachments above it (veilo/ui.html: #folderpanel, #attached)
 
 export const foldersButton = target('Ordner', (page) => page.locator('#foldersbtn'));
 export const folderPanel = target('Ordner-Bereich', (page) => page.locator('#folderpanel'));

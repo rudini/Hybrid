@@ -44,8 +44,8 @@ def _write_private_file(path: Path, content: str) -> None:
         raise
     tmp.replace(path)
 
-CONFIG_PATH = Path.home() / ".config/hybrid/config.toml"
-ENV_KEY = "HYBRID_LOCAL_API_KEY"  # in the environment or in .env next to config.toml
+CONFIG_PATH = Path.home() / ".config/veilo/config.toml"
+ENV_KEY = "VEILO_LOCAL_API_KEY"  # in the environment or in .env next to config.toml
 DEFAULTS = {
     "cloud": "claude",  # claude | codex | opencode | antigravity
     "cloud_model": "",  # opencode wants provider/model, e.g. for MiniMax
@@ -59,13 +59,13 @@ DEFAULTS = {
     "strict_privacy": False,  # when True, also block WebSearch once file contents entered the conversation
     "language": "de",  # UI/TUI language: "de" (Deutsch) | "en" (English)
     "local_builtin": "",  # repo of a smaller built-in model the user chose; "" = the recommended (largest that fits)
-    "local_mode": "network",  # "network": the server at local_url | "builtin": an MLX model hybrid downloads and runs here
+    "local_mode": "network",  # "network": the server at local_url | "builtin": an MLX model veilo downloads and runs here
     "private_terms": [],  # terms always replaced (client names, code names) in all checked text; 4+ characters
     "public_names": [],  # names the user released: in the user's own question they go to the cloud as typed (web research)
     "save_private_history": False,  # Private-mode conversations are kept only when the user asks for it
-    "save_history": False,  # opt-in (Privacy by Default): keep hybrid conversations in ~/.hybrid/conversations
+    "save_history": False,  # opt-in (Privacy by Default): keep veilo conversations in ~/.veilo/conversations
     "history_days": 90,  # saved conversations older than this are removed
-    # MCP servers the cloud may use through hybrid (results pass the gate, not read_file's refusal of sensitive files), e.g.
+    # MCP servers the cloud may use through veilo (results pass the gate, not read_file's refusal of sensitive files), e.g.
     # mcp_servers = {notes = {command = "uvx", args = ["some-mcp-server"], env = {KEY = "…"}}}
     # or {url = "https://…/mcp", headers = {Authorization = "Bearer …"}}. Set local = true only for a server that keeps
     # data on this Mac and has no network access (a local DB, not a stdio server for GitHub or mail): it gets real values
@@ -84,7 +84,7 @@ def load_config(path: Path | None = None) -> dict:
         if unknown:
             raise ValueError(f"{path}: unknown keys {sorted(unknown)}")
         cfg.update(user)
-    # The key lives in .env beside the config, never in the folder hybrid runs in: the tools may read that one.
+    # The key lives in .env beside the config, never in the folder veilo runs in: the tools may read that one.
     cfg["local_api_key"] = os.environ.get(ENV_KEY) or read_env(path.parent / ".env").get(ENV_KEY) or cfg["local_api_key"]
     return cfg
 
@@ -147,7 +147,7 @@ def remote_host(url: str) -> str | None:
         return host
 
 
-DENIED_HOME_DIRS = (".ssh", ".aws", ".gnupg", "Library", ".config/hybrid")  # Library: keychains, mail, browser profiles
+DENIED_HOME_DIRS = (".ssh", ".aws", ".gnupg", "Library", ".config/veilo")  # Library: keychains, mail, browser profiles
 
 
 def _path_is_under(p: Path, base: Path, ignore_case: bool = False) -> bool:
@@ -787,7 +787,7 @@ _TOKEN_RE = re.compile(r"\[[A-Z]+_\d+\]")
 
 
 def _is_placeholder(tok: str, issued) -> bool:
-    """True if this session issued tok, or tok uses one of Hybrid's own prefixes with a short counter ([FILE_1] from an
+    """True if this session issued tok, or tok uses one of Veilo's own prefixes with a short counter ([FILE_1] from an
     earlier conversation). A long number in token shape ([PII_7561234567897]) is no counter: it is scanned like any
     other text, so a value cannot ride past the gate inside a fake token."""
     if tok in issued:
@@ -797,7 +797,7 @@ def _is_placeholder(tok: str, issued) -> bool:
 
 
 def _sub_outside_tokens(text: str, rx: re.Pattern, repl, issued=()) -> tuple[str, int]:
-    """Apply rx.subn only to segments outside Hybrid [TOKEN_n] placeholders so real tokens are never corrupted."""
+    """Apply rx.subn only to segments outside Veilo [TOKEN_n] placeholders so real tokens are never corrupted."""
     protected = [
         (m.start(), m.end())
         for m in _TOKEN_RE.finditer(text)

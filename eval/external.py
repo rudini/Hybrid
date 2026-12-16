@@ -2,7 +2,7 @@
   naeyn/nobody-pii-synth-de (Apache-2.0): business documents, Swiss address forms, negatives.
   GraSCCo_PHI (CC BY 4.0, Zenodo record 11502329): 63 clinical letters with PHI annotations.
 
-Downloaded on first use into ~/.cache/hybrid-eval at a pinned revision and checked against the SHA-256 the
+Downloaded on first use into ~/.cache/veilo-eval at a pinned revision and checked against the SHA-256 the
 dataset card publishes; nothing of it is stored in this repository.
 
 Other corpora looked at (not wired in):
@@ -27,7 +27,7 @@ SHA256 = {
     "validation": "447da873078dae51b6685c23c6d8a2a1d8375ffc923267108efed216eaaa6b1a",
     "test": "578ce3d52b621dec093be0e685d85183ffa7f238756f3d59b4aa18a865ab0919",
 }
-CACHE = Path.home() / ".cache/hybrid-eval"
+CACHE = Path.home() / ".cache/veilo-eval"
 CATEGORY = {"person": "person", "address": "address", "date of birth": "date", "email": "email",
             "phone number": "phone", "iban": "account", "organization": "organization"}
 # A document stays local when it is about an identifiable private person. A firm name alone is not that.

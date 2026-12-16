@@ -1,6 +1,6 @@
 import { screenTarget } from '../../screenplay/target';
 
-// Places in the TUI's output after a question (hybrid/tui.py, run_turn and _print_turn_footer)
+// Places in the TUI's output after a question (veilo/tui.py, run_turn and _print_turn_footer)
 
 /** The footer that ends every turn */
 export const turnFinished = screenTarget('Abschluss der Runde', (lines) => lines.filter((l) => /Datenschutz:|Privacy:|Abgebrochen\.|Nicht gesendet/.test(l)));

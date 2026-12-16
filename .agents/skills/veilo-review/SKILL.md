@@ -1,13 +1,13 @@
 ---
-name: hybrid-review
+name: veilo-review
 description: >-
-  Run structured Security, Privacy (revDSG/DSGVO), and 6-Persona Usability reviews for the Hybrid
+  Run structured Security, Privacy (revDSG/DSGVO), and 6-Persona Usability reviews for the Veilo
   project (TUI, browser UI, macOS app, privacy gate, and cloud adapters). Use when the user asks
   for a security audit, privacy review, usability review, persona review, or full quality review of
-  Hybrid changes or features.
+  Veilo changes or features.
 ---
 
-# Hybrid Multi-Perspective Review
+# Veilo Multi-Perspective Review
 
 Orchestrates up to three independent parallel reviews — **Security Audit**, **Privacy & Data Protection Review (revDSG/DSGVO)**, and **6-Persona Usability Review** — and synthesizes verified findings into a prioritized report.
 
@@ -22,13 +22,13 @@ Orchestrates up to three independent parallel reviews — **Security Audit**, **
 1. **Determine scope:**
    - Default scope: full review across all three perspectives (`Security`, `Privacy`, `Usability/Personas`).
    - If the user asks for a subset (e.g., *"nur Privacy-Experte"* or *"nur Personas"*), launch only the requested reviewer(s).
-   - Identify the target files (typically `hybrid/tui.py`, `hybrid/i18n.py`, `hybrid/runner.py`, `hybrid/app.py`, `hybrid/core.py`, `hybrid/gate.py`, `hybrid/localmodel.py`, `hybrid/history.py`, `hybrid/ui.py`, `hybrid/ui.html`, `hybrid/agy_hook.py`, `macos/HybridApp.swift`, `macos/build_app.sh`, or the user's specified diff/feature).
-   - **All three surfaces are always in scope:** terminal UI (`hybrid --tui`), browser UI (`hybrid --ui`) and the macOS app (`Veilo.app`). A review of a single surface is only valid when the user asked for exactly that; otherwise each perspective covers all three and names the surface for every finding.
+   - Identify the target files (typically `veilo/tui.py`, `veilo/i18n.py`, `veilo/runner.py`, `veilo/app.py`, `veilo/core.py`, `veilo/gate.py`, `veilo/localmodel.py`, `veilo/history.py`, `veilo/ui.py`, `veilo/ui.html`, `veilo/agy_hook.py`, `macos/VeiloApp.swift`, `macos/build_app.sh`, or the user's specified diff/feature).
+   - **All three surfaces are always in scope:** terminal UI (`veilo --tui`), browser UI (`veilo --ui`) and the macOS app (`Veilo.app`). A review of a single surface is only valid when the user asked for exactly that; otherwise each perspective covers all three and names the surface for every finding.
 
 2. **Launch parallel read-only `research` subagents:**
    - Invoke one `research` subagent per selected perspective in the same turn so they inspect the codebase independently without anchoring on each other.
    - Instruct each subagent to:
-     - Read its reference checklist from `.agents/skills/hybrid-review/references/`.
+     - Read its reference checklist from `.agents/skills/veilo-review/references/`.
      - Inspect the actual target files in `/Users/rogerrudin/projects/Hybrid`.
      - Report **only verified findings** backed by exact file paths, line numbers, the surface (TUI / browser UI / macOS app / backend), concrete failure/exploit scenarios, severity (`Critical` / `High` / `Medium` / `Low`) or score (`/10`), and actionable fixes.
      - Fill in the Surface Coverage Matrix from `personas.md` (usability reviewer) and state for every checklist area whether it was checked and found sound, checked with findings, or not checked.
@@ -36,7 +36,7 @@ Orchestrates up to three independent parallel reviews — **Security Audit**, **
 3. **Live checks of the three surfaces (main agent, after the code review):**
    - Subagents review from code. The main agent then confirms the top findings and the coverage matrix on running software, as far as the session's tools allow:
      - **TUI:** `PYTHONPATH=. python tests/test_tui_e2e.py`, plus a pseudo-terminal session for the flows under review.
-     - **Browser UI:** start `hybrid --ui --no-open --no-cwd`, open its URL with browser tools; check both languages, keyboard-only use, console errors.
+     - **Browser UI:** start `veilo --ui --no-open --no-cwd`, open its URL with browser tools; check both languages, keyboard-only use, console errors.
      - **macOS app:** build with `macos/build_app.sh <scratch path>/Veilo.app`, launch it, inspect it with computer use (loading screen, main window, folder picker, settings, quit and relaunch).
    - Use made-up sample values or private mode; never send real personal data to a cloud, and do not stop a gate or app the user is working with without saying so.
    - Anything that could not be checked live is listed as `Not checked` with the reason (for example a missing macOS permission), never reported as passed.

@@ -102,7 +102,7 @@ def claude(argv: list[str]) -> int:
     if not cfg.get("logged_in", True):
         emit({"type": "result", "is_error": True, "result": "Invalid API key · Please run /login"})
         return 1
-    mcp = json.loads(Path(arg(argv, "--mcp-config")).read_text())["mcpServers"]["hybrid"]
+    mcp = json.loads(Path(arg(argv, "--mcp-config")).read_text())["mcpServers"]["veilo"]
     allowed = (arg(argv, "--tools") or "").split(",")
     result, n = "", 0
 
@@ -125,7 +125,7 @@ def claude(argv: list[str]) -> int:
         if "say" in step:
             say(step["say"].replace("{prompt}", prompt).replace("{result}", result))
         elif "tool" in step:
-            tid = use(f"mcp__hybrid__{step['tool']}", step.get("args") or {})
+            tid = use(f"mcp__veilo__{step['tool']}", step.get("args") or {})
             result = asyncio.run(call_mcp(mcp["url"], mcp["headers"], step["tool"], step.get("args") or {}))
             seen("tool_result", tool=step["tool"], text=result)
             tool_result(tid, result)

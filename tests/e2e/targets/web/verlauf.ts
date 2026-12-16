@@ -1,7 +1,7 @@
 import { target } from '../../screenplay/target';
 
 // The history in the sidebar, the audit log dialog and the settings that switch history on and off
-// (hybrid/ui.html: #history, #auditdlg, #settings)
+// (veilo/ui.html: #history, #auditdlg, #settings)
 
 export const historyNote = target('Hinweis zum Verlauf', (page) => page.locator('.history .sidenote'));
 export const historyEntries = target('Gespräche im Verlauf', (page) => page.locator('#history .hopen'));

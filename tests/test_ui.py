@@ -11,8 +11,8 @@ from types import SimpleNamespace
 
 import os
 
-from hybrid import app, core, history, ui
-from hybrid.core import Pseudonyms
+from veilo import app, core, history, ui
+from veilo.core import Pseudonyms
 
 assert ui.allowed("127.0.0.1:5000", 5000, "tok", "tok")
 assert not ui.allowed("evil.example:5000", 5000, "tok", "tok")  # DNS rebinding
@@ -34,9 +34,9 @@ class FakeGate:
 
 app.AUDIT_PATH = Path(tempfile.mkdtemp()) / "audit.jsonl"  # never the user's real log
 history.HISTORY_DIR = Path(tempfile.mkdtemp()) / "conversations"  # nor the user's saved conversations
-app.gate_mod.HOME = Path(tempfile.mkdtemp()).resolve()  # uploads land here, not in ~/.hybrid
+app.gate_mod.HOME = Path(tempfile.mkdtemp()).resolve()  # uploads land here, not in ~/.veilo
 
-# upload folders a killed hybrid left behind are removed at start; a running one's are not
+# upload folders a killed veilo left behind are removed at start; a running one's are not
 for name in ("uploads-999999999-dead", f"uploads-{os.getpid()}-alive", "uploads-fresh", "uploads-stale"):
     (app.gate_mod.HOME / name).mkdir()
 os.utime(app.gate_mod.HOME / "uploads-stale", (0, 0))
@@ -250,7 +250,7 @@ with tempfile.TemporaryDirectory() as d:
     ui.test_local(cfg, {})
     assert sent["h"].get("Authorization") == "Bearer k"
     # built-in model: the largest that fits memory and disk; saving it keeps the network address and key, never the loopback ones
-    from hybrid import localmodel as lm
+    from veilo import localmodel as lm
     names = lambda *a: (lambda r: r and (r[0]["name"], r[1]))(lm.pick(*a))
     assert names(36, 144) == ("Qwen3.6 35B-A3B", 32_768) and names(12, 100) == ("Qwen3.5 2B", 32_768), (names(36, 144), names(12, 100))
     assert names(16, 100) == ("Qwen3.5 9B", 16_384) and names(36, 10) == ("Qwen3.5 9B", 32_768) and names(8, 100) is None  # 8 GB: nothing fits beside macOS and the gate
@@ -374,7 +374,7 @@ assert "geheim" not in rs._local_tool("list_files", {"pattern": "*"}) and "ok.tx
 
 # WebFetch: allowed until file contents left in this conversation, then refused (hook during the run, gone after)
 import os
-os.environ.setdefault("HYBRID_TOKEN", "t")
+os.environ.setdefault("VEILO_TOKEN", "t")
 lock = Path(tempfile.mkdtemp()) / "nofetch"
 cfgc = {"cloud": "claude", "cloud_model": ""}
 from importlib import reload
