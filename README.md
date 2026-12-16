@@ -11,6 +11,17 @@ The interface is available in German and English.
 
 ![Veilo answering a question about a Swiss salary statement](docs/veilo_sneak_peek.png)
 
+## Three ways to use Veilo
+
+| | Start | |
+|---|---|---|
+| **Mac app** (desktop) | from the Dock or Launchpad, or `open -a Veilo` | its own window; drag files into it |
+| **Browser** (web) | `veilo --ui` | the same interface in Safari, Chrome or Firefox, served on 127.0.0.1 only |
+| **Terminal** (TUI) | `veilo --tui` | for working in the terminal; Shift+Tab switches to Local only, `/help` lists the commands |
+
+All three use the same Privacy Gate, audit log, settings and Local only switch. The Homebrew cask installs the app
+together with the `veilo` command. For a single question without an interface: `veilo "…"` (see [Usage](#usage)).
+
 ## How a question travels
 
 1. **Read locally.** The cloud AI has no file access of its own. Through a local MCP server it gets the tools
@@ -75,7 +86,7 @@ so that macOS opens it.
 
 ```sh
 git clone https://github.com/rudini/Hybrid.git
-cd Veilo
+cd Hybrid
 uv sync
 ```
 

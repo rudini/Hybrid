@@ -9,6 +9,18 @@ Werte setzt Veilo erst in der Antwort wieder ein und markiert sie gelb.
 
 ![Veilo beantwortet eine Frage zu einem Lohnausweis](docs/veilo_sneak_peek.png)
 
+## Drei Oberflächen
+
+| | Start | |
+|---|---|---|
+| **Mac-App** (Desktop) | aus Dock oder Launchpad, oder `open -a Veilo` | eigenes Fenster; Dateien ins Fenster ziehen |
+| **Browser** (Web) | `veilo --ui` | dieselbe Oberfläche in Safari, Chrome oder Firefox, nur auf 127.0.0.1 erreichbar |
+| **Terminal** (TUI) | `veilo --tui` | für die Arbeit im Terminal; Shift+Tab wechselt auf «Nur lokal», `/help` zeigt die Befehle |
+
+Alle drei nutzen denselben Privacy Gate, dasselbe Protokoll, dieselben Einstellungen und denselben Schalter
+«Nur lokal». Der Homebrew-Cask installiert die App zusammen mit dem Befehl `veilo`. Eine einzelne Frage ohne
+Oberfläche: `veilo "…"` (siehe [Benutzung](#benutzung)).
+
 ## So läuft eine Frage
 
 1. **Lokal gelesen.** Die Online-KI hat keinen eigenen Dateizugriff. Sie bekommt über einen lokalen MCP-Server
@@ -73,7 +85,7 @@ Download-Quarantäne, damit macOS sie öffnet.
 
 ```sh
 git clone https://github.com/rudini/Hybrid.git
-cd Veilo
+cd Hybrid
 uv sync
 ```
 
