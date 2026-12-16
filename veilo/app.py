@@ -3118,7 +3118,8 @@ def main() -> None:
     ap.add_argument("--ui", action="store_true", help="open a browser UI on 127.0.0.1 instead of the terminal dialog")
     ap.add_argument("--no-open", action="store_true", help="with --ui, print the URL without opening a browser window")
     ap.add_argument("--tui", action="store_true", help="open an interactive Claude-Code-style terminal UI")
-    ap.add_argument("--lang", choices=("de", "en"), help="interface language: de (Deutsch) or en (English)")
+    ap.add_argument("--lang", choices=("de", "en", "fr", "it"),
+                    help="interface language: de (Deutsch), en (English), fr (Français) or it (Italiano)")
     ap.add_argument("--strict", action="store_true", help="strict privacy mode: also block web search after file access")
     ap.add_argument("--no-cwd", action="store_true", help="do not connect the current directory (only --dir folders)")
     ap.add_argument("--exit-with-parent", action="store_true", help="exit when the launching process is gone (the macOS app)")

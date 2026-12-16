@@ -279,6 +279,14 @@ assert not keep_local("Projektplan Q4: Meilensteine und Architektur-Notizen für
 from veilo.core import DEFAULTS
 assert DEFAULTS["save_history"] is False
 
+# Interface language: German by default; config.toml may name any of the four (de, en, fr, it)
+from veilo import i18n
+assert DEFAULTS["language"] == "de" and i18n.LANGS == ("de", "en", "fr", "it")
+for _code in i18n.LANGS:
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "config.toml").write_text(f'language = "{_code}"\n')
+        assert i18n.normalize_lang(load_config(Path(d) / "config.toml")["language"]) == _code
+
 # API key: environment > .env beside config.toml > config.toml; write_env keeps other lines and mode 600
 with tempfile.TemporaryDirectory() as d:
     cfgp, env = Path(d) / "config.toml", Path(d) / ".env"

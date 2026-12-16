@@ -125,6 +125,11 @@ def folder_ok(path: Path) -> Path:
     return p
 
 
+# the title of the macOS folder picker, in the UI language
+PICK_PROMPT = {"de": "Ordner für Veilo verbinden", "en": "Connect folder to Veilo",
+               "fr": "Connecter un dossier à Veilo", "it": "Collega una cartella a Veilo"}
+
+
 def folder_card(p: Path, connected: bool, lang: str = "de") -> dict:
     try:
         n = sum(1 for e in p.iterdir() if not e.name.startswith("."))
@@ -331,7 +336,7 @@ def _apply_settings(cfg: dict, data: dict, path: Path) -> bool:
     if "language" in data:
         lang = str(data["language"]).strip().lower()
         if lang not in i18n.LANGS:
-            raise ValueError("Sprache / Language: de oder en")
+            raise ValueError("Sprache / Language: " + ", ".join(i18n.LANGS[:-1]) + " oder " + i18n.LANGS[-1])
         new["language"] = lang
     moved = "local_url" in new and urlparse(new["local_url"]).netloc != urlparse(cfg["local_url"]).netloc  # another server
     if data.get("clear_api_key"):
@@ -766,7 +771,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                         if runner.busy.locked():
                             return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
                         lang = i18n.normalize_lang(cfg.get("language"))
-                        pick_prompt = "Connect folder to Veilo" if lang == "en" else "Ordner für Veilo verbinden"
+                        pick_prompt = PICK_PROMPT.get(lang, PICK_PROMPT["de"])
                         r = subprocess.run(["osascript", "-e", f'POSIX path of (choose folder with prompt "{pick_prompt}")'],
                                            capture_output=True, text=True, timeout=600)
                         if r.returncode:

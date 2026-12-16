@@ -282,7 +282,23 @@ def run_e2e() -> None:
                 page.wait_for_selector("#thread .turn", timeout=5000)
                 assert "Urs Tanner" in page.locator("#thread").inner_text()
 
-                # 8. Approve before sending: the question waits in a card; the user marks more, sends, or keeps it back
+                # 7b. French and Italian: the page follows the language, the shown turn too; then back to English
+                for lang, local_only, settings, saved in (("fr", "Local uniquement", "Réglages", "Réponse enregistrée"),
+                                                          ("it", "Solo locale", "Impostazioni", "Risposta salvata"),
+                                                          ("en", "Local only", "Settings", "Saved answer")):
+                    page.locator("aside .gear[data-settings]").click()
+                    page.wait_for_selector("#settings[open]", timeout=5000)
+                    page.select_option("select[name='language']", lang)
+                    page.click("#save")
+                    page.wait_for_function("() => !document.getElementById('settings')?.open", timeout=5000)
+                    assert cfg["language"] == lang and page.evaluate("document.documentElement.lang") == lang
+                    assert page.locator("#privmode").get_attribute("data-l") == local_only
+                    assert page.locator("aside .gear[data-settings]").inner_text().strip() == settings
+                    assert page.locator("#set-title").text_content() == settings
+                    assert saved in page.locator("#thread .verdict").first.text_content(), lang  # the shown turn too
+                    page.screenshot(path=str(tmp_path / f"lang-{lang}.png"))
+
+                # 8.Approve before sending: the question waits in a card; the user marks more, sends, or keeps it back
                 page.locator("aside .gear[data-settings]").click()
                 page.wait_for_selector("#settings[open]", timeout=5000)
                 page.check("input[name='review_outgoing']")

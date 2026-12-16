@@ -1,5 +1,6 @@
 """Run: uv run python tests/test_ui.py  (no model, no cloud: the cloud CLI is replaced by sh)"""
 import json
+import re
 import tempfile
 import threading
 import time
@@ -11,7 +12,7 @@ from types import SimpleNamespace
 
 import os
 
-from veilo import app, core, history, ui
+from veilo import app, core, history, i18n, ui
 from veilo.core import Pseudonyms
 
 assert ui.allowed("127.0.0.1:5000", 5000, "tok", "tok")
@@ -595,6 +596,121 @@ with tempfile.TemporaryDirectory() as td_nb:
             assert "nicht installiert" in str(exc)
     finally:
         ui.shutil.which = orig_which
+
+# the UI speaks de, en, fr and it: settings take exactly those
+with tempfile.TemporaryDirectory() as td_lang:
+    cfg_lang = {**core.DEFAULTS, "local_url": "http://localhost:1234/v1", "local_model": "m"}
+    for lang in ("fr", "it", "de", "en"):
+        ui._apply_settings(cfg_lang, {"language": lang}, Path(td_lang) / "config.toml")
+        assert cfg_lang["language"] == lang and ui.public_settings(cfg_lang)["language"] == lang
+    for bad in ("es", "", "francais-xx"):
+        try:
+            ui._apply_settings(cfg_lang, {"language": bad}, Path(td_lang) / "config.toml"); raise AssertionError(bad)
+        except ValueError as exc:
+            assert "fr" in str(exc) and "it" in str(exc), exc
+    assert cfg_lang["language"] == "en"
+    assert set(ui.PICK_PROMPT) == set(i18n.LANGS)
+
+# every L(de, en, fr, it) call in the page carries all four languages, and the static strings exist in each language
+def _l_calls(js: str) -> list[tuple[int, int]]:
+    """(offset, number of arguments) of every call L(...) in `js`: a small tokenizer that skips strings, template
+    literals (with nested ${...}), comments and regex literals, so commas and parentheses inside them do not count."""
+    calls, stack = [], []  # stack: open brackets; for "(" of an L call, [offset, top-level commas, saw an argument]
+    i, n, prev = 0, len(js), ""  # prev: the last significant character, to tell a regex from a division
+    tmpl = []  # depth of { per open template literal's ${
+    while i < n:
+        c = js[i]
+        if c in " \t\r\n ":
+            i += 1; continue
+        if js.startswith("//", i):
+            i = js.find("\n", i); i = n if i < 0 else i; continue
+        if js.startswith("/*", i):
+            i = js.index("*/", i) + 2; continue
+        if c in "\"'":
+            j = i + 1
+            while js[j] != c:
+                j += 2 if js[j] == "\\" else 1
+            i, prev = j + 1, "a"; _l_arg(stack); continue
+        if c == "`" or (c == "}" and tmpl and tmpl[-1] == 0):
+            if c == "}":
+                tmpl.pop()
+            else:
+                _l_arg(stack)
+            j = i + 1
+            while True:
+                if js[j] == "\\":
+                    j += 2
+                elif js[j] == "`":
+                    i, prev = j + 1, "a"; break
+                elif js.startswith("${", j):
+                    tmpl.append(0); i, prev = j + 2, "("; break
+                else:
+                    j += 1
+            continue
+        if c == "/" and (prev == "" or prev in "(,=:[!&|?{};+-*%<>~^" or re.search(r"\b(return|typeof)\s*$", js[max(0, i - 8):i])):
+            j, cls = i + 1, False
+            while cls or js[j] != "/":
+                if js[j] == "\\":
+                    j += 1
+                elif js[j] == "[":
+                    cls = True
+                elif js[j] == "]":
+                    cls = False
+                j += 1
+            j += 1
+            while j < n and js[j].isalpha():
+                j += 1
+            i, prev = j, "a"; _l_arg(stack); continue
+        m = re.compile(r"[A-Za-z_$][\w$]*").match(js, i)
+        if m:
+            word = m.group()
+            k = m.end()
+            while k < n and js[k] in " \t": k += 1
+            before = js[:i].rstrip()[-1:] 
+            if word == "L" and k < n and js[k] == "(" and before != ".":
+                _l_arg(stack); stack.append([i, 0, False]); i, prev = k + 1, "("; continue
+            i, prev = m.end(), "a"; _l_arg(stack); continue
+        if c in "([{":
+            _l_arg(stack); stack.append(c)
+            if c == "{" and tmpl: tmpl[-1] += 1
+        elif c in ")]}":
+            if c == "}" and tmpl: tmpl[-1] -= 1
+            top = stack.pop()
+            if isinstance(top, list):
+                calls.append((top[0], top[1] + 1 if top[2] else 0))
+        elif c == "," and stack and isinstance(stack[-1], list):
+            stack[-1][1] += 1
+        else:
+            _l_arg(stack)
+        i, prev = i + 1, c
+    assert not stack, "unbalanced brackets"
+    return calls
+
+
+def _l_arg(stack):
+    if stack and isinstance(stack[-1], list):
+        stack[-1][2] = True
+
+
+PAGE_HTML = Path(ui.__file__).with_name("ui.html").read_text("utf-8")
+_js = PAGE_HTML[PAGE_HTML.index('<script nonce="__NONCE__">') + 26:PAGE_HTML.rindex("</script>")]
+_calls = _l_calls(_js)
+assert len(_calls) > 300, len(_calls)
+_short = [_js[o:o + 80] for o, k in _calls if k != 4]
+assert not _short, _short
+_i18n = _js[_js.index("const I18N = {"):]
+_i18n = _i18n[:_i18n.index("\n};\n")]
+_i18n = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', '""', _i18n)  # strings out: only keys keep a colon
+_blocks = dict(re.findall(r"\n  (de|en|fr|it): \{(.*?)\n  \},", _i18n, re.S))
+assert set(_blocks) == set(i18n.LANGS), set(_blocks)
+_keys = {lang: re.findall(r"(\w+):", b) for lang, b in _blocks.items()}
+for lang in ("de", "fr", "it"):
+    assert sorted(_keys[lang]) == sorted(_keys["en"]), (lang, set(_keys["en"]) ^ set(_keys[lang]))
+for lang in i18n.LANGS:  # the language select offers each language
+    assert f'<option value="{lang}"' in PAGE_HTML, lang
+# server messages are translated per language: every SRV entry has en, fr and it
+_srv = _js[_js.index("const SRV = ["):_js.index("const srv = ")]
+assert _srv.count("[/^") > 80 and "TYPE_FR" in _js and "TOOL_IT" in _js
 
 # clearing the audit log leaves one entry saying so
 app.clear_audit()

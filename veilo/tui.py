@@ -1,7 +1,8 @@
 """Interactive Claude-Code-style terminal UI for veilo (`veilo --tui`).
 
 Runs in the normal terminal scrollback using Rich + prompt_toolkit, sharing SessionRunner with veilo/ui.py.
-Supports German (de) and English (en) via `language` in config.toml, `--lang`, or `/lang de|en`.
+Supports German (de), English (en), French (fr) and Italian (it) via `language` in config.toml, `--lang`,
+or `/lang de|en|fr|it`; all user-facing text comes from veilo/i18n.py.
 """
 from __future__ import annotations
 
@@ -60,7 +61,10 @@ def _unlink(style):
     return style.update_link(None) if style and style.link and _MARK_IN_LINK_RE.search(style.link) else style
 
 
-COMMANDS = i18n.COMMANDS["de"]
+# "always replace this term" answers: ja / yes / oui / sì (the prompt shows [j/N], [y/N], [o/N] or [s/N])
+_YES = ("j", "ja", "y", "yes", "o", "oui", "s", "si", "sì")
+
+COMMANDS = i18n.COMMANDS["de"]  # the command names; /help and completion show i18n.COMMANDS[current language]
 
 CLOUD_MODEL_HINTS: dict[str, list[tuple[str, str]]] = {
     "claude": [
@@ -217,7 +221,7 @@ def _esc(text: object) -> str:
 def _token_category(tok: str, lang: str = "de") -> str:
     prefix = tok.strip("[]").rsplit("_", 1)[0]
     table = i18n.TOKEN_KIND.get(i18n.normalize_lang(lang), i18n.TOKEN_KIND["de"])
-    return table.get(prefix, "Private value" if i18n.normalize_lang(lang) == "en" else "Privatwert")
+    return table.get(prefix) or i18n.tr(lang, "token_private_value")
 
 
 def _highlight_tokens(text: str) -> Text:
@@ -322,27 +326,27 @@ def _format_tool_header(name: str, raw_args: dict, shown: dict, lang: str = "de"
     t = Text()
     if name == "mcp__veilo__read_file":
         t.append("● ", style=SAFE)
-        t.append("Datei lesen" if lang == "de" else "read_file", style="bold")
+        t.append(i18n.tr(lang, "tool_read_file"), style="bold")
         t.append(f" ({_safe(shown.get('path') or raw_args.get('path', ''))})", style="dim")
     elif name == "mcp__veilo__list_files":
         t.append("● ", style=SAFE)
-        t.append("Dateien auflisten" if lang == "de" else "list_files", style="bold")
+        t.append(i18n.tr(lang, "tool_list_files"), style="bold")
         pat = _safe(shown.get("pattern") or raw_args.get("pattern") or "**/*")
         t.append(f" ({pat})", style="dim")
     elif name == "mcp__veilo__ask_local":
         t.append("● ", style=SAFE)
-        t.append("Lokales Modell fragen" if lang == "de" else "ask_local", style="bold")
+        t.append(i18n.tr(lang, "tool_ask_local"), style="bold")
         task = _safe(shown.get("task") or raw_args.get("task") or "").strip()
         if len(task) > 90:
             task = task[:89] + "…"
         t.append(f' ("{task}")', style="dim")
     elif name == "WebSearch":
         t.append("● ", style="dim")
-        t.append("Websuche" if lang == "de" else "WebSearch", style="bold")
+        t.append(i18n.tr(lang, "tool_websearch"), style="bold")
         t.append(f' ("{_safe(raw_args.get("query", ""))}")', style="dim")
     elif name == "WebFetch":
         t.append("● ", style="dim")
-        t.append("Webseite abrufen" if lang == "de" else "WebFetch", style="bold")
+        t.append(i18n.tr(lang, "tool_webfetch"), style="bold")
         t.append(f" ({_safe(raw_args.get('url', ''))})", style="dim")
     else:
         t.append("● ", style="dim")
@@ -358,14 +362,9 @@ def _format_log_line(msg: str, lang: str = "de", remote_host: str | None = None)
     if clean.startswith("bleibt lokal"):
         rest = clean.removeprefix("bleibt lokal").strip()
         is_blocklist = "(Sperrliste):" in rest
-        if lang == "en":
-            rest = (rest.replace("(Bild):", "(image):")
-                        .replace("(Scan-PDF):", "(scanned PDF):")
-                        .replace("(ZIP-Archiv):", "(ZIP archive):")
-                        .replace("(Sperrliste):", "(blocklist):")
-                        .replace("(sensibel):", "(sensitive):"))
+        rest = i18n.log_terms(rest, lang)
         if remote_host and not is_blocklist:
-            badge = " 🛡 NOT SENT TO CLOUD " if lang == "en" else " 🛡 NICHT AN CLOUD "
+            badge = i18n.tr(lang, "badge_not_to_cloud")
             host_note = f" → {remote_host.split('.')[0]}"
             t.append(badge, style="bold #FFE84D on #3A3410")
             t.append(f" {rest}{host_note}", style="dim")
@@ -399,35 +398,27 @@ def _format_log_line(msg: str, lang: str = "de", remote_host: str | None = None)
     if clean.startswith("Privat-Modus:"):
         if remote_host:
             t.append(i18n.tr(lang, "badge_private"), style="bold #FFE84D on #3A3410")
-            desc = (f" local model on {remote_host} (no cloud)" if lang == "en"
-                    else f" lokales Modell auf {remote_host}, keine Cloud")
+            desc = i18n.tr(lang, "log_private_remote", host=remote_host)
             t.append(desc, style="dim")
         else:
             t.append(i18n.tr(lang, "badge_private"), style="bold #5FD497 on #14301F")
             t.append(i18n.tr(lang, "log_private_desc"), style="dim")
         return t
     if clean.startswith("lokales Modell unterstützt keine Bilder"):
-        badge = " ⚠ VISION " if lang == "en" else " ⚠ BILDER "
-        msg_txt = "local model does not support images (select a vision-capable model)" if lang == "en" else clean
+        badge = i18n.tr(lang, "badge_vision")
+        msg_txt = i18n.tr(lang, "log_no_vision")
         t.append(badge, style="bold #FFE84D on #3A3410")
         t.append(f" {msg_txt}", style="dim")
         return t
     if clean.startswith("lokales Modell "):
-        txt = clean
-        if lang == "en":
-            txt = (txt.replace("lokales Modell betrachtet:", "local model viewing:", 1)
-                      .replace("lokales Modell liest:", "local model reading:", 1)
-                      .replace("lokales Modell sucht:", "local model searching:", 1)
-                      .replace("(Seite ", "(page ")
-                      .replace("(ab Zeichen ", "(from char "))
+        txt = i18n.log_terms(clean, lang)
         if remote_host:
-            short_h = remote_host.split(".")[0]
-            txt += f" (on {short_h})" if lang == "en" else f" (auf {short_h})"
+            txt += i18n.tr(lang, "log_on_host", host=remote_host.split(".")[0])
         t.append(txt, style="dim")
         return t
     if clean.startswith("Hinweis:"):
         rest = clean.removeprefix("Hinweis:").strip()
-        badge = " ℹ NOTE " if lang == "en" else " ℹ HINWEIS "
+        badge = i18n.tr(lang, "badge_note")
         t.append(badge, style="bold #FFE84D on #3A3410")
         t.append(f" {rest}", style="dim")
         return t
@@ -654,8 +645,7 @@ class TuiApp:
         """review_outgoing: show a text before it goes to the cloud; the user sends it, replaces more, or keeps it back."""
         rid, text = str(ev.get("id") or ""), _safe(ev.get("text") or "")
         label = _safe(ev.get("label") or "")
-        if self.lang == "en":
-            label = i18n.review_label_en(label)
+        label = i18n.review_label(label, self.lang)
         values = ev.get("values") or {}
         extra: dict[str, bool] = {}  # term -> also into private_terms
         full, action, stop_asking = False, "withhold", False
@@ -705,7 +695,7 @@ class TuiApp:
                 always = False
                 if len(re.sub(r"[\W_]", "", term)) >= 4:  # the private terms list needs 4 letters or digits
                     try:
-                        always = self._ask(self.t("review_ask_always")).strip().lower() in ("j", "ja", "y", "yes")
+                        always = self._ask(self.t("review_ask_always")).strip().lower() in _YES
                     except (EOFError, KeyboardInterrupt):
                         always = False
                 extra[term] = always
@@ -1042,10 +1032,10 @@ class TuiApp:
             toks = arg.split()
             raw_lang = toks[0].lower()
             save = "--save" in toks[1:] or "save" in [x.lower() for x in toks[1:]]
-            if raw_lang not in ("de", "en", "deutsch", "german", "english", "englisch"):
+            new_lang = i18n.parse_lang(raw_lang)
+            if new_lang is None:
                 self.console.print(Text(self.t("lang_unknown", val=_safe(raw_lang)), style="red"))
                 return True
-            new_lang = i18n.normalize_lang(raw_lang)
             self.cfg["language"] = new_lang
             if save:
                 try:
@@ -1188,8 +1178,7 @@ class TuiApp:
             else:
                 err_str = str(res.get("error", ""))
                 if err_str == "INSECURE":
-                    err_str = ("unverschlüsseltes HTTP im Netzwerk nicht erlaubt" if self.lang == "de"
-                               else "unencrypted HTTP outside localhost/Tailscale is blocked")
+                    err_str = self.t("insecure_http")
                 tbl.add_row(
                     Text(self.t("status_local")),
                     Text(_safe(f"{(self.cfg.get('local_label') or self.cfg.get('local_model', ''))} ({loc_where}) — {self.t('status_unreachable', err=err_str)}"), style="red"),
@@ -1330,7 +1319,7 @@ class TuiApp:
                         bad_lines += 1
                         continue
                     entries.append(obj)
-                title = f"Audit-Log ({app.AUDIT_PATH})" if self.lang == "de" else f"Audit Log ({app.AUDIT_PATH})"
+                title = self.t("audit_title", path=app.AUDIT_PATH)
                 if len(all_lines) > limit:
                     title += " · " + self.t("audit_cut", n=limit, total=len(all_lines))
             if not entries and not bad_lines:
@@ -1489,7 +1478,7 @@ class TuiApp:
             raw_path = arg
             if not raw_path:
                 if sys.platform == "darwin":
-                    prompt_txt = "Choose folder to connect to Veilo" if self.lang == "en" else "Ordner für Veilo verbinden"
+                    prompt_txt = self.t("add_prompt").replace('"', "")  # inside an AppleScript string
                     try:
                         r = subprocess.run(
                             ["osascript", "-e", f'POSIX path of (choose folder with prompt "{prompt_txt}")'],
@@ -1657,7 +1646,7 @@ class TuiApp:
                     parts = rest.lstrip().split(maxsplit=1)
                     if not parts or (len(parts) == 1 and not rest.endswith(" ")):
                         w = parts[0] if parts else ""
-                        meta = "Cloud AI" if lang == "en" else "Online-KI"
+                        meta = i18n.tr(lang, "comp_cloud")
                         for c in app.CLOUD_BINARY:
                             if c.startswith(w.lower()):
                                 yield Completion(c, start_position=-len(w), display_meta=meta)
@@ -1673,20 +1662,20 @@ class TuiApp:
                         for mid, label in ordered:
                             yield Completion(mid, start_position=-len(m_prefix), display_meta=label)
                 elif cmd_l == "/login":
-                    meta = "Cloud AI" if lang == "en" else "Online-KI"
+                    meta = i18n.tr(lang, "comp_cloud")
                     for c in app.CLOUD_BINARY:
                         if c.startswith(word.lower()):
                             yield Completion(c, start_position=start, display_meta=meta)
                 elif cmd_l == "/lang":
                     parts = rest.split(maxsplit=1)
                     if len(parts) <= 1 and not rest.endswith(" "):
-                        for opt, meta in (("de", "Deutsch"), ("en", "English")):
+                        for opt, meta in i18n.LANG_NAMES.items():
                             if opt.startswith(word.lower()):
                                 yield Completion(opt, start_position=start, display_meta=meta)
                     else:
                         w = parts[1].strip() if len(parts) > 1 else ""
                         if "--save".startswith(w.lower()):
-                            yield Completion("--save", start_position=-len(w), display_meta="Save to config" if lang == "en" else "In config speichern")
+                            yield Completion("--save", start_position=-len(w), display_meta=i18n.tr(lang, "comp_save"))
                 elif cmd_l == "/history":
                     now = time.monotonic()
                     ts, cached_convs = tui_ref._history_cache
@@ -1699,7 +1688,7 @@ class TuiApp:
                     if h_parts and h_parts[0].lower() == "clear" and (len(h_parts) > 1 or rest.endswith(" ")):
                         w = h_parts[1] if len(h_parts) > 1 else ""
                         if "yes".startswith(w.lower()):
-                            yield Completion("yes", start_position=-len(w), display_meta="Confirm" if lang == "en" else "Bestätigen")
+                            yield Completion("yes", start_position=-len(w), display_meta=i18n.tr(lang, "comp_confirm"))
                         return
                     if h_parts and h_parts[0].lower() in ("rm", "del", "delete") and (len(h_parts) > 1 or rest.endswith(" ")):
                         if len(h_parts) == 1 or (len(h_parts) == 2 and not rest.endswith(" ")):
@@ -1711,13 +1700,9 @@ class TuiApp:
                         else:
                             w = h_parts[2] if len(h_parts) > 2 else ""
                             if "yes".startswith(w.lower()):
-                                yield Completion("yes", start_position=-len(w), display_meta="Confirm" if lang == "en" else "Bestätigen")
+                                yield Completion("yes", start_position=-len(w), display_meta=i18n.tr(lang, "comp_confirm"))
                         return
-                    opts = (
-                        (("clear", "Clear all history"), ("rm", "Delete one conversation"))
-                        if lang == "en"
-                        else (("clear", "Gesamten Verlauf löschen"), ("rm", "Ein Gespräch löschen"))
-                    )
+                    opts = (("clear", i18n.tr(lang, "comp_history_clear")), ("rm", i18n.tr(lang, "comp_history_rm")))
                     for opt, meta in opts:
                         if opt.startswith(word.lower()):
                             yield Completion(opt, start_position=start, display_meta=meta)
@@ -1727,21 +1712,18 @@ class TuiApp:
                             yield Completion(num, start_position=start, display_meta=_safe(c.get("title", ""))[:40])
                 elif cmd_l == "/privacy":
                     if "all".startswith(word.lower()):
-                        yield Completion("all", start_position=start, display_meta="Entire session" if lang == "en" else "Ganze Sitzung")
+                        yield Completion("all", start_position=start, display_meta=i18n.tr(lang, "comp_privacy_all"))
                 elif cmd_l == "/outbox":
                     if "full".startswith(word.lower()):
-                        yield Completion("full", start_position=start, display_meta="Show untruncated" if lang == "en" else "Ungekürzt anzeigen")
+                        yield Completion("full", start_position=start, display_meta=i18n.tr(lang, "comp_outbox_full"))
                 elif cmd_l == "/audit":
-                    opts = (
-                        (("turn", "Last turn only"), ("15", "Last 15"), ("50", "Last 50"), ("clear", "Clear audit log"))
-                        if lang == "en"
-                        else (("turn", "Nur letzter Turn"), ("15", "Letzte 15"), ("50", "Letzte 50"), ("clear", "Audit-Log leeren"))
-                    )
+                    opts = (("turn", i18n.tr(lang, "comp_audit_turn")), ("15", i18n.tr(lang, "comp_audit_last", n=15)),
+                            ("50", i18n.tr(lang, "comp_audit_last", n=50)), ("clear", i18n.tr(lang, "comp_audit_clear")))
                     for opt, meta in opts:
                         if opt.startswith(word.lower()):
                             yield Completion(opt, start_position=start, display_meta=meta)
                 elif cmd_l in ("/strict", "/review"):
-                    opts = (("on", "Enable"), ("off", "Disable")) if lang == "en" else (("on", "Aktivieren"), ("off", "Deaktivieren"))
+                    opts = (("on", i18n.tr(lang, "comp_on")), ("off", i18n.tr(lang, "comp_off")))
                     for opt, meta in opts:
                         if opt.startswith(word.lower()):
                             yield Completion(opt, start_position=start, display_meta=meta)
