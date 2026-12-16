@@ -79,6 +79,10 @@ Given('der strikte Modus ist eingeschaltet', async ({ veilo }) => {
 	veilo.setting('strict_privacy', true);
 });
 
+Given('die Freigabe vor dem Senden ist eingeschaltet', async ({ veilo }) => {
+	veilo.setting('review_outgoing', true);
+});
+
 Given('{string} steht auf der Sperrliste', async ({ veilo }, pattern: string) => {
 	veilo.setting('always_local', [...((veilo.settingOf('always_local') as string[]) ?? []), pattern]);
 });
