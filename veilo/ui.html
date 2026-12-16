@@ -1881,14 +1881,13 @@ function addTurn(question) {
     btnSend.textContent = L("Senden", "Send", "Envoyer", "Invia"); btnHold.textContent = L("Nicht senden", "Don't send", "Ne pas envoyer", "Non inviare");
     box.querySelector(".check span").textContent = L("In diesem Gespräch nicht mehr fragen", "Don't ask again in this conversation", "Ne plus demander dans cette conversation", "Non chiedere più in questa conversazione");
     const extra = new Map();  // term -> "always" checkbox
-    let picked = "";
-    const markLabel = () => { btnMark.disabled = !picked; btnMark.textContent = picked ? L(`«${picked.length > 30 ? picked.slice(0, 29) + "…" : picked}» ersetzen`, `Replace “${picked.length > 30 ? picked.slice(0, 29) + "…" : picked}”`, `Remplacer « ${picked.length > 30 ? picked.slice(0, 29) + "…" : picked} »`, `Sostituisci «${picked.length > 30 ? picked.slice(0, 29) + "…" : picked}»`) : L("Markierung ersetzen", "Replace selection", "Remplacer la sélection", "Sostituisci la selezione"); };
+    let picked = "", onTok = false;
+    const markLabel = () => { btnMark.disabled = !picked; btnMark.textContent = onTok ? L("Schon ersetzt", "Already replaced", "Déjà remplacé", "Già sostituito") : picked ? L(`«${picked.length > 30 ? picked.slice(0, 29) + "…" : picked}» ersetzen`, `Replace “${picked.length > 30 ? picked.slice(0, 29) + "…" : picked}”`, `Remplacer « ${picked.length > 30 ? picked.slice(0, 29) + "…" : picked} »`, `Sostituisci «${picked.length > 30 ? picked.slice(0, 29) + "…" : picked}»`) : L("Markierung ersetzen", "Replace selection", "Remplacer la sélection", "Sostituisci la selezione"); };
     const paint = () => {  // placeholders black, terms the user added marked; the text itself never changes here
       const text = ev.text || "", spans = [];
       for (const m of text.matchAll(/\[[A-Z]+_\d+\]/g)) spans.push([m.index, m.index + m[0].length, "tok", m[0]]);
       for (const term of extra.keys()) {
-        const rx = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+"), "gi");
-        for (const m of text.matchAll(rx)) if (!spans.some(([a, b]) => a < m.index + m[0].length && m.index < b)) spans.push([m.index, m.index + m[0].length, "add", m[0]]);
+        for (const m of text.matchAll(termRx(term))) if (!spans.some(([a, b]) => a < m.index + m[0].length && m.index < b)) spans.push([m.index, m.index + m[0].length, "add", m[0]]);
       }
       spans.sort((a, b) => a[0] - b[0]);
       let out = "", at = 0;
@@ -1912,14 +1911,24 @@ function addTurn(question) {
         chip.append(name, always, x); return chip;
       }));
     };
-    const pick = () => {  // the selection inside this text, if any
-      const sel = getSelection(), t = sel && !sel.isCollapsed && pre.contains(sel.anchorNode) && pre.contains(sel.focusNode) ? sel.toString() : "";
-      picked = t.split(/\s+/).join(" ").trim().slice(0, 200); markLabel();
+    const termRx = (term) => new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+"), "gi");
+    const tokSpans = () => [...(ev.text || "").matchAll(/\[[A-Z]+_\d+\]/g)].map((m) => [m.index, m.index + m[0].length]);
+    // a term can be replaced only where it does not touch a placeholder: those are blacked out already
+    const replaceable = (term) => { const toks = tokSpans();
+      return [...(ev.text || "").matchAll(termRx(term))].some((m) => !toks.some(([a, b]) => a < m.index + m[0].length && m.index < b)); };
+    const pick = () => {  // the selection inside this text, if any; one that touches a placeholder cannot be replaced
+      const sel = getSelection(), inside = sel && !sel.isCollapsed && pre.contains(sel.anchorNode) && pre.contains(sel.focusNode);
+      const range = inside ? sel.getRangeAt(0) : null;
+      onTok = !!range && [...pre.querySelectorAll(".tok")].some((n) => range.intersectsNode(n));
+      const t = inside && !onTok ? sel.toString() : "";
+      picked = t.split(/\s+/).join(" ").trim().slice(0, 200);
+      if (picked && !replaceable(picked)) { picked = ""; onTok = true; }
+      markLabel();
     };
     pre.addEventListener("mouseup", pick); pre.addEventListener("keyup", pick);
     btnMark.onclick = () => {
-      if (!picked || /^\[[A-Z]+_\d+\]$/.test(picked)) return;
-      extra.set(picked, false); picked = ""; getSelection()?.removeAllRanges(); markLabel(); paint();
+      if (!picked || !replaceable(picked)) return;
+      extra.set(picked, false); picked = ""; onTok = false; getSelection()?.removeAllRanges(); markLabel(); paint();
       say(L("Wird vor dem Senden zusätzlich ersetzt.", "Will be replaced as well before sending.", "Sera aussi remplacé avant l’envoi.", "Verrà sostituito in aggiunta prima dell’invio."));
     };
     const decide = async (action) => {

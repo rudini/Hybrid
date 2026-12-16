@@ -686,11 +686,14 @@ class TuiApp:
                     term = ""
                 if not term:
                     continue
-                if _TOKEN_RE.fullmatch(term):
-                    self.console.print(self.t("review_is_token"))
-                    continue
-                if not self._extra_rx(term).search(text):
+                matches = list(self._extra_rx(term).finditer(text))
+                if not matches:
                     self.console.print(self.t("review_not_found", term=_esc(term)))
+                    continue
+                # a placeholder is already replaced: a passage that touches one cannot be replaced again
+                tokens = [(m.start(), m.end()) for m in _TOKEN_RE.finditer(text)]
+                if all(any(a < m.end() and m.start() < b for a, b in tokens) for m in matches):
+                    self.console.print(self.t("review_is_token"))
                     continue
                 always = False
                 if len(re.sub(r"[\W_]", "", term)) >= 4:  # the private terms list needs 4 letters or digits

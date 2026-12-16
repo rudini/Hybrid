@@ -43,6 +43,18 @@ assert audit_tools() == ["read_file"] and session.fetch_lock.exists()
 again = session.redact_prompt("Was macht projekt adler?")
 assert "adler" not in again.casefold() and "[PII_" in again, again
 
+# placeholders already in the text are never replaced again, whole or in part; other hits of the term still are
+tok = app.Session(cfg, [root], FakeGate())
+tok.fetch_lock = Path(tempfile.mkdtemp()) / "nofetch"
+tok.review_hook = lambda item: {"action": "send", "extra": ["[PERSON_1]", "PERSON", "PERSON_1] leitet", "Rudin"]}
+out = tok.read_file("notiz.txt")
+assert out.startswith("[PERSON_1] leitet Projekt Adler."), out
+assert tok.outbox[-1]["replaced"] == 1, tok.outbox
+mixed = app.Session(cfg, [root], FakeGate())
+mixed.pseudo.redact("Adler", [(0, 5, "other_pii")])  # some placeholder exists, then the term occurs in plain text too
+text, k = mixed._mark_extra("[PII_1] und person", ["person"])
+assert k == 1 and text.startswith("[PII_1] und [PII_"), text
+
 # keep it back: the cloud gets a refusal, nothing is logged as sent, web pages stay open
 withheld = app.Session(cfg, [root], FakeGate())
 withheld.fetch_lock = Path(tempfile.mkdtemp()) / "nofetch"
@@ -184,13 +196,13 @@ try:
         with t.runner:
             assert tsession.review_hook == t.runner._review
             # the question: a typo first, then send; the file: show all, a passage that is not there, a placeholder,
-            # then "Projekt Adler" (always replace), then send
-            script[:] = ["x", "s", "v", "e", "Gibt es nicht", "e", "[PERSON_1]", "e", "projekt  adler", "j", "s"]
+            # part of a placeholder, then "Projekt Adler" (always replace), then send
+            script[:] = ["x", "s", "v", "e", "Gibt es nicht", "e", "[PERSON_1]", "e", "PERSON_1] leitet", "e", "projekt  adler", "j", "s"]
             t.run_turn("Wer leitet das Projekt?")
             shown = out_buf.getvalue()
             assert not script, script
             assert "Freigeben, was an die Online-KI geht?" in shown and "Ihre Frage" in shown, shown
-            assert "[PERSON_1] = Roger Rudin" in shown and "steht nicht im Text" in shown and "schon ein Platzhalter" in shown
+            assert "[PERSON_1] = Roger Rudin" in shown and "steht nicht im Text" in shown and shown.count("Platzhalter lassen sich nicht nochmals ersetzen") == 2
             assert "Gesendet, 1 zusätzlich ersetzt: Text aus notiz.txt" in shown, shown
             assert "Adler" not in got["file"] and "[PII_" in got["file"], got
             assert "projekt adler" in [x.casefold() for x in tcfg["private_terms"]], tcfg["private_terms"]

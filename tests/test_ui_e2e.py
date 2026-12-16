@@ -313,6 +313,14 @@ def run_e2e() -> None:
                 assert "Your question" in card.inner_text(), card.inner_text()
                 tok = card.locator(".sent .tok").first
                 assert tok.inner_text() == "[PERSON_1]" and "Urs Tanner" in (tok.get_attribute("title") or "")
+                # a selection that touches the blacked-out placeholder cannot be replaced again
+                page.evaluate("""() => {
+                  const pre = document.querySelector('#thread .review .sent'), tok = pre.querySelector('.tok');
+                  const r = document.createRange(); r.setStart(tok.firstChild, 3); r.setEnd(tok.nextSibling, 5);
+                  getSelection().removeAllRanges(); getSelection().addRange(r);
+                  pre.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+                }""")
+                assert card.locator("[data-mark]").is_disabled() and card.locator("[data-mark]").inner_text() == "Already replaced"
                 # select "Projekt Adler" in the text as a user would, then replace it
                 page.evaluate("""() => {
                   const pre = document.querySelector('#thread .review .sent');
