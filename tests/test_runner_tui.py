@@ -691,10 +691,12 @@ with tempfile.TemporaryDirectory() as wd_m:
         assert "claude-sonnet-5-5-high" in agy_models, agy_models
 
         # ---------------------------------------------------------------------------
-        # 9. Language switching (DE / EN) in TUI, completer, and UI settings
+        # 9. Language switching (DE / EN / FR / IT) in TUI, completer, and UI settings
         # ---------------------------------------------------------------------------
         lang_opts = [c.text for c in comp_m.get_completions(PtDocument("/lang "), None)]
-        assert lang_opts == ["de", "en"], lang_opts
+        assert lang_opts == ["de", "en", "fr", "it"], lang_opts
+        lang_metas = [c.display_meta_text for c in comp_m.get_completions(PtDocument("/lang "), None)]
+        assert lang_metas == ["Deutsch", "English", "Français", "Italiano"], lang_metas
         assert t_m.handle_command("/lang en") is True and t_m.lang == "en"
         buf_en = StringIO()
         t_m.console = Console(file=buf_en, force_terminal=True, width=110)
@@ -706,6 +708,28 @@ with tempfile.TemporaryDirectory() as wd_m:
         assert "Hybrid Mode" in tb_en and "folders" in tb_en, tb_en
         en_out = core.sanitize_terminal(buf_en.getvalue())
         assert "Hybrid Mode" in en_out and "English (en)" in en_out and "Commands" in en_out, en_out
+        # French and Italian: names work as well as codes, and banner, status, help, toolbar and completion follow
+        for code, name, words in (("fr", "français", ("Mode hybride", "Français (fr)", "Commandes", "Langue réglée sur le français")),
+                                  ("it", "Italiano", ("Modalità ibrida", "Italiano (it)", "Comandi", "Lingua impostata su italiano"))):
+            buf_x = StringIO()
+            t_m.console = Console(file=buf_x, force_terminal=True, width=110)
+            assert t_m.handle_command(f"/lang {name}") is True and t_m.lang == code, (name, t_m.lang)
+            t_m.print_banner()
+            assert t_m.handle_command("/status") is True
+            assert t_m.handle_command("/help") is True
+            x_out = core.sanitize_terminal(buf_x.getvalue())
+            for w in words:
+                assert w in x_out, (code, w, x_out)
+            assert tui.i18n.COMMANDS[code]["/quit"] in x_out, (code, x_out)  # /help in the current language
+            ps_x = t_m._build_prompt_session()
+            tb_x = "".join(frag[1] for frag in ps_x.bottom_toolbar().formatted_text) if hasattr(ps_x.bottom_toolbar(), "formatted_text") else str(ps_x.bottom_toolbar())
+            assert tui.i18n.tr(code, "tb_hybrid") in tb_x, tb_x
+            on_metas = [c.display_meta_text for c in comp_m.get_completions(PtDocument("/review "), None)]
+            assert on_metas == [tui.i18n.tr(code, "comp_on"), tui.i18n.tr(code, "comp_off")], on_metas
+        buf_x = StringIO()
+        t_m.console = Console(file=buf_x, force_terminal=True, width=110)
+        assert t_m.handle_command("/lang xx") is True and t_m.lang == "it"  # unknown: nothing changes
+        assert "de, en, fr, it" in core.sanitize_terminal(buf_x.getvalue())
         assert t_m.handle_command("/lang de") is True and t_m.lang == "de"
 
         # UI apply_settings persists valid language and rejects invalid ones
@@ -713,8 +737,10 @@ with tempfile.TemporaryDirectory() as wd_m:
         cfg_lang_path = Path(wd_m) / "config.toml"
         ui.apply_settings(cfg_lang, {"language": "en"}, cfg_lang_path)
         assert cfg_lang["language"] == "en" and 'language = "en"' in cfg_lang_path.read_text()
+        ui.apply_settings(cfg_lang, {"language": "fr"}, cfg_lang_path)
+        assert cfg_lang["language"] == "fr" and 'language = "fr"' in cfg_lang_path.read_text()
         try:
-            ui.apply_settings(cfg_lang, {"language": "fr"}, cfg_lang_path)
+            ui.apply_settings(cfg_lang, {"language": "xx"}, cfg_lang_path)
             raise AssertionError("accepted unsupported language")
         except ValueError:
             pass
@@ -762,6 +788,60 @@ tail_out = core.sanitize_terminal(buf_l.getvalue())
 assert "Zeile 49" in tail_out and "Zeile 0\n" not in tail_out and tail_out.count("Zeile") == 4, tail_out
 assert set(tui.i18n.AUDIT_TOOL["de"]) == set(tui.i18n.AUDIT_TOOL["en"]) and "yellow]" not in str(tui.i18n.STRINGS)
 assert "green]" not in str(tui.i18n.STRINGS)
+
+# i18n: all four languages have every key, the same {placeholders} and the same Rich markup as German
+import string as _string
+from rich.markup import render as _render_markup
+_i18n = tui.i18n
+assert _i18n.LANGS == ("de", "en", "fr", "it") and list(_i18n.LANG_NAMES) == list(_i18n.LANGS)
+_RICH_TAG = _re.compile(r"\[(?:/|/?(?:bold|dim|red|#[0-9A-Fa-f]{6})[^\]]*)\]")
+def _fields(s):
+    return sorted(f for _, f, _, _ in _string.Formatter().parse(s) if f is not None and f != "")
+for _table_name in ("STRINGS", "COMMANDS", "AUDIT_TOOL", "TOKEN_KIND", "FOLDER_NAMES", "LOG_TERMS"):
+    _table = getattr(_i18n, _table_name)
+    assert set(_table) == set(_i18n.LANGS), (_table_name, set(_table))
+    for _lang in _i18n.LANGS:
+        assert set(_table[_lang]) == set(_table["de"]), (_table_name, _lang, set(_table[_lang]) ^ set(_table["de"]))
+        for _key, _de in _table["de"].items():
+            _val = _table[_lang][_key]
+            assert _val.strip() or not _de.strip(), (_table_name, _lang, _key)
+            assert _fields(_val) == _fields(_de), (_table_name, _lang, _key, _fields(_val), _fields(_de))
+            assert sorted(_RICH_TAG.findall(_val)) == sorted(_RICH_TAG.findall(_de)), (_table_name, _lang, _key)
+            if _table_name == "STRINGS":
+                _render_markup(_val.format(**{f: "x" for f in _fields(_val)}))  # the markup parses
+assert list(_i18n.COMMANDS["fr"]) == list(_i18n.COMMANDS["de"]) == list(_i18n.COMMANDS["it"])  # same order in /help
+assert "\u00a0" in _i18n.STRINGS["fr"]["review_not_found"]  # Swiss French guillemets: « text »
+for _alias, _code in (("fr", "fr"), ("Français", "fr"), ("francais", "fr"), ("french", "fr"), ("französisch", "fr"),
+                      ("fr-CH", "fr"), ("fr_FR", "fr"), ("it", "it"), ("italiano", "it"), ("Italian", "it"),
+                      ("italienisch", "it"), ("it-ch", "it"), ("it-IT", "it"), ("en", "en"), ("deutsch", "de")):
+    assert _i18n.normalize_lang(_alias) == _code and _i18n.parse_lang(_alias) == _code, (_alias, _code)
+assert _i18n.normalize_lang("xx") == "de" and _i18n.normalize_lang(None) == "de" and _i18n.parse_lang("xx") is None
+# a string missing in fr or it falls back to English, then German
+_i18n.STRINGS["en"]["_only_en"] = "EN"
+_i18n.STRINGS["de"]["_only_de"] = "DE"
+try:
+    assert _i18n.tr("fr", "_only_en") == "EN" and _i18n.tr("it", "_only_de") == "DE" and _i18n.tr("it", "_nowhere") == "_nowhere"
+finally:
+    del _i18n.STRINGS["en"]["_only_en"], _i18n.STRINGS["de"]["_only_de"]
+assert _i18n.tr("fr", "files_count", n=3) == "3 fichiers" and _i18n.tr("it", "status_lang_val") == "Italiano (it)"
+assert _i18n.review_label("Text aus a.txt", "fr") == "Texte de a.txt" and _i18n.review_label("Ihre Frage", "it") == "La sua domanda"
+assert _i18n.review_label("Ihre Frage", "de") == "Ihre Frage" and _i18n.review_label_en("Ihre Frage") == "Your question"
+assert _i18n.review_label("Text aus b.pdf (ungeprüft, Ausnahmeliste)", "it") == "Testo da b.pdf (non controllato, lista delle eccezioni)"
+assert tui._token_category("[PII_1]", "fr") == "Identifiant/AVS" and tui._token_category("[ZZZ_1]", "it") == "Valore privato"
+# German server log lines become French / Italian in the TUI
+for _lang, _msg, _want in (("fr", "bleibt lokal (Bild): foto.png", "(image) : foto.png"),
+                           ("it", "bleibt lokal (Sperrliste): a.txt", "(lista di blocco): a.txt"),
+                           ("fr", "lokales Modell liest: a.pdf (Seite 2)", "le modèle local lit : a.pdf (page 2)"),
+                           ("it", "lokales Modell unterstützt keine Bilder (bitte ein Vision-Modell wählen)", "IMMAGINI"),
+                           ("fr", "Hinweis: etwas", "REMARQUE"),
+                           ("it", "an Cloud: notiz.txt (2 Stellen ersetzt)", "AL CLOUD")):
+    _line = tui._format_log_line(_msg, lang=_lang)
+    assert _want in _line.plain, (_lang, _msg, _line.plain)
+assert "su mac-mini" in tui._format_log_line("lokales Modell liest: a.txt", lang="it", remote_host="mac-mini.local").plain
+assert "PAS ENVOYÉ AU CLOUD" in tui._format_log_line("bleibt lokal (Bild): x.png", lang="fr", remote_host="box.lan").plain
+assert "Leggi file" in tui._format_tool_header("mcp__veilo__read_file", {"path": "a.txt"}, {}, lang="it").plain
+assert "read_file" in tui._format_tool_header("mcp__veilo__read_file", {"path": "a.txt"}, {}, lang="en").plain
+assert "Datei lesen" in tui._format_tool_header("mcp__veilo__read_file", {"path": "a.txt"}, {}, lang="de").plain
 
 # 8. Review-Fix Regressions: _clean_env, Codex no resume --last, filename/folder protection, /add & /remove with spaces, /cloud last_audit
 os.environ["VEILO_TOKEN"] = "tok-secret"

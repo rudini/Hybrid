@@ -224,6 +224,43 @@ try:
             t.handle_command("/status")
             assert "Freigabe vor dem Senden" in out_buf.getvalue()
         assert tsession.review_hook is None
+
+    # French and Italian: the same panel, prompt and answers in the user's language; the keys stay s / e / n / a / v
+    for code, words in (("fr", ("Valider ce qui part vers l’IA en ligne ?", "Votre question", "Veuillez saisir s, e, n, a ou v.",
+                                "Envoyé : Votre question", "Envoyé, 1 remplacé(s) en plus : Texte de notiz.txt",
+                                "ne figure pas dans le texte", "Marqueurs")),
+                        ("it", ("Approvare ciò che va all’IA online?", "La sua domanda", "Digiti s, e, n, a o v.",
+                                "Inviato: La sua domanda", "Inviato, 1 sostituiti in aggiunta: Testo da notiz.txt",
+                                "non è nel testo", "Segnaposto"))):
+        with tempfile.TemporaryDirectory() as wd:
+            lcfg = {**core.DEFAULTS, **cfg, "language": code, "private_terms": []}
+            lsession = app.Session(lcfg, [root], FakeGate())
+            lbuf = StringIO()
+            lt = tui.TuiApp(lcfg, lsession, FakeGate(), "http://127.0.0.1:9/mcp", wd,
+                            console=Console(file=lbuf, width=140, force_terminal=False, color_system=None))
+            lgot = {}
+
+            def lang_cloud(c, prompt, url, workdir, sid, first, lock=None, _s=lsession, _g=lgot):
+                _g["file"] = _s.read_file("notiz.txt")
+                return ["sh", "-c", "printf 'fertig'"]
+
+            app.cloud_command = lang_cloud
+            # question: a typo, then send; file: a missing passage, then "Projekt Adler" with "always" = the language's yes
+            yes = {"fr": "oui", "it": "sì"}[code]
+            lscript = ["?", "s", "e", "Gibt es nicht", "e", "projekt adler", yes, "s"]
+            prompts: list[str] = []
+            lt._ask = lambda prompt, _q=lscript: prompts.append(prompt) or _q.pop(0)
+            with lt.runner:
+                lt.run_turn("Wer leitet das Projekt?")
+            shown = lbuf.getvalue()
+            assert not lscript, (code, lscript)
+            for w in words:
+                assert w in shown, (code, w, shown)
+            assert "Adler" not in lgot["file"], lgot
+            assert prompts[0] == tui.i18n.tr(code, "review_prompt"), prompts
+            assert {"fr": "[bold]s[/] envoyer", "it": "[bold]s[/] invia"}[code] in prompts[0], prompts
+            assert {"fr": "[o/N]", "it": "[s/N]"}[code] in prompts[-2], prompts  # "always replace?" in the language
+            assert "projekt adler" in [x.casefold() for x in lcfg["private_terms"]], (code, lcfg["private_terms"])
 finally:
     app.cloud_command, core.CONFIG_PATH = orig_cloud_cmd, orig_cfg_path
 

@@ -58,7 +58,7 @@ DEFAULTS = {
     "allowed_folders": [],  # extra folders the UI suggests as tiles (Desktop, Documents, Downloads always)
     "strict_privacy": False,  # when True, also block WebSearch once file contents entered the conversation
     "review_outgoing": False,  # when True, the app shows each text before it goes to the cloud: send, replace more, or keep back
-    "language": "de",  # UI/TUI language: "de" (Deutsch) | "en" (English)
+    "language": "de",  # UI/TUI language: "de" (Deutsch) | "en" (English) | "fr" (Français) | "it" (Italiano)
     "local_builtin": "",  # repo of a smaller built-in model the user chose; "" = the recommended (largest that fits)
     "local_mode": "network",  # "network": the server at local_url | "builtin": an MLX model veilo downloads and runs here
     "private_terms": [],  # terms always replaced (client names, code names) in all checked text; 4+ characters
