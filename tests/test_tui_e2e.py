@@ -233,9 +233,12 @@ fr_driver = DRIVER_TEMPLATE.replace('"allowed_folders": [],', '"allowed_folders"
 assert fr_driver != DRIVER_TEMPLATE
 code, raw, clean = run_pty_session(fr_driver, [
     ("❯", "/status\r"),
-    ("Français (fr)", "/lang italiano\r"),
-    ("Lingua impostata su italiano", "/local\r"),
-    ("Modalità privata attiva", "\x1b[Z"),  # Shift+Tab -> back to modalità ibrida
+    ("Français (fr)", ""),
+    ("❯", "/lang italiano\r"),  # wait for the prompt: typing while /status still prints can be lost (macOS)
+    ("Lingua impostata su italiano", ""),
+    ("❯", "/local\r"),
+    ("Modalità privata attiva", ""),
+    ("❯", "\x1b[Z"),  # Shift+Tab -> back to modalità ibrida
     ("Modalità ibrida", "/quit\r"),
 ])
 assert code == 0, f"Expected exit 0, got {code}\n{clean}"
