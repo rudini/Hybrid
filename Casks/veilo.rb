@@ -28,22 +28,22 @@ cask "veilo" do
         writable_base:  :appdir
   end
 
+  # ~/.hybrid, ~/.config/hybrid and local.hybrid.app: left by versions up to 0.1.3, before the rename to Veilo
   zap trash: [
-    "~/.config/veilo",
-    "~/.veilo",
-    "~/Library/Caches/local.veilo.app",
-    "~/Library/HTTPStorages/local.veilo.app",
-    "~/Library/Preferences/local.veilo.app.plist",
-    "~/Library/Saved Application State/local.veilo.app.savedState",
-    "~/Library/WebKit/local.veilo.app",
-    # from versions up to 0.1.3, when the project was still called hybrid
     "~/.config/hybrid",
+    "~/.config/veilo",
     "~/.hybrid",
+    "~/.veilo",
     "~/Library/Caches/local.hybrid.app",
+    "~/Library/Caches/local.veilo.app",
     "~/Library/HTTPStorages/local.hybrid.app",
+    "~/Library/HTTPStorages/local.veilo.app",
     "~/Library/Preferences/local.hybrid.app.plist",
+    "~/Library/Preferences/local.veilo.app.plist",
     "~/Library/Saved Application State/local.hybrid.app.savedState",
+    "~/Library/Saved Application State/local.veilo.app.savedState",
     "~/Library/WebKit/local.hybrid.app",
+    "~/Library/WebKit/local.veilo.app",
   ]
 
   caveats <<~EOS
