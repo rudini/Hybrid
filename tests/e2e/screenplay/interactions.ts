@@ -61,6 +61,34 @@ export const Press = {
 export const Select = {
 	option: (value: string) => ({
 		from: (target: Target) => on(target, (element) => element.selectOption(value))
+	}),
+	/** A passage of the text as a person selects it with the mouse, also across highlighted parts */
+	text: (text: string) => ({
+		in: (target: Target) =>
+			on(target, (element) =>
+				element.evaluate((root, wanted) => {
+					const nodes: Text[] = [];
+					const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+					for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
+					const all = nodes.map((n) => n.data).join('');
+					const start = all.indexOf(wanted);
+					if (start < 0) throw new Error(`«${wanted}» steht nicht im Text: ${all}`);
+					const at = (offset: number, end: boolean): [Text, number] => {
+						let seen = 0;
+						for (const n of nodes) {
+							if (offset < seen + n.data.length || (end && offset === seen + n.data.length)) return [n, offset - seen];
+							seen += n.data.length;
+						}
+						return [nodes[nodes.length - 1], nodes[nodes.length - 1].data.length];
+					};
+					const range = document.createRange();
+					range.setStart(...at(start, false));
+					range.setEnd(...at(start + wanted.length, true));
+					getSelection()?.removeAllRanges();
+					getSelection()?.addRange(range);
+					root.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+				}, text)
+			)
 	})
 };
 

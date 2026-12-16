@@ -1492,9 +1492,15 @@ class Session:
     def _mark_extra(self, text: str, terms: list[str]) -> tuple[str, int]:
         """Replace terms the user marked in a text about to be sent; they stay known for the rest of the conversation."""
         spans = []
+        # placeholders already in the text stay as they are: a passage that touches one is not replaced again
+        tokens = [(m.start(), m.end()) for m in _TOKEN_RE.finditer(text)]
         for term in terms:
             # a selection across a line break comes as one space: match any whitespace there
             for m in re.finditer(r"\s+".join(map(re.escape, term.split())), text, re.IGNORECASE):
+                if any(a < m.end() and m.start() < b for a, b in tokens):
+                    continue
+                if any(a < m.end() and m.start() < b for a, b, _ in spans):
+                    continue
                 spans.append((m.start(), m.end(), "other_pii"))
         if not spans:
             return text, 0
