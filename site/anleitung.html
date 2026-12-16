@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veilo Anleitung</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="description" content="Benutzerhandbuch für Veilo: Installation, Fragen stellen, Nur lokal, Freigabe vor dem Senden, Protokoll, Einstellungen und Terminal-Befehle.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* Veilo user manual: same paper-on-desk look as the marketing page, set as a long document with a contents column. */
+  :root {
+    color-scheme: light;
+    --desk: #E9ECEF; --sheet: #FFFFFF; --ink: #15191E; --muted: #55606B;
+    --line: rgba(21,25,30,.16); --mark: #FFE566; --safe: #0B6B43; --safe-soft: #DDEFE4;
+    --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+    --body: "IBM Plex Sans", -apple-system, "Segoe UI", Arial, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    --wrap: 1120px; --gut: clamp(16px, 4vw, 40px);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 76px; }
+  body { margin: 0; background: var(--desk); color: var(--ink); font: 400 17px/1.6 var(--body); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 var(--gut); }
+  mark { background: var(--mark); color: inherit; padding: 0 .12em; border-radius: 2px; }
+  .tok { font: 500 .86em var(--mono); background: var(--ink); color: #fff; padding: .1em .4em; border-radius: 3px; white-space: nowrap; }
+  code, kbd { font: 500 .88em var(--mono); background: rgba(21,25,30,.07); padding: .08em .35em; border-radius: 3px; }
+  kbd { border: 1px solid var(--line); border-bottom-width: 2px; background: var(--sheet); }
+
+  .nav { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--desk) 88%, transparent);
+         backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .nav .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
+  .brand { display: inline-flex; align-items: center; gap: 9px; font: 700 21px var(--display); font-stretch: 90%; text-decoration: none; margin-right: auto; }
+  .eyes { width: 28px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .eyes .pupil { fill: currentColor; stroke: none; }
+  .nav a.link { font-size: 15.5px; text-decoration: none; color: var(--muted); }
+  .nav a.link:hover, .nav a.link[aria-current] { color: var(--ink); }
+
+  header.title { padding: clamp(40px, 7vw, 80px) 0 28px; }
+  h1, h2 { font-family: var(--display); font-stretch: 82%; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; margin: 0; }
+  h1 { font-size: clamp(40px, 6vw, 72px); line-height: 1; }
+  header.title p { font-size: clamp(18px, 1.6vw, 21px); max-width: 60ch; color: var(--muted); margin: 16px 0 0; }
+
+  .doc { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 48px; align-items: start; padding-bottom: 80px; }
+  .toc { position: sticky; top: 84px; font-size: 15px; max-height: calc(100vh - 100px); overflow: auto; }
+  .toc h2 { font: 600 13px var(--body); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 8px; }
+  .toc ol { margin: 0; padding: 0; list-style: none; counter-reset: t; display: grid; gap: 2px; }
+  .toc li { counter-increment: t; }
+  .toc a { display: block; text-decoration: none; color: var(--muted); padding: 3px 0 3px 12px; border-left: 2px solid transparent; }
+  .toc a::before { content: counter(t) ". "; }
+  .toc a:hover { color: var(--ink); }
+  .toc a.on { color: var(--ink); border-left-color: var(--ink); }
+
+  .sheet { background: var(--sheet); border: 1px solid var(--line); border-radius: 8px; padding: clamp(22px, 4vw, 56px); }
+  .sheet section { counter-increment: s; }
+  .sheet section + section { margin-top: 56px; padding-top: 40px; border-top: 1px solid var(--line); }
+  .sheet h2 { font-size: clamp(28px, 3.4vw, 40px); line-height: 1.05; margin-bottom: 18px; }
+  .sheet h2::before { content: counter(s) " "; color: var(--muted); font-weight: 500; }
+  .sheet h3 { font: 600 19px/1.3 var(--body); margin: 28px 0 8px; }
+  .sheet p, .sheet ul, .sheet ol, .sheet table, .sheet pre, .sheet .note { margin: 0 0 14px; max-width: 72ch; }
+  .sheet ul, .sheet ol { padding-left: 1.3em; }
+  .sheet li + li { margin-top: 4px; }
+  .sheet pre { background: #15191E; color: #ECEEF0; border-radius: 6px; padding: 14px 16px; overflow-x: auto; font: 400 14.5px/1.7 var(--mono); max-width: none; }
+  .sheet pre code { background: none; padding: 0; color: inherit; font: inherit; }
+  .sheet pre .p { color: var(--mark); user-select: none; }
+  .sheet pre .c { color: #9AA3AD; }
+  table { border-collapse: collapse; width: 100%; font-size: 15.5px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); }
+  th { font-weight: 600; }
+  td:first-child { white-space: nowrap; }
+  .tablewrap { overflow-x: auto; max-width: 72ch; margin-bottom: 14px; }
+  .tablewrap table { margin: 0; }
+  .note { border-left: 3px solid var(--safe); background: var(--safe-soft); padding: 12px 16px; border-radius: 0 6px 6px 0; }
+  .note.warn { border-left-color: #8A6100; background: #FFF4CC; }
+  .note p:last-child { margin: 0; }
+  .keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0 0 14px; }
+  .keys dt { font-weight: 600; }
+  .keys dd { margin: 0; }
+
+  footer { border-top: 1px solid var(--line); padding: 22px 0 40px; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 28px; justify-content: space-between; font-size: 15px; color: var(--muted); }
+
+  @media (max-width: 900px) {
+    .doc { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+    .toc { position: static; max-height: none; background: var(--sheet); border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; }
+    .nav a.link.opt { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Veilo, zur Startseite">
+      <svg class="eyes" viewBox="0 0 30 26" aria-hidden="true"><rect x="3" y="3" width="24" height="16" rx="4.5"/><circle class="pupil" cx="11.5" cy="11" r="1.9"/><circle class="pupil" cx="18.5" cy="11" r="1.9"/><path d="M7 23.5h16"/></svg>
+      Veilo
+    </a>
+    <a class="link opt" href="./#weg">So funktioniert es</a>
+    <a class="link" href="anleitung.html" aria-current="page">Anleitung</a>
+    <a class="link opt" href="https://github.com/rudini/Hybrid">GitHub</a>
+  </div>
+</header>
+
+<main id="top">
+  <header class="title wrap">
+    <h1>Anleitung</h1>
+    <p>Alles, was Sie für die Arbeit mit Veilo wissen müssen: von der Installation über die erste Frage bis zu den Einstellungen, mit denen Sie selbst bestimmen, was Ihren Mac verlässt.</p>
+  </header>
+
+  <div class="wrap doc">
+    <nav class="toc" aria-label="Inhalt">
+      <h2>Inhalt</h2>
+      <ol>
+        <li><a href="#installieren">Installieren</a></li>
+        <li><a href="#erster-start">Erster Start</a></li>
+        <li><a href="#oberflaechen">Die drei Oberflächen</a></li>
+        <li><a href="#fragen">Eine Frage stellen</a></li>
+        <li><a href="#antwort">Die Antwort lesen</a></li>
+        <li><a href="#nur-lokal">Nur lokal</a></li>
+        <li><a href="#freigabe">Freigabe vor dem Senden</a></li>
+        <li><a href="#begriffe">Begriffe und Ordner schützen</a></li>
+        <li><a href="#protokoll">Protokoll</a></li>
+        <li><a href="#verlauf">Verlauf</a></li>
+        <li><a href="#web">Web und strikter Modus</a></li>
+        <li><a href="#tools">Tools und Skills</a></li>
+        <li><a href="#lokales-modell">Lokales Modell</a></li>
+        <li><a href="#terminal">Befehle im Terminal</a></li>
+        <li><a href="#dateien">Wo Daten liegen</a></li>
+        <li><a href="#aktualisieren">Aktualisieren und entfernen</a></li>
+        <li><a href="#grenzen">Grenzen</a></li>
+      </ol>
+    </nav>
+
+    <article class="sheet">
+
+      <section id="installieren">
+        <h2>Installieren</h2>
+        <p>Sie brauchen:</p>
+        <ul>
+          <li>einen Mac mit Apple Silicon (M1 oder neuer) und macOS 13 oder neuer,</li>
+          <li><a href="https://brew.sh">Homebrew</a>,</li>
+          <li>eine Online-KI als Programm im Terminal, angemeldet. Empfohlen ist <a href="https://claude.com/claude-code">Claude Code</a> (<code>claude</code>). Codex, OpenCode und Antigravity gehen auch, sind aber experimentell.</li>
+        </ul>
+        <p>Öffnen Sie das Terminal und geben Sie ein:</p>
+<pre><code><span class="p">$ </span>brew tap rudini/hybrid https://github.com/rudini/Hybrid
+<span class="p">$ </span>brew trust rudini/hybrid
+<span class="p">$ </span>brew install --cask rudini/hybrid/veilo</code></pre>
+        <p>Danach liegt <b>Veilo</b> im Ordner «Programme», und im Terminal steht der Befehl <code>veilo</code> bereit. Wer nur den Befehl ohne App möchte: <code>brew install rudini/hybrid/veilo</code>.</p>
+        <div class="note warn"><p>Die App ist noch nicht mit einer Apple Developer ID signiert. Homebrew entfernt die Download-Quarantäne, damit macOS sie trotzdem öffnet.</p></div>
+      </section>
+
+      <section id="erster-start">
+        <h2>Erster Start</h2>
+        <ol>
+          <li><b>Veilo öffnen</b>, aus dem Dock, dem Launchpad oder mit <code>open -a Veilo</code>.</li>
+          <li><b>Lokales Modell wählen.</b> Unten links in der Seitenleiste steht, ob das lokale Modell bereit ist. Ein Klick darauf öffnet die Einstellungen. Unter «Lokales Modell» wählen Sie «Auf diesem Mac (eingebaut)». Veilo schlägt das grösste Modell vor, das zu Ihrem Arbeitsspeicher passt, und lädt es einmal herunter (je nach Modell 2 bis 70 GB). Mehr dazu unter <a href="#lokales-modell">Lokales Modell</a>.</li>
+          <li><b>Online-KI anmelden.</b> Unter «Online-KI» wählen Sie den Dienst, empfohlen Claude. Ist er nicht angemeldet, hilft «Neu anmelden».</li>
+          <li><b>Ordner verbinden.</b> Unter dem Eingabefeld öffnet «Ordner» die Liste. Veilo liest nur Ordner, die Sie hier verbinden, und sonst nichts auf Ihrem Mac. Verweigert macOS den Zugriff, erlauben Sie ihn unter Systemeinstellungen › Datenschutz &amp; Sicherheit › Dateien und Ordner.</li>
+        </ol>
+        <p>Beim allerersten Aufruf lädt Veilo zusätzlich die Prüfung (Privacy Gate) von Hugging Face. Das dauert einmal etwas länger.</p>
+      </section>
+
+      <section id="oberflaechen">
+        <h2>Die drei Oberflächen</h2>
+        <p>Alle drei arbeiten mit derselben Prüfung, demselben Protokoll, denselben Einstellungen und demselben Schalter «Nur lokal». Was Sie in einer Oberfläche einstellen, gilt auch in den anderen.</p>
+        <div class="tablewrap"><table>
+          <thead><tr><th>Oberfläche</th><th>Start</th><th>Geeignet für</th></tr></thead>
+          <tbody>
+            <tr><td>Mac-App</td><td><code>open -a Veilo</code></td><td>die tägliche Arbeit; Dateien ziehen Sie direkt ins Fenster</td></tr>
+            <tr><td>Browser</td><td><code>veilo --ui</code></td><td>dieselbe Oberfläche in Safari, Chrome oder Firefox, nur auf Ihrem Mac unter 127.0.0.1 erreichbar</td></tr>
+            <tr><td>Terminal</td><td><code>veilo --tui</code></td><td>alle, die ohnehin im Terminal arbeiten (siehe <a href="#terminal">Befehle im Terminal</a>)</td></tr>
+          </tbody>
+        </table></div>
+        <p>Eine einzelne Frage ohne Oberfläche: <code>veilo "Fasse Vertrag.pdf zusammen"</code>. Mit <code>veilo --local "…"</code> beantwortet sie allein das lokale Modell.</p>
+      </section>
+
+      <section id="fragen">
+        <h2>Eine Frage stellen</h2>
+        <p>Schreiben Sie Ihre Frage ins Eingabefeld und drücken Sie Enter. Die Online-KI plant die Arbeit, das Modell auf Ihrem Mac liest die Dateien. Die Knöpfe unter dem Eingabefeld:</p>
+        <dl class="keys">
+          <dt>Ordner</dt><dd>Ordner verbinden oder trennen. Gilt für alle Gespräche, bis Sie ihn trennen.</dd>
+          <dt>Zusammenfassen</dt><dd>Beginnt eine Frage, die eine Datei oder einen Ordner zusammenfasst.</dd>
+          <dt>Web</dt><dd>Beginnt eine Frage für die Websuche.</dd>
+          <dt>Nur lokal</dt><dd>Schaltet auf das lokale Modell um, siehe <a href="#nur-lokal">Nur lokal</a>.</dd>
+          <dt>Anhang</dt><dd>Fügt eine Datei nur für dieses Gespräch hinzu. Sie können sie auch einfach ins Fenster ziehen.</dd>
+        </dl>
+        <p>Veilo liest PDF, Word, Excel, Text, Scans und Fotos von Belegen. «Neues Gespräch» oben beginnt von vorn: Die Platzhalter werden dann neu vergeben.</p>
+        <h3>Was dabei geschieht</h3>
+        <ol>
+          <li><b>Lokal gelesen.</b> Die Online-KI hat keinen eigenen Zugriff auf Ihre Dateien. Sie bittet Veilo, eine Datei zu lesen, und das lokale Modell liest sie.</li>
+          <li><b>Geprüft.</b> Bevor Text den Mac verlässt, sucht Veilo darin nach Namen, Firmen, Adressen, AHV-Nummern, IBAN, Kreditkarten und ähnlichem und ersetzt sie durch Platzhalter wie <span class="tok">[PERSON_1]</span>. Dateien mit besonders heiklen Funden gibt Veilo gar nicht weiter; die Online-KI bekommt dann nur eine geprüfte Zusammenfassung des lokalen Modells.</li>
+          <li><b>Nur Platzhalter.</b> Die Online-KI arbeitet mit <span class="tok">[PERSON_1]</span> und <span class="tok">[IBAN_1]</span>.</li>
+          <li><b>Wieder eingesetzt.</b> In der Antwort setzt Veilo die echten Werte wieder ein.</li>
+        </ol>
+      </section>
+
+      <section id="antwort">
+        <h2>Die Antwort lesen</h2>
+        <p>Werte, die Veilo ersetzt und für Sie wieder eingesetzt hat, sind <mark>gelb markiert</mark>. Was gelb ist, hat die Online-KI nie gesehen. Zeigen Sie mit der Maus darauf, sehen Sie den Platzhalter.</p>
+        <p>Jede Antwort hat drei Reiter:</p>
+        <dl class="keys">
+          <dt>Antwort</dt><dd>die Antwort selbst, mit «Kopieren».</dd>
+          <dt>Quellen</dt><dd>die Webseiten und Dateien, auf die sich die Antwort stützt.</dd>
+          <dt>Schritte</dt><dd>was Veilo der Reihe nach getan hat: welche Datei gelesen, was gesucht, was geprüft.</dd>
+        </dl>
+        <h3>Der Datenschutz-Kasten</h3>
+        <p>Unter jeder Antwort steht ein Kasten mit dem Schild-Symbol. Aufgeklappt zeigt er:</p>
+        <ul>
+          <li>welche Dateien Ihren Mac nicht verlassen haben und welche als geprüfter Text hinausgingen,</li>
+          <li>die erkannten privaten Werte mit Platzhalter und Fundort,</li>
+          <li>unter «Was genau an die Cloud ging» jeden gesendeten Text Wort für Wort, auf Wunsch als Textdatei gespeichert,</li>
+          <li>das Protokoll dieser einen Antwort.</li>
+        </ul>
+        <p>Hat Veilo einen Namen aus Ihrer Frage ersetzt, den Sie bewusst suchen wollen, etwa eine öffentliche Person für eine Web-Recherche, klicken Sie dort auf «Nicht ersetzen». Der Name geht dann künftig so, wie Sie ihn tippen, an die Online-KI. Rückgängig machen können Sie das in den Einstellungen unter «Freigegebene Namen».</p>
+      </section>
+
+      <section id="nur-lokal">
+        <h2>Nur lokal</h2>
+        <p>Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: Schalten Sie «Nur lokal» ein. Dann antwortet allein das Modell auf Ihrem Mac. An die Online-KI geht <b>nichts</b>, auch keine Platzhalter.</p>
+        <ul>
+          <li>App und Browser: der Knopf «Nur lokal» mit dem Schloss unter dem Eingabefeld.</li>
+          <li>Terminal: <kbd>Shift</kbd>+<kbd>Tab</kbd>, oder <code>/local</code> und zurück mit <code>/hybrid</code>.</li>
+          <li>Einzelne Frage: <code>veilo --local "…"</code>.</li>
+        </ul>
+        <p>Das lokale Modell ist langsamer und kann nicht im Web suchen. Für Fragen, bei denen Sie kein Risiko eingehen wollen, ist es trotzdem der sicherste Weg.</p>
+      </section>
+
+      <section id="freigabe">
+        <h2>Freigabe vor dem Senden</h2>
+        <p>Die automatische Prüfung findet viel, aber nicht alles. Wenn Sie selbst sehen wollen, was hinausgeht, schalten Sie die Freigabe ein. Dann geht kein Text an die Online-KI, bevor Sie ihn freigegeben haben.</p>
+        <ul>
+          <li>App und Browser: Einstellungen › «Freigabe vor dem Senden» › «Jeden Text zeigen, bevor er an die Online-KI geht».</li>
+          <li>Terminal: <code>/review on</code> für dieses Gespräch, <code>/review on --save</code> dauerhaft, <code>/review off</code> zum Ausschalten.</li>
+          <li>In der Konfiguration: <code>review_outgoing = true</code>.</li>
+        </ul>
+        <h3>In der App und im Browser</h3>
+        <p>Vor jedem Text erscheint eine Karte. Sie zeigt den Text genau so, wie die Online-KI ihn bekäme: Platzhalter schwarz, alles andere so, wie es dasteht. Zeigen Sie auf einen Platzhalter, sehen Sie den echten Wert.</p>
+        <ol>
+          <li>Steht noch etwas Privates im Text, markieren Sie es mit der Maus und klicken auf «… ersetzen». Es erscheint als Chip. Kreuzen Sie «immer ersetzen» an, wird der Begriff auch in allen späteren Gesprächen ersetzt.</li>
+          <li>Dann wählen Sie «Senden» oder «Nicht senden».</li>
+          <li>«In diesem Gespräch nicht mehr fragen» sendet ab jetzt ohne Karte, bis zum nächsten Gespräch.</li>
+        </ol>
+        <h3>Im Terminal</h3>
+        <p>Veilo zeigt den Text in einem Kasten, darunter die Liste der Platzhalter mit ihren echten Werten. Lange Texte sind nach 3000 Zeichen gekürzt. Dann tippen Sie:</p>
+        <dl class="keys">
+          <dt><kbd>s</kbd></dt><dd>senden</dd>
+          <dt><kbd>e</kbd></dt><dd>eine weitere Stelle ersetzen: Sie tippen sie ein, Gross- und Kleinschreibung sind egal. Ab 4 Zeichen fragt Veilo, ob der Begriff immer ersetzt werden soll.</dd>
+          <dt><kbd>n</kbd></dt><dd>nicht senden</dd>
+          <dt><kbd>a</kbd></dt><dd>senden und in diesem Gespräch nicht mehr fragen</dd>
+          <dt><kbd>v</kbd></dt><dd>den ganzen Text zeigen</dd>
+        </dl>
+        <p><kbd>Ctrl</kbd>+<kbd>C</kbd> oder eine unbekannte Eingabe sendet nichts.</p>
+        <h3>Gut zu wissen</h3>
+        <ul>
+          <li>Halten Sie einen Text zurück, arbeitet die Online-KI ohne ihn weiter oder sagt, dass ihr etwas fehlt. Wenn Sie Ihre Frage selbst zurückhalten, endet der Gesprächszug.</li>
+          <li>Ein Text, den niemand innert 25 Minuten freigibt, bleibt auf dem Mac.</li>
+          <li>Zurückgehaltene Texte stehen im Protokoll als «von Ihnen zurückgehalten».</li>
+          <li>Die Freigabe gilt für Texte an die Online-KI: Ihre Frage, Dateiinhalte, Antworten des lokalen Modells und Ergebnisse von Tools. Listen von Tools und Skills sind keine Daten von Ihnen und gehen ohne Rückfrage hinaus.</li>
+          <li>Was die Online-KI selbst an einen entfernten Tool-Server schickt, siehe <a href="#tools">Tools und Skills</a>.</li>
+        </ul>
+      </section>
+
+      <section id="begriffe">
+        <h2>Begriffe und Ordner schützen</h2>
+        <h3>Immer ersetzen</h3>
+        <p>Kundennamen, Projekte, Codenamen: Was die automatische Prüfung nicht als privat erkennt, tragen Sie in den Einstellungen unter «Immer ersetzen (eigene Begriffe)» ein. Veilo ersetzt diese Begriffe in allem, was an die Online-KI geht. Mindestens 4 Buchstaben oder Ziffern. In der Konfiguration heisst die Liste <code>private_terms</code>.</p>
+        <h3>Freigegebene Namen</h3>
+        <p>Namen, die Sie mit «Nicht ersetzen» freigegeben haben, stehen unter «Freigegebene Namen». Dort nehmen Sie eine Freigabe auch zurück (<code>public_names</code>).</p>
+        <h3>Gesperrte und ausgenommene Dateien</h3>
+        <p>Zwei Listen gibt es nur in der Datei <code>config.toml</code> (siehe <a href="#dateien">Wo Daten liegen</a>). Die Einstellungen zeigen unter «Erweitert» an, wie viele Muster aktiv sind:</p>
+        <ul>
+          <li><code>always_local</code>: Dateien, die immer auf dem Mac bleiben und nur im Modus «Nur lokal» gelesen werden, z. B. <code>["*/Lohn/*"]</code>.</li>
+          <li><code>upload_anyway</code>: Dateien, die ungeprüft an die Online-KI gehen dürfen, etwa öffentliche Unterlagen. Ihre eigenen Begriffe werden trotzdem ersetzt.</li>
+        </ul>
+      </section>
+
+      <section id="protokoll">
+        <h2>Protokoll</h2>
+        <p>Jeder Text, der an die Online-KI, eine Suchmaschine, eine Webseite oder einen entfernten Tool-Server ging, steht im Protokoll: mit Zeit, Ziel, Zeichenzahl und der Anzahl ersetzter Werte. Ebenso jede Datei, die das lokale Modell auf einem anderen Gerät gelesen hat, und jeder Text, den Sie zurückgehalten haben.</p>
+        <ul>
+          <li>App und Browser: «Protokoll» in der Seitenleiste. Dort können Sie es auch leeren.</li>
+          <li>Terminal: <code>/audit</code> (die letzten Einträge), <code>/audit turn</code> (nur der letzte Gesprächszug), <code>/audit 50</code>, <code>/audit clear yes</code>. Den genauen Wortlaut zeigt <code>/outbox</code>.</li>
+          <li>Als Datei: <code>~/.veilo/audit.jsonl</code>.</li>
+        </ul>
+        <p>Das Protokoll wird immer geführt, auch wenn der Verlauf aus ist. Einträge, die älter sind als die Aufbewahrungsdauer des Verlaufs (standardmässig 90 Tage), werden entfernt.</p>
+      </section>
+
+      <section id="verlauf">
+        <h2>Verlauf</h2>
+        <p>Der Verlauf ist standardmässig aus. Schalten Sie ihn in den Einstellungen unter «Verlauf» ein, speichert Veilo Ihre Gespräche <b>nur auf Ihrem Mac</b>, mit den echten Werten. Nach 90 Tagen werden sie gelöscht (<code>history_days</code>). Gespräche mit «Nur lokal» speichert Veilo nur, wenn Sie das zusätzlich ankreuzen.</p>
+        <p>Frühere Gespräche finden Sie in der Seitenleiste, im Terminal mit <code>/history</code> (fortsetzen mit <code>/history 1</code>). Der Online-Dienst behält seine eigenen Sitzungsdaten nach seinen Regeln.</p>
+      </section>
+
+      <section id="web">
+        <h2>Web und strikter Modus</h2>
+        <p>Die Online-KI darf im Web suchen und nennt ihre Quellen. Was sie in die Suchmaschine schreibt, steht im Protokoll.</p>
+        <p>Sobald Dateiinhalte im Gespräch sind, öffnet Claude keine Webseiten mehr. So kann die Online-KI Inhalte aus Ihren Dateien nicht in eine Webadresse packen. Die Websuche bleibt erlaubt.</p>
+        <p>Der <b>strikte Modus</b> sperrt dann auch die Websuche: Einstellungen › «Strikter Modus», im Terminal <code>/strict</code>, beim Start <code>--strict</code>.</p>
+        <div class="note warn"><p>Codex hat diese Sperre für Webseiten nicht. Antigravity verhält sich wie Claude, OpenCode öffnet nie Webseiten.</p></div>
+      </section>
+
+      <section id="tools">
+        <h2>Tools und Skills</h2>
+        <p>Unter Einstellungen › Erweitert können Sie der Online-KI weitere Werkzeuge und Anleitungen geben.</p>
+        <h3>Tools (MCP-Server)</h3>
+        <p>Ein MCP-Server ist ein Programm, das der Online-KI Werkzeuge anbietet, etwa für Notizen, einen Kalender oder eine Datenbank. Die Online-KI ruft sie über Veilo auf, nie direkt. Es gibt zwei Arten:</p>
+        <ul>
+          <li><b>Lokale Server</b> (<code>"local": true</code>): Sie halten Daten auf diesem Mac und gehen nicht ins Netz. Veilo setzt in die Anfrage die echten Werte statt der Platzhalter ein, damit der Server etwa den richtigen Kunden findet.</li>
+          <li><b>Entfernte Server</b>: alle anderen, typischerweise Dienste im Internet.</li>
+        </ul>
+        <p>Für beide gilt: Das <b>Ergebnis</b>, das zur Online-KI zurückgeht, prüft Veilo wie jeden anderen Text, ersetzt private Werte und fragt Sie, wenn die <a href="#freigabe">Freigabe vor dem Senden</a> an ist.</p>
+        <h3>Anfragen an entfernte Server</h3>
+        <p>Was die Online-KI selbst an einen entfernten Server schickt, geht ohne Rückfrage hinaus, steht aber im Protokoll und im Datenschutz-Kasten der Antwort. Das ist so gewollt:</p>
+        <ul>
+          <li>Die Anfrage stellt die Online-KI zusammen. Sie kennt Ihre privaten Werte nur als Platzhalter wie <span class="tok">[PERSON_1]</span>, und Veilo setzt für entfernte Server keine echten Werte ein. Was hinausgeht, hat die Online-KI also bereits.</li>
+          <li>Sobald in einem Gespräch Dateiinhalte an die Online-KI gegangen sind, sperrt Veilo entfernte Server für den Rest dieses Gesprächs. So kann die KI geteilte Inhalte nicht dorthin weitertragen.</li>
+        </ul>
+        <p>Wer einem Dienst gar nichts anvertrauen will, verbindet ihn nicht oder nutzt «Nur lokal».</p>
+        <h3>Skills</h3>
+        <p>Ein Skill ist eine Anleitung, die die Online-KI bei passenden Aufgaben liest, zum Beispiel «So prüfe ich einen Lohnausweis». Die Zeile <code>description:</code> sagt ihr, wann der Skill passt. Skripte in einem Skill laufen nicht: Die Online-KI hat bei Veilo keine Shell. Skills liegen in <code>~/.config/veilo/skills/</code>.</p>
+      </section>
+
+      <section id="lokales-modell">
+        <h2>Lokales Modell</h2>
+        <p>Das lokale Modell liest Ihre Dateien und beantwortet Fragen im Modus «Nur lokal». Einstellen unter Einstellungen › «Lokales Modell (liest Ihre Dateien)».</p>
+        <h3>Auf diesem Mac (eingebaut)</h3>
+        <p>Veilo lädt ein Qwen-Modell einmal herunter und startet es nur auf Ihrem Mac. Empfohlen ist das grösste, das in rund drei Viertel des Arbeitsspeichers passt:</p>
+        <div class="tablewrap"><table>
+          <thead><tr><th>Modell</th><th>Download</th></tr></thead>
+          <tbody>
+            <tr><td>Qwen3.5 2B</td><td>1.7 GB</td></tr>
+            <tr><td>Qwen3.5 9B</td><td>6.0 GB</td></tr>
+            <tr><td>Qwen3.8 27B</td><td>16.1 GB</td></tr>
+            <tr><td>Qwen3.6 35B-A3B</td><td>20.4 GB</td></tr>
+            <tr><td>Qwen3.5 122B-A10B</td><td>69.6 GB</td></tr>
+          </tbody>
+        </table></div>
+        <h3>Eigener Server</h3>
+        <p>Ein Programm wie LM Studio (<code>http://localhost:1234/v1</code>) oder Ollama (<code>http://localhost:11434/v1</code>). «Verbindung testen» prüft die Adresse. Einen API-Key speichert Veilo getrennt von den übrigen Einstellungen.</p>
+        <div class="note warn"><p>Läuft das Modell auf einem <b>anderen Gerät</b>, liest dieses Gerät Ihre Dateien ungeschwärzt. Veilo verlangt dafür Ihre Bestätigung, zeigt es in der Seitenleiste an und führt jede so gelesene Datei im Protokoll auf. Unverschlüsseltes HTTP ist nur auf diesem Mac oder über Tailscale erlaubt.</p></div>
+      </section>
+
+      <section id="terminal">
+        <h2>Befehle im Terminal</h2>
+        <p>Start mit <code>veilo --tui</code>. Tasten:</p>
+        <dl class="keys">
+          <dt><kbd>Shift</kbd>+<kbd>Tab</kbd></dt><dd>zwischen Cloud mit Schutz und «Nur lokal» wechseln</dd>
+          <dt><kbd>Esc</kbd> dann <kbd>Enter</kbd></dt><dd>neue Zeile in der Frage</dd>
+          <dt><kbd>Esc</kbd> oder <kbd>Ctrl</kbd>+<kbd>C</kbd></dt><dd>laufende Antwort stoppen (zweimal: sofort)</dd>
+        </dl>
+        <div class="tablewrap"><table>
+          <thead><tr><th>Befehl</th><th>Wirkung</th></tr></thead>
+          <tbody>
+            <tr><td><code>/local</code>, <code>/hybrid</code></td><td>nur lokales Modell / wieder Cloud mit Schutz</td></tr>
+            <tr><td><code>/review on|off [--save]</code></td><td>Freigabe vor dem Senden</td></tr>
+            <tr><td><code>/strict</code></td><td>strikter Modus</td></tr>
+            <tr><td><code>/privacy</code></td><td>ersetzte Werte zeigen (<code>/privacy all</code> für das ganze Gespräch)</td></tr>
+            <tr><td><code>/outbox</code></td><td>genauer Wortlaut, der den Mac verliess (<code>/outbox full</code> ungekürzt)</td></tr>
+            <tr><td><code>/audit</code></td><td>Protokoll (<code>/audit turn</code>, <code>/audit 50</code>, <code>/audit clear yes</code>)</td></tr>
+            <tr><td><code>/history</code></td><td>gespeicherte Gespräche (<code>/history 1</code>, <code>/history rm 1 yes</code>, <code>/history clear yes</code>)</td></tr>
+            <tr><td><code>/folders</code>, <code>/add</code>, <code>/remove</code></td><td>Ordner anzeigen, verbinden (<code>/add ~/Documents</code>, ohne Pfad mit Dialog), trennen</td></tr>
+            <tr><td><code>/cloud</code></td><td>Online-KI und Modell wechseln: <code>/cloud claude|codex|opencode|antigravity [modell]</code></td></tr>
+            <tr><td><code>/login</code></td><td>bei der Online-KI anmelden</td></tr>
+            <tr><td><code>/lang de|en</code></td><td>Sprache</td></tr>
+            <tr><td><code>/status</code></td><td>lokales Modell, Anmeldung und aktive Regeln</td></tr>
+            <tr><td><code>/new</code></td><td>neues Gespräch</td></tr>
+            <tr><td><code>/help</code>, <code>/quit</code></td><td>Hilfe, beenden</td></tr>
+          </tbody>
+        </table></div>
+        <h3>Optionen beim Start</h3>
+        <div class="tablewrap"><table>
+          <tbody>
+            <tr><td><code>--dir PFAD</code></td><td>weiteren Ordner verbinden (mehrfach möglich)</td></tr>
+            <tr><td><code>--no-cwd</code></td><td>den aktuellen Ordner nicht verbinden</td></tr>
+            <tr><td><code>--cloud NAME</code>, <code>--model NAME</code></td><td>Online-KI und ihr Modell</td></tr>
+            <tr><td><code>--local</code></td><td>nur lokales Modell</td></tr>
+            <tr><td><code>--strict</code></td><td>strikter Modus</td></tr>
+            <tr><td><code>--lang de|en</code></td><td>Sprache</td></tr>
+            <tr><td><code>--no-open</code></td><td>mit <code>--ui</code>: keinen Browser öffnen, nur die Adresse ausgeben</td></tr>
+          </tbody>
+        </table></div>
+        <p>Ohne <code>--no-cwd</code> ist im Terminal der Ordner verbunden, in dem Sie <code>veilo</code> starten.</p>
+      </section>
+
+      <section id="dateien">
+        <h2>Wo Daten liegen</h2>
+        <div class="tablewrap"><table>
+          <thead><tr><th>Ort</th><th>Inhalt</th></tr></thead>
+          <tbody>
+            <tr><td><code>~/.config/veilo/config.toml</code></td><td>Einstellungen</td></tr>
+            <tr><td><code>~/.config/veilo/.env</code></td><td>API-Key des lokalen Servers (<code>VEILO_LOCAL_API_KEY</code>)</td></tr>
+            <tr><td><code>~/.config/veilo/skills/</code></td><td>Skills</td></tr>
+            <tr><td><code>~/.veilo/audit.jsonl</code></td><td>Protokoll</td></tr>
+            <tr><td><code>~/.veilo/conversations/</code></td><td>Verlauf, nur wenn eingeschaltet</td></tr>
+          </tbody>
+        </table></div>
+        <p>Die Einstellungen und der Key sind nur für Ihr Benutzerkonto lesbar. Die App schreibt <code>config.toml</code> selbst; Sie können die Datei auch von Hand bearbeiten. Unbekannte Einträge lehnt Veilo ab, damit sich kein Tippfehler unbemerkt einschleicht.</p>
+<pre><code><span class="c"># Auszug aus config.toml</span>
+cloud = "claude"
+language = "de"
+review_outgoing = true
+private_terms = ["Projekt Lindwurm"]
+always_local = ["*/Lohn/*"]
+save_history = false</code></pre>
+        <p>Wer von einer Version vor 0.2 kommt: Veilo übernimmt <code>~/.hybrid</code> und <code>~/.config/hybrid</code> beim ersten Start automatisch.</p>
+      </section>
+
+      <section id="aktualisieren">
+        <h2>Aktualisieren und entfernen</h2>
+<pre><code><span class="p">$ </span>brew update && brew upgrade veilo   <span class="c"># neue Version</span>
+<span class="p">$ </span>brew uninstall --zap --cask veilo  <span class="c"># entfernen, samt Einstellungen und Protokoll</span></code></pre>
+        <p>Ohne <code>--zap</code> bleiben Einstellungen, Protokoll und Verlauf erhalten. Die heruntergeladenen Modelle liegen im Cache von Hugging Face unter <code>~/.cache/huggingface</code>.</p>
+      </section>
+
+      <section id="grenzen">
+        <h2>Grenzen</h2>
+        <ul>
+          <li><b>Die Prüfung kann etwas übersehen.</b> Was sie nicht als privat erkennt, geht unverändert an die Online-KI. Darum gibt es «Immer ersetzen», die Freigabe vor dem Senden und «Nur lokal».</li>
+          <li><b>Bekannte Firmennamen bleiben lesbar</b>, wenn Sie sie selbst tippen, sonst fände die Websuche nichts. Ebenso Namen, die Sie freigegeben haben.</li>
+          <li><b>Ein fremdes Gerät liest mit</b>, wenn das lokale Modell nicht auf Ihrem Mac läuft.</li>
+          <li><b>Der Online-Dienst</b> sieht die Platzhalter und alles, was nicht ersetzt wurde, und behält es nach seinen eigenen Regeln.</li>
+        </ul>
+        <p>Für den Datenschutz bleiben Sie verantwortlich. Veilo ist so voreingestellt, dass möglichst wenig Personendaten hinausgehen, ersetzt aber keine rechtliche Prüfung. Mehr dazu auf der <a href="./#details">Startseite</a>.</p>
+        <p>Fehler gefunden oder eine Frage? Schreiben Sie ein <a href="https://github.com/rudini/Hybrid/issues">Issue auf GitHub</a>.</p>
+      </section>
+
+    </article>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span><a href="./">Veilo</a> · Anleitung</span>
+    <span>Ihre Dateien bleiben auf Ihrem Mac.</span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  // highlight the section being read in the contents column
+  const links = [...document.querySelectorAll(".toc a")];
+  const byId = new Map(links.map(a => [a.hash.slice(1), a]));
+  const io = new IntersectionObserver(es => {
+    for (const e of es) if (e.isIntersecting) {
+      links.forEach(a => a.classList.remove("on"));
+      byId.get(e.target.id)?.classList.add("on");
+    }
+  }, { rootMargin: "-20% 0px -70% 0px" });
+  document.querySelectorAll(".sheet section").forEach(s => io.observe(s));
+})();
+</script>
+</body>
+</html>
