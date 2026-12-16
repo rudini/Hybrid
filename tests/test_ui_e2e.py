@@ -282,6 +282,54 @@ def run_e2e() -> None:
                 page.wait_for_selector("#thread .turn", timeout=5000)
                 assert "Urs Tanner" in page.locator("#thread").inner_text()
 
+                # 8. Approve before sending: the question waits in a card; the user marks more, sends, or keeps it back
+                page.locator("aside .gear[data-settings]").click()
+                page.wait_for_selector("#settings[open]", timeout=5000)
+                page.check("input[name='review_outgoing']")
+                page.click("#save")
+                page.wait_for_function("() => !document.getElementById('settings')?.open", timeout=5000)
+                assert cfg["review_outgoing"] is True
+                page.click("#new")
+                page.fill("#q", "What does Urs Tanner plan for Projekt Adler?")
+                page.click("#send")
+                card = page.locator("#thread .turn .review").first
+                card.wait_for(state="visible", timeout=10000)
+                assert "Your question" in card.inner_text(), card.inner_text()
+                tok = card.locator(".sent .tok").first
+                assert tok.inner_text() == "[PERSON_1]" and "Urs Tanner" in (tok.get_attribute("title") or "")
+                # select "Projekt Adler" in the text as a user would, then replace it
+                page.evaluate("""() => {
+                  const pre = document.querySelector('#thread .review .sent');
+                  const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+                  for (let n; (n = walker.nextNode());) {
+                    const i = n.data.indexOf('Projekt Adler');
+                    if (i < 0) continue;
+                    const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 13);
+                    getSelection().removeAllRanges(); getSelection().addRange(r);
+                    pre.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); return;
+                  }
+                  throw new Error('text not found');
+                }""")
+                card.locator("[data-mark]").click()
+                assert card.locator(".sent mark.add").inner_text() == "Projekt Adler"
+                assert "Projekt Adler" in card.locator(".extras").inner_text()
+                page.screenshot(path=str(tmp_path / "review.png"))
+                card.locator("[data-send]").click()
+                page.wait_for_function("() => !document.getElementById('send')?.classList.contains('stop')", timeout=10000)
+                assert "Sent, 1 more replaced" in card.inner_text(), card.inner_text()
+                sent_q = session.outbox[0]["text"]
+                assert "Projekt Adler" not in sent_q and "Urs Tanner" not in sent_q and "[PII_" in sent_q, sent_q
+                # keep the next question back: nothing goes to the cloud
+                page.fill("#q", "Second question about Urs Tanner")
+                page.click("#send")
+                card2 = page.locator("#thread .turn").nth(1).locator(".review")
+                card2.wait_for(state="visible", timeout=10000)
+                card2.locator("[data-withhold]").click()
+                page.wait_for_function("() => !document.getElementById('send')?.classList.contains('stop')", timeout=10000)
+                turn2 = page.locator("#thread .turn").nth(1).inner_text()
+                assert "Not sent" in turn2 and "You kept your question back" in turn2, turn2
+                assert session.outbox == []
+
                 assert not page_errors, f"Uncaught page errors: {page_errors}"
                 assert not console_errors, f"Console errors: {console_errors}"
                 browser.close()

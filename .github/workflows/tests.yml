@@ -42,6 +42,8 @@ jobs:
         run: PYTHONPATH=. python tests/test_agy.py
       - name: Session runner and terminal UI
         run: PYTHONPATH=. python tests/test_runner_tui.py
+      - name: Approve before sending (review_outgoing)
+        run: PYTHONPATH=. python tests/test_review.py
       - name: Terminal UI end to end (driven through a pseudo-terminal)
         run: PYTHONPATH=. python tests/test_tui_e2e.py
       - name: Browser UI end to end (Playwright)

@@ -39,6 +39,11 @@ count and the number of values replaced (`~/.veilo/audit.jsonl`, in the app unde
 
 With **Local only** (`--local`, a switch in the app) only the local model answers; nothing goes to the cloud AI.
 
+With **Approve before sending** (Settings, `review_outgoing = true`) the app and the browser show each text before it
+goes to the cloud AI, exactly as the cloud would get it: placeholders in black, everything else as it stands. You can
+select more text to be replaced (also in all later conversations, if you tick "always replace"), send it, or keep it
+back. A text nobody approves within 25 minutes stays on the Mac. The terminal interface does not ask yet.
+
 ## What Veilo does not promise
 
 - The check is best effort. Whatever it does not recognise as private goes to the cloud AI unchanged.
@@ -160,6 +165,7 @@ local_mode = "network"               # network | builtin
 local_url = "http://localhost:1234/v1"
 local_model = "qwen3.6-35b-a3b-splash"
 strict_privacy = false
+review_outgoing = false              # show each text before it goes to the cloud (app and browser)
 private_terms = ["Project Lindwurm"] # always replaced (clients, code names), 4+ characters
 public_names = []                    # released names, sent to the cloud as typed
 always_local = ["*/Payroll/*"]       # blocked: readable only in Local only mode
