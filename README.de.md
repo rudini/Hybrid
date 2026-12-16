@@ -7,6 +7,8 @@ ein Modell auf dem Mac liest die Dateien, und ein lokaler Privacy Gate entscheid
 Erkannte Namen, AHV-Nummern, Konten und Adressen gehen nur als Platzhalter wie `[PERSON_1]` hinaus; die echten
 Werte setzt Veilo erst in der Antwort wieder ein und markiert sie gelb.
 
+App, Terminal, Webseite und Anleitung gibt es auf Deutsch, Englisch, Französisch und Italienisch.
+
 ![Veilo beantwortet eine Frage zu einem Lohnausweis](docs/veilo_sneak_peek.png)
 
 ## Drei Oberflächen
@@ -126,11 +128,11 @@ Standardmässig ist der aktuelle Ordner verbunden. Wichtige Optionen:
 | `--cloud claude\|codex\|opencode\|antigravity` | Online-KI wählen |
 | `--model NAME` | Modell der Online-KI (OpenCode: `anbieter/modell`) |
 | `--strict` | Websuche sperren, sobald Dateiinhalte im Gespräch sind |
-| `--lang de\|en` | Sprache der Oberfläche |
+| `--lang de\|en\|fr\|it` | Sprache der Oberfläche |
 | `--no-open` | mit `--ui`: nur die Adresse ausgeben, keinen Browser öffnen |
 | `--stop-gate` | den residenten Privacy-Gate-Prozess beenden |
 
-Im Terminal (`--tui`) gibt es `/local`, `/hybrid`, `/strict`, `/review`, `/lang de|en`, `/login`, `/status`, `/help` und `/quit`.
+Im Terminal (`--tui`) gibt es `/local`, `/hybrid`, `/strict`, `/review`, `/lang de|en|fr|it`, `/login`, `/status`, `/help` und `/quit`.
 
 ## Lokales Modell
 
@@ -159,7 +161,7 @@ ein Fehler. Ein Auszug:
 
 ```toml
 cloud = "claude"                     # claude | codex | opencode | antigravity
-language = "de"                      # de | en
+language = "de"                      # de | en | fr | it
 local_mode = "network"               # network | builtin
 local_url = "http://localhost:1234/v1"
 local_model = "qwen3.6-35b-a3b-splash"
@@ -206,7 +208,7 @@ Der API-Key für einen lokalen Server gehört nicht in `config.toml`, sondern in
 | `veilo/tui.py` | Terminal-Oberfläche (Rich und prompt_toolkit) |
 | `veilo/history.py` | lokaler Verlauf |
 | `veilo/agy_hook.py` | Schutz-Hook für Antigravity: nur die veilo-Werkzeuge und Websuche laufen |
-| `veilo/i18n.py` | Texte Deutsch und Englisch |
+| `veilo/i18n.py` | Texte Deutsch, Englisch, Französisch und Italienisch |
 | `macos/` | Swift-Hülle der App, Icon, Build-Skript |
 | `eval/` | Auswertung von Routing und Anonymisierung |
 | `site/` | Marketing-Webseite |

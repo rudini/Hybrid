@@ -1,13 +1,13 @@
 # Veilo
 
-**English** · [Deutsch](README.de.md) · [Website](https://rudini.github.io/Hybrid/) · [Manual](https://rudini.github.io/Hybrid/manual.html)
+**English** · [Deutsch](README.de.md) · [Website](https://rudini.github.io/Hybrid/) · [Manual](https://rudini.github.io/Hybrid/en/manual.html)
 
 Veilo is a Mac app for asking questions about your own documents. A cloud AI plans the work and searches the web,
 a model on your Mac reads the files, and a local Privacy Gate decides what may leave the Mac.
 Detected names, Swiss social security (AHV) numbers, bank accounts and addresses only go out as placeholders such as
 `[PERSON_1]`; Veilo puts the real values back into the answer on your Mac and highlights them in yellow.
 
-The interface is available in German and English.
+The app, the terminal interface, the website and the manual are available in German, English, French and Italian.
 
 ![Veilo answering a question about a Swiss salary statement](docs/veilo_sneak_peek.png)
 
@@ -127,11 +127,11 @@ By default the current folder is connected. Main options:
 | `--cloud claude\|codex\|opencode\|antigravity` | choose the cloud AI |
 | `--model NAME` | cloud AI model (OpenCode: `provider/model`) |
 | `--strict` | block web search once file contents are in the conversation |
-| `--lang de\|en` | interface language |
+| `--lang de\|en\|fr\|it` | interface language |
 | `--no-open` | with `--ui`: print the address, do not open a browser |
 | `--stop-gate` | stop the resident Privacy Gate process |
 
-In the terminal interface (`--tui`) the commands are `/local`, `/hybrid`, `/strict`, `/review`, `/lang de|en`, `/login`,
+In the terminal interface (`--tui`) the commands are `/local`, `/hybrid`, `/strict`, `/review`, `/lang de|en|fr|it`, `/login`,
 `/status`, `/help` and `/quit`.
 
 ## Local model
@@ -161,7 +161,7 @@ An excerpt:
 
 ```toml
 cloud = "claude"                     # claude | codex | opencode | antigravity
-language = "en"                      # de | en
+language = "en"                      # de | en | fr | it
 local_mode = "network"               # network | builtin
 local_url = "http://localhost:1234/v1"
 local_model = "qwen3.6-35b-a3b-splash"
@@ -208,7 +208,7 @@ The API key for a local server does not belong in `config.toml`. Put it in the e
 | `veilo/tui.py` | terminal interface (Rich and prompt_toolkit) |
 | `veilo/history.py` | local history |
 | `veilo/agy_hook.py` | guard hook for Antigravity: only the veilo tools and web search may run |
-| `veilo/i18n.py` | German and English strings |
+| `veilo/i18n.py` | strings in German, English, French and Italian |
 | `macos/` | Swift wrapper of the app, icon, build script |
 | `eval/` | evaluation of routing and redaction |
 | `site/` | marketing website |
