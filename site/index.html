@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Veilo Webseite</title>
-<meta name="claude:search" content="Marketing-Webseite für Veilo, eine Mac-App, die Fragen zu eigenen Dateien beantwortet und private Werte nur als Platzhalter an die Online-KI schickt. Man zieht eine Trennlinie über ein Beispieldokument und sieht links die echten Werte, rechts die geschwärzten Platzhalter. Helle Seite mit schwarzen Balken, gelbem Leuchtstift und einem Schalter für «Nur lokal». Ein Abschnitt zeigt die drei Oberflächen Mac-App, Browser und Terminal (TUI). Unten stehen die drei Homebrew-Befehle zur Installation. Landing page, Produktseite, Datenschutz, KI.">
+<meta name="claude:search" content="Marketing-Webseite für Veilo, eine Mac-App, die Fragen zu eigenen Dateien beantwortet und private Werte nur als Platzhalter an die Online-KI schickt. Man zieht eine Trennlinie über ein Beispieldokument und sieht links die echten Werte, rechts die geschwärzten Platzhalter. Helle Seite mit schwarzen Balken, gelbem Leuchtstift und einem Schalter für «Nur lokal». Erwähnt das Schweizer Datenschutzgesetz (DSG). Ein Abschnitt zeigt die drei Oberflächen Mac-App, Browser und Terminal (TUI). Unten stehen die drei Homebrew-Befehle zur Installation. Landing page, Produktseite, Datenschutz, KI.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -190,6 +190,11 @@
   .facts dt { font: 600 19px/1.4 var(--display); font-stretch: 90%; }
   .facts dd { max-width: 62ch; color: var(--muted); }
   .facts dd b { color: var(--ink); font-weight: 500; }
+  .facts dd > p + p, .facts .law + p { margin-top: 12px; }
+  .law { margin: 0; padding: 2px 0 2px 16px; border-left: 3px solid var(--mark); }
+  .law p { color: var(--ink); font-style: italic; }
+  .law cite { display: block; margin-top: 6px; font: 500 13px var(--mono); font-style: normal; }
+  .law cite a { color: var(--muted); }
   @media (max-width: 640px) { .facts div { grid-template-columns: 1fr; } }
 
   /* ---------- clients ---------- */
@@ -391,7 +396,11 @@
         <div><dt>Online-KI</dt><dd><b>Claude</b> ist empfohlen. Codex, OpenCode und Antigravity lassen sich ebenfalls wählen und sind experimentell.</dd></div>
         <div><dt>Lokales Modell</dt><dd>Eingebaut auf Macs mit Apple Silicon. Oder Ihr eigener Server, zum Beispiel <b>LM Studio</b> oder <b>Ollama</b>.</dd></div>
         <div><dt>Web</dt><dd>Antworten nennen ihre Quellen. Sobald Dateiinhalte im Gespräch sind, öffnet Claude keine Webseiten mehr.</dd></div>
-        <div><dt>Verlauf</dt><dd>Auf Ihrem Mac gespeichert, nirgends sonst. In den Einstellungen abschaltbar.</dd></div>
+        <div><dt>Verlauf</dt><dd>Standardmässig aus. Wenn Sie ihn einschalten, wird er <b>nur auf Ihrem Mac</b> gespeichert, nirgends sonst.</dd></div>
+        <div><dt>Schweizer DSG</dt><dd>
+          <blockquote class="law"><p>«Der Verantwortliche ist verpflichtet, mittels geeigneter Voreinstellungen sicherzustellen, dass die Bearbeitung der Personendaten auf das für den Verwendungszweck nötige Mindestmass beschränkt ist, soweit die betroffene Person nicht etwas anderes bestimmt.»</p><cite><a href="https://www.fedlex.admin.ch/eli/cc/2022/491/de#art_7">Art. 7 Abs. 3 DSG</a></cite></blockquote>
+          <p>So ist Veilo voreingestellt: Erkannte Personendaten gehen <b>nur als Platzhalter an die Online-KI</b>, mit «Nur lokal» gar nicht, und der Verlauf ist aus. Für die Bekanntgabe ins Ausland, etwa an eine Online-KI in den USA, gilt zudem <a href="https://www.fedlex.admin.ch/eli/cc/2022/491/de#art_16">Art. 16 DSG</a>; das Protokoll zeigt, was den Mac verlassen hat. Verantwortlich für den Datenschutz bleiben Sie; Veilo ersetzt keine rechtliche Prüfung.</p>
+        </dd></div>
       </dl>
     </div>
   </section>
