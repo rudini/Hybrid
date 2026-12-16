@@ -6,6 +6,7 @@
 <title>Veilo Anleitung</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="alternate" hreflang="en" href="manual.html">
 <meta name="description" content="Benutzerhandbuch für Veilo: Installation, Fragen stellen, Nur lokal, Freigabe vor dem Senden, Protokoll, Einstellungen und Terminal-Befehle.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -104,6 +105,7 @@
     <a class="link opt" href="./#weg">So funktioniert es</a>
     <a class="link" href="anleitung.html" aria-current="page">Anleitung</a>
     <a class="link opt" href="https://github.com/rudini/Hybrid">GitHub</a>
+    <a class="link" href="manual.html" hreflang="en" lang="en">English</a>
   </div>
 </header>
 
@@ -160,10 +162,11 @@
         <ol>
           <li><b>Veilo öffnen</b>, aus dem Dock, dem Launchpad oder mit <code>open -a Veilo</code>.</li>
           <li><b>Lokales Modell wählen.</b> Unten links in der Seitenleiste steht, ob das lokale Modell bereit ist. Ein Klick darauf öffnet die Einstellungen. Unter «Lokales Modell» wählen Sie «Auf diesem Mac (eingebaut)». Veilo schlägt das grösste Modell vor, das zu Ihrem Arbeitsspeicher passt, und lädt es einmal herunter (je nach Modell 2 bis 70 GB). Mehr dazu unter <a href="#lokales-modell">Lokales Modell</a>.</li>
-          <li><b>Online-KI anmelden.</b> Unter «Online-KI» wählen Sie den Dienst, empfohlen Claude. Ist er nicht angemeldet, hilft «Neu anmelden».</li>
+          <li><b>Online-KI anmelden.</b> Unter «Online-KI» wählen Sie den Dienst, empfohlen Claude. Ist er nicht angemeldet, klicken Sie auf «Bei Claude anmelden».</li>
           <li><b>Ordner verbinden.</b> Unter dem Eingabefeld öffnet «Ordner» die Liste. Veilo liest nur Ordner, die Sie hier verbinden, und sonst nichts auf Ihrem Mac. Verweigert macOS den Zugriff, erlauben Sie ihn unter Systemeinstellungen › Datenschutz &amp; Sicherheit › Dateien und Ordner.</li>
         </ol>
         <p>Beim allerersten Aufruf lädt Veilo zusätzlich die Prüfung (Privacy Gate) von Hugging Face. Das dauert einmal etwas länger.</p>
+        <p>Veilo spricht Deutsch und Englisch. Umschalten in den Einstellungen unter «Sprache», im Terminal mit <code>/lang de</code> oder beim Start mit <code>--lang de</code>.</p>
       </section>
 
       <section id="oberflaechen">
@@ -436,7 +439,7 @@ save_history = false</code></pre>
 
 <footer>
   <div class="wrap">
-    <span><a href="./">Veilo</a> · Anleitung</span>
+    <span><a href="./">Veilo</a> · Anleitung · <a href="manual.html" hreflang="en" lang="en">English</a></span>
     <span>Ihre Dateien bleiben auf Ihrem Mac.</span>
   </div>
 </footer>
