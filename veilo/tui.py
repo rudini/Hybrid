@@ -25,7 +25,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from rich import box
-from rich.console import Console, ConsoleOptions, RenderResult
+from rich.console import Console, ConsoleOptions, Group, RenderResult
 from rich.live import Live
 from rich.markdown import Markdown
 from rich.markup import escape as markup_escape
@@ -41,6 +41,8 @@ from .runner import MARK_END, MARK_START, SessionRunner, parse_marked
 MARK_STYLE = Style(color="#FFF3A1", bgcolor="#3A3410", bold=True)
 TOKEN_STYLE = Style(color="#FFF3A1", bgcolor="#3A3410", bold=True)
 WARN = "#B45F06"  # not "yellow": that is unreadable on a white terminal; this is 4.6:1 on white and on black
+EXTRA_STYLE = Style(color=WARN, bold=True, underline=True)  # a passage the user replaces as well (review_outgoing)
+REVIEW_SHOWN = 3000  # characters of a text under review shown at first; "v" shows all
 SAFE = "#0B6B43"  # not ANSI "green" (~2.3:1 on white Terminal.app Basic); 6.4:1 on white and readable on dark
 
 _MD_LINK_URL_RE = re.compile(r"(\]\()((?:[^\s)\ue000]|\ue000[^\ue001]*\ue001)+)(\))")
@@ -167,6 +169,13 @@ class _EscWatcher:
                 return True
         except OSError:
             return False
+
+    def suspend(self) -> None:
+        """Back to normal line input (echo, Enter), e.g. for a question to the user during a turn."""
+        self.__exit__()
+
+    def resume(self) -> None:
+        self.__enter__()
 
     def __exit__(self, *_exc) -> None:
         if self._fd is not None and self._old is not None:
@@ -455,6 +464,7 @@ class TuiApp:
         self.session = session
         self.gate = gate
         self.runner = SessionRunner(cfg, session, gate, mcp_url, workdir)
+        self.runner.review_ui = True  # run_turn answers "review" events (review_outgoing)
         self.console = console or Console()
         self.local_mode = initial_local
         self.conv_id = f"tui-{uuid.uuid4().hex[:12]}"
@@ -468,6 +478,7 @@ class TuiApp:
         self._model_fetching: set[str] = set()
         self._model_retry_at: dict[str, float] = {}  # after a failed CLI call: not before this time
         self._history_cache: tuple[float, list[dict]] = (0.0, [])
+        self._reviews_answered: set[str] = set()  # review ids the user already answered here
 
     @property
     def lang(self) -> str:
@@ -561,6 +572,8 @@ class TuiApp:
             lines.append(f"[dim]{self.t('banner_always_local', n=len(self.cfg['always_local']))}[/]")
         if self.cfg.get("strict_privacy"):
             lines.append(f"[#0B6B43]{self.t('banner_strict')}[/]")
+        if self.cfg.get("review_outgoing"):
+            lines.append(f"[#0B6B43]{_esc(self.t('banner_review'))}[/]")
         if not self.local_mode and not shutil.which(app.CLOUD_BINARY.get(str(self.cfg.get("cloud", "")), "")):
             lines.append(f"[bold #B45F06]⚠ {self.t('not_installed', bin=_esc(app.CLOUD_BINARY.get(str(self.cfg.get('cloud', '')), cloud))).strip()} /cloud · /local[/]")
         elif not self.local_mode:
@@ -616,6 +629,106 @@ class TuiApp:
             Panel(body, title=title, title_align="left", subtitle=subtitle, subtitle_align="left",
                   box=box.ROUNDED, border_style=border, padding=(0, 1))
         )
+
+    def _ask(self, prompt: str) -> str:
+        """One line from the user (a method, so tests can answer for them)."""
+        return self.console.input(prompt)
+
+    @staticmethod
+    def _extra_rx(term: str) -> re.Pattern:
+        # the same rule as Session._mark_extra: any whitespace between the words, any case
+        return re.compile(r"\s+".join(map(re.escape, term.split())), re.IGNORECASE)
+
+    def _review_body(self, text: str, extra: dict[str, bool], full: bool) -> Text:
+        """The text as the cloud would get it: placeholders highlighted, passages the user adds underlined."""
+        shown = text if full else text[:REVIEW_SHOWN]
+        body = _highlight_tokens(shown)
+        for term in extra:
+            body.highlight_regex(self._extra_rx(term), EXTRA_STYLE)
+        if len(text) > len(shown):
+            body.append("\n")
+            body.append_text(Text.from_markup(self.t("review_more", n=len(text) - len(shown)), style="dim"))
+        return body
+
+    def _handle_review(self, ev: dict) -> None:
+        """review_outgoing: show a text before it goes to the cloud; the user sends it, replaces more, or keeps it back."""
+        rid, text = str(ev.get("id") or ""), _safe(ev.get("text") or "")
+        label = _safe(ev.get("label") or "")
+        if self.lang == "en":
+            label = i18n.review_label_en(label)
+        values = ev.get("values") or {}
+        extra: dict[str, bool] = {}  # term -> also into private_terms
+        full, action, stop_asking = False, "withhold", False
+        while True:
+            parts: list = [Text(self.t("review_sub", label=label, chars=len(text), n=ev.get("replaced") or 0), style="dim"),
+                           Text(""), self._review_body(text, extra, full), Text("")]
+            if values:
+                vals = Text(f"{self.t('review_values')}: ", style="dim")
+                for i, (tok, val) in enumerate(values.items()):
+                    vals.append(("  " if i else "") + tok, style=TOKEN_STYLE)
+                    vals.append(f" = {_safe(val)}")
+                parts.append(vals)
+            if extra:
+                ex = Text(f"{self.t('review_extra')}: ", style="dim")
+                for i, (term, always) in enumerate(extra.items()):
+                    ex.append(("  " if i else "") + term, style=EXTRA_STYLE)
+                    if always:
+                        ex.append(f" ({self.t('review_always')})", style="dim")
+                parts.append(ex)
+            parts.append(Text(self.t("review_legend"), style="dim"))
+            self.console.print(Panel(Group(*parts), title=f"[bold]{_esc(self.t('review_title'))}[/]",
+                                     border_style=WARN, box=box.ROUNDED, expand=True))
+            while True:
+                try:
+                    choice = self._ask(self.t("review_prompt")).strip().lower()
+                except (EOFError, KeyboardInterrupt):
+                    choice = "n"  # no clear yes: it stays here
+                if choice in ("s", "a", "n", "e", "v"):
+                    break
+                self.console.print(self.t("review_choose"))
+            if choice == "v":
+                full = True
+                continue
+            if choice == "e":
+                try:
+                    term = " ".join(self._ask(self.t("review_ask_term")).split())[:200]
+                except (EOFError, KeyboardInterrupt):
+                    term = ""
+                if not term:
+                    continue
+                if _TOKEN_RE.fullmatch(term):
+                    self.console.print(self.t("review_is_token"))
+                    continue
+                if not self._extra_rx(term).search(text):
+                    self.console.print(self.t("review_not_found", term=_esc(term)))
+                    continue
+                always = False
+                if len(re.sub(r"[\W_]", "", term)) >= 4:  # the private terms list needs 4 letters or digits
+                    try:
+                        always = self._ask(self.t("review_ask_always")).strip().lower() in ("j", "ja", "y", "yes")
+                    except (EOFError, KeyboardInterrupt):
+                        always = False
+                extra[term] = always
+                continue
+            action, stop_asking = ("send", choice == "a") if choice in ("s", "a") else ("withhold", False)
+            break
+        always_terms = [t for t, a in extra.items() if a]
+        if action == "send" and always_terms:
+            try:
+                ui.apply_settings(self.cfg, {"private_terms": [*(self.cfg.get("private_terms") or []), *always_terms]})
+                self.console.print(self.t("review_terms_saved", terms=_esc(", ".join(always_terms))))
+            except (ValueError, OSError) as exc:
+                self.console.print(Text(f"{self.t('error_title')}: {_safe(exc)}", style="red"))
+        self._reviews_answered.add(rid)
+        ok = self.runner.answer_review(rid, {"action": action, "extra": list(extra) if action == "send" else [],
+                                             "stop_asking": stop_asking})
+        if not ok:
+            self.console.print(self.t("review_closed", label=_esc(label)))
+        elif action == "send":
+            self.console.print(self.t("review_sent_extra", k=len(extra), label=_esc(label)) if extra
+                               else self.t("review_sent", label=_esc(label)))
+        else:
+            self.console.print(self.t("review_withheld", label=_esc(label)))
 
     def run_turn(self, prompt: str) -> None:
         """Execute one turn via SessionRunner and stream tools, local AI, privacy and cloud answer."""
@@ -813,6 +926,28 @@ class TuiApp:
                                       border_style="red", box=box.ROUNDED, expand=False)
                             )
 
+                    elif kind == "review":
+                        pause_status()
+                        flush_live()
+                        esc.suspend()  # the user types an answer: echo and Enter as usual
+                        try:
+                            self._handle_review(ev)
+                        finally:
+                            esc.resume()
+                        resume_status()
+
+                    elif kind == "review_done":
+                        if ev.get("id") not in self._reviews_answered:
+                            pause_status()
+                            flush_live()
+                            self.console.print(self.t("review_timeout"))
+                            resume_status()
+
+                    elif kind == "withheld":
+                        pause_status()
+                        flush_live()
+                        self.console.print(self.t("withheld_question"))
+
                     elif kind == "privacy":
                         self.last_privacy = ev.get("items") or []
 
@@ -958,6 +1093,28 @@ class TuiApp:
                 self.console.print(self.t("strict_on") if on else self.t("strict_off"))
             return True
 
+        if cmd == "/review":
+            tokens = arg.split()
+            save = "--save" in tokens
+            rest = [t for t in tokens if t != "--save"]
+            val = rest[0].lower() if rest else ""
+            on = not bool(self.cfg.get("review_outgoing"))
+            if val in ("on", "an", "true", "1"):
+                on = True
+            elif val in ("off", "aus", "false", "0"):
+                on = False
+            self.cfg["review_outgoing"] = on
+            if save:
+                try:
+                    ui.apply_settings(self.cfg, {"review_outgoing": on})
+                except (ValueError, OSError) as exc:
+                    self.console.print(Text(f"{self.t('error_title')}: {_safe(exc)}\n", style="red"))
+                    return True
+                self.console.print(self.t("review_on_saved") if on else self.t("review_off_saved"))
+            else:
+                self.console.print(self.t("review_on") if on else self.t("review_off"))
+            return True
+
         if cmd == "/login":
             target = (arg.split()[0].lower() if arg else str(self.cfg.get("cloud", "claude"))).strip()
             if target not in app.CLOUD_LOGIN_CMD:
@@ -991,6 +1148,11 @@ class TuiApp:
             tbl.add_column("val")
             tbl.add_row(Text(self.t("status_mode")), Text(self.t("mode_private") if self.local_mode else self.t("mode_hybrid")))
             tbl.add_row(Text(self.t("status_lang")), Text(self.t("status_lang_val")))
+            tbl.add_row(
+                Text(self.t("status_review")),
+                Text(self.t("status_review_on") if self.cfg.get("review_outgoing") else self.t("status_strict_off"),
+                     style=SAFE if self.cfg.get("review_outgoing") else "dim"),
+            )
             tbl.add_row(
                 Text(self.t("status_strict")),
                 Text(self.t("status_strict_on") if self.cfg.get("strict_privacy") else self.t("status_strict_off"),
@@ -1578,7 +1740,7 @@ class TuiApp:
                     for opt, meta in opts:
                         if opt.startswith(word.lower()):
                             yield Completion(opt, start_position=start, display_meta=meta)
-                elif cmd_l == "/strict":
+                elif cmd_l in ("/strict", "/review"):
                     opts = (("on", "Enable"), ("off", "Disable")) if lang == "en" else (("on", "Aktivieren"), ("off", "Deaktivieren"))
                     for opt, meta in opts:
                         if opt.startswith(word.lower()):

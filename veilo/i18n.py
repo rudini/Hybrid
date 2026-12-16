@@ -1,7 +1,27 @@
 """Bilingual (German / English) UI strings and helpers for veilo."""
 from __future__ import annotations
 
+import re
+
 LANGS = ("de", "en")
+
+# What a text about to go to the cloud is (Session._review labels, written in German), in English
+_REVIEW_LABELS_EN = (
+    (re.compile(r"^Ihre Frage$"), "Your question"),
+    (re.compile(r"^Liste der Dateinamen$"), "List of file names"),
+    (re.compile(r"^Kontext aus dem gespeicherten Gespräch$"), "Context from the saved conversation"),
+    (re.compile(r"^Text aus (.+) \(ungeprüft, Ausnahmeliste\)$"), r"Text from \1 (unchecked, exception list)"),
+    (re.compile(r"^Text aus (.+)$"), r"Text from \1"),
+    (re.compile(r"^Ergebnis des lokalen Modells zu (.+)$"), r"Local model's result for \1"),
+    (re.compile(r"^Ergebnis des lokalen Modells$"), "Local model's result"),
+)
+
+
+def review_label_en(label: str) -> str:
+    for rx, en in _REVIEW_LABELS_EN:
+        if rx.match(label):
+            return rx.sub(en, label)
+    return label
 
 
 def normalize_lang(value: str | None) -> str:
@@ -38,7 +58,7 @@ AUDIT_TOOL: dict[str, dict[str, str]] = {
            "local_search": "Suche des lokalen Modells", "local_task": "Auftrag an lokales Modell",
            "recap": "Kontext aus gespeichertem Gespräch an Cloud",
            "external": "Externes MCP-Tool an Cloud", "external_withheld": "Externes MCP-Ergebnis zurückgehalten",
-           "mcp_call": "Aufruf an externen MCP-Server",
+           "mcp_call": "Aufruf an externen MCP-Server", "withheld_by_user": "Von Ihnen zurückgehalten",
            "audit_cleared": "Protokoll geleert"},
     "en": {"prompt": "Your question to cloud", "read_file": "File to cloud", "read_file_unchecked": "File to cloud, unchecked",
            "list_files": "File name list to cloud", "ask_local": "Local model result to cloud",
@@ -47,7 +67,7 @@ AUDIT_TOOL: dict[str, dict[str, str]] = {
            "local_search": "Local model search", "local_task": "Task to local model",
            "recap": "Context from a saved conversation to the cloud",
            "external": "External MCP tool to cloud", "external_withheld": "External MCP result withheld",
-           "mcp_call": "Call to external MCP server",
+           "mcp_call": "Call to external MCP server", "withheld_by_user": "Kept back by you",
            "audit_cleared": "Audit log cleared"},
 }
 
@@ -66,6 +86,7 @@ COMMANDS: dict[str, dict[str, str]] = {
         "/login": "Bei der aktiven (oder genannten) Online-KI anmelden: `/login [codex|claude|…]`",
         "/lang": "Sprache wechseln: `/lang de` (Deutsch) oder `/lang en` (English)",
         "/strict": "Strikten Privacy-Modus umschalten (sperrt nach Dateizugriff auch WebSearch)",
+        "/review": "Freigabe vor dem Senden umschalten: jeden Text vor der Online-KI zeigen (`/review on|off [--save]`)",
         "/status": "Verbindung zum lokalen Modell, Login-Status & aktive Regeln prüfen",
         "/new": "Neues Gespräch beginnen (setzt Session & Pseudonyme zurück)",
         "/help": "Alle Befehle und Tastenkürzel anzeigen",
@@ -86,6 +107,7 @@ COMMANDS: dict[str, dict[str, str]] = {
         "/login": "Sign in to the active (or named) cloud CLI: `/login [codex|claude|…]`",
         "/lang": "Switch language: `/lang en` (English) or `/lang de` (Deutsch)",
         "/strict": "Toggle strict privacy mode (also blocks WebSearch after file access)",
+        "/review": "Toggle approve before sending: show each text before it goes to the cloud (`/review on|off [--save]`)",
         "/status": "Check local model connection, login status & active rules",
         "/new": "Start a new conversation (resets session & pseudonyms)",
         "/help": "Show all commands and keyboard shortcuts",
@@ -146,6 +168,33 @@ STRINGS: dict[str, dict[str, str]] = {
         "on_host": " auf {host}",
         "sources_found": "{n} Quellen gefunden ({hosts})",
         "aborted": "Abgebrochen.",
+        "review_on": "[#0B6B43]● Freigabe vor dem Senden EIN:[/] Jeder Text wird gezeigt, bevor er an die Online-KI geht [dim](für diese Sitzung; dauerhaft mit `/review on --save`)[/].\n",
+        "review_on_saved": "[#0B6B43]● Freigabe vor dem Senden EIN und gespeichert:[/] Jeder Text wird gezeigt, bevor er an die Online-KI geht.\n",
+        "review_off": "[dim]Freigabe vor dem Senden AUS (für diese Sitzung; dauerhaft mit `/review off --save`): Texte gehen ohne Rückfrage hinaus.[/]\n",
+        "review_off_saved": "[dim]Freigabe vor dem Senden AUS und gespeichert: Texte gehen ohne Rückfrage hinaus.[/]\n",
+        "banner_review": "● Freigabe vor dem Senden aktiv: jeder Text wird gezeigt, bevor er an die Online-KI geht",
+        "status_review": "Freigabe vor dem Senden",
+        "status_review_on": "aktiv (jeder Text wird vorher gezeigt)",
+        "review_title": "Freigeben, was an die Online-KI geht?",
+        "review_sub": "{label} · {chars} Zeichen · {n} ersetzt",
+        "review_legend": "[PERSON_1] usw. = schon ersetzt. Alles andere geht so hinaus, wie es dasteht; unterstrichen = ersetzen Sie zusätzlich.",
+        "review_values": "Platzhalter",
+        "review_extra": "Wird zusätzlich ersetzt",
+        "review_always": "immer",
+        "review_more": "… {n} weitere Zeichen ([bold]v[/] zeigt alles)",
+        "review_prompt": "[bold]s[/] senden · [bold]e[/] Stelle ersetzen · [bold]n[/] nicht senden · [bold]a[/] senden und in diesem Gespräch nicht mehr fragen · [bold]v[/] ganzer Text\n› ",
+        "review_choose": "[dim]Bitte s, e, n, a oder v eingeben.[/]",
+        "review_ask_term": "Text, der zusätzlich ersetzt werden soll (leer = zurück): ",
+        "review_not_found": "[#B45F06]«{term}» steht nicht im Text.[/]",
+        "review_is_token": "[dim]Das ist schon ein Platzhalter.[/]",
+        "review_ask_always": "Auch in künftigen Gesprächen immer ersetzen? [j/N] ",
+        "review_sent": "  [#0B6B43]⎿  Gesendet: {label}[/]",
+        "review_sent_extra": "  [#0B6B43]⎿  Gesendet, {k} zusätzlich ersetzt: {label}[/]",
+        "review_withheld": "  [#B45F06]⎿  Nicht gesendet: {label}[/]",
+        "review_closed": "  [dim]⎿  Nicht mehr offen (abgebrochen oder Zeit abgelaufen): {label}[/]",
+        "review_timeout": "  [dim]⎿  Nicht gesendet, keine Freigabe.[/]",
+        "review_terms_saved": "  [dim]⎿  Immer ersetzen: {terms}[/]",
+        "withheld_question": "  [#B45F06]⎿  Nicht gesendet: Sie haben Ihre Frage zurückgehalten. Nichts ging an die Online-KI.[/]",
         "auth_title": "Anmeldung erforderlich ({cloud})",
         "auth_body_1": "Sie sind derzeit nicht bei {cloud} angemeldet (oder die Sitzung ist abgelaufen).\n",
         "auth_body_2": "Tippen Sie ",
@@ -329,6 +378,33 @@ STRINGS: dict[str, dict[str, str]] = {
         "on_host": " on {host}",
         "sources_found": "{n} sources found ({hosts})",
         "aborted": "Cancelled.",
+        "review_on": "[#0B6B43]● Approve before sending ON:[/] Each text is shown before it goes to the cloud AI [dim](this session; persist with `/review on --save`)[/].\n",
+        "review_on_saved": "[#0B6B43]● Approve before sending ON and saved:[/] Each text is shown before it goes to the cloud AI.\n",
+        "review_off": "[dim]Approve before sending OFF (this session; persist with `/review off --save`): texts go out without asking.[/]\n",
+        "review_off_saved": "[dim]Approve before sending OFF and saved: texts go out without asking.[/]\n",
+        "banner_review": "● Approve before sending active: each text is shown before it goes to the cloud AI",
+        "status_review": "Approve before sending",
+        "status_review_on": "active (each text is shown first)",
+        "review_title": "Approve what goes to the cloud AI?",
+        "review_sub": "{label} · {chars} characters · {n} replaced",
+        "review_legend": "[PERSON_1] etc. = already replaced. Everything else goes out as it stands; underlined = you replace it as well.",
+        "review_values": "Placeholders",
+        "review_extra": "Will be replaced as well",
+        "review_always": "always",
+        "review_more": "… {n} more characters ([bold]v[/] shows all)",
+        "review_prompt": "[bold]s[/] send · [bold]e[/] replace a passage · [bold]n[/] don't send · [bold]a[/] send and don't ask again in this conversation · [bold]v[/] whole text\n› ",
+        "review_choose": "[dim]Please type s, e, n, a or v.[/]",
+        "review_ask_term": "Text to replace as well (empty = back): ",
+        "review_not_found": "[#B45F06]“{term}” is not in the text.[/]",
+        "review_is_token": "[dim]That is already a placeholder.[/]",
+        "review_ask_always": "Always replace it in future conversations too? [y/N] ",
+        "review_sent": "  [#0B6B43]⎿  Sent: {label}[/]",
+        "review_sent_extra": "  [#0B6B43]⎿  Sent, {k} more replaced: {label}[/]",
+        "review_withheld": "  [#B45F06]⎿  Not sent: {label}[/]",
+        "review_closed": "  [dim]⎿  No longer open (stopped or timed out): {label}[/]",
+        "review_timeout": "  [dim]⎿  Not sent, no approval.[/]",
+        "review_terms_saved": "  [dim]⎿  Always replace: {terms}[/]",
+        "withheld_question": "  [#B45F06]⎿  Not sent: you kept your question back. Nothing went to the cloud AI.[/]",
         "auth_title": "Sign-in required ({cloud})",
         "auth_body_1": "You are not signed in to {cloud} (or your session expired).\n",
         "auth_body_2": "Type ",

@@ -41,8 +41,8 @@ Mit **Nur lokal** (`--local`, in der App ein Schalter) antwortet allein das loka
 Mit **Freigabe vor dem Senden** (Einstellungen, `review_outgoing = true`) zeigen App und Browser jeden Text, bevor er
 an die Online-KI geht, genau so, wie sie ihn bekäme: Platzhalter schwarz, alles andere so, wie es dasteht. Sie können
 weitere Stellen markieren, die ersetzt werden sollen (mit «immer ersetzen» auch in allen späteren Gesprächen), den
-Text senden oder zurückhalten. Ein Text, den niemand innert 25 Minuten freigibt, bleibt auf dem Mac. Im Terminal gibt
-es die Rückfrage noch nicht.
+Text senden oder zurückhalten. Ein Text, den niemand innert 25 Minuten freigibt, bleibt auf dem Mac. Im Terminal:
+`/review on` (`--save` speichert es); dort tippen Sie die Stelle ein, die ersetzt werden soll.
 
 ## Was Veilo nicht verspricht
 
@@ -130,7 +130,7 @@ Standardmässig ist der aktuelle Ordner verbunden. Wichtige Optionen:
 | `--no-open` | mit `--ui`: nur die Adresse ausgeben, keinen Browser öffnen |
 | `--stop-gate` | den residenten Privacy-Gate-Prozess beenden |
 
-Im Terminal (`--tui`) gibt es `/local`, `/hybrid`, `/strict`, `/lang de|en`, `/login`, `/status`, `/help` und `/quit`.
+Im Terminal (`--tui`) gibt es `/local`, `/hybrid`, `/strict`, `/review`, `/lang de|en`, `/login`, `/status`, `/help` und `/quit`.
 
 ## Lokales Modell
 

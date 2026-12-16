@@ -144,16 +144,88 @@ try:
             assert "[PERSON_1]" in got["file"]
         assert session.review_hook is None, "uninstall_hooks takes the hook away"
 
-        # 5) the terminal cannot ask: no hook, texts go out as before, and the user is told
+        # 5) a frontend that cannot ask: no hook, texts go out as before, and the user is told
         tsession = app.Session(cfg, [root], FakeGate())
         tsr = runner.SessionRunner(cfg, tsession, FakeGate(), "http://127.0.0.1:9/mcp", wd)
         session = tsession
         with tsr:
             assert tsession.review_hook is None
-            events = run_turn(tsr, "Terminal-Frage", lambda ev: (_ for _ in ()).throw(AssertionError("review in the TUI")))
-            assert any(e["type"] == "log" and "nur in der App und im Browser" in e["msg"] for e in events), events
+            events = run_turn(tsr, "Andere Frage", lambda ev: (_ for _ in ()).throw(AssertionError("asked without a UI")))
+            assert any(e["type"] == "log" and "kann nicht nachfragen" in e["msg"] for e in events), events
 finally:
     app.cloud_command = orig_cloud_cmd
+
+# --- Terminal: the same question as a panel; the user types s / e / n / a / v --------------------------------------
+from io import StringIO
+
+from rich.console import Console
+
+from veilo import core, tui, ui
+
+orig_cloud_cmd, orig_cfg_path = app.cloud_command, core.CONFIG_PATH
+core.CONFIG_PATH = Path(tempfile.mkdtemp()) / "config.toml"  # "always replace" writes the config: never the user's
+try:
+    with tempfile.TemporaryDirectory() as wd:
+        tcfg = {**core.DEFAULTS, **cfg}
+        tsession = app.Session(tcfg, [root], FakeGate())
+        out_buf = StringIO()
+        t = tui.TuiApp(tcfg, tsession, FakeGate(), "http://127.0.0.1:9/mcp", wd,
+                       console=Console(file=out_buf, width=110, force_terminal=False, color_system=None))
+        assert t.runner.review_ui is True
+        got = {}
+
+        def tui_cloud(c, prompt, url, workdir, sid, first, lock=None):
+            got["prompt"], got["file"] = prompt, tsession.read_file("notiz.txt")
+            return ["sh", "-c", "printf 'fertig'"]
+
+        app.cloud_command = tui_cloud
+        script = []
+        t._ask = lambda prompt: script.pop(0)
+        with t.runner:
+            assert tsession.review_hook == t.runner._review
+            # the question: a typo first, then send; the file: show all, a passage that is not there, a placeholder,
+            # then "Projekt Adler" (always replace), then send
+            script[:] = ["x", "s", "v", "e", "Gibt es nicht", "e", "[PERSON_1]", "e", "projekt  adler", "j", "s"]
+            t.run_turn("Wer leitet das Projekt?")
+            shown = out_buf.getvalue()
+            assert not script, script
+            assert "Freigeben, was an die Online-KI geht?" in shown and "Ihre Frage" in shown, shown
+            assert "[PERSON_1] = Roger Rudin" in shown and "steht nicht im Text" in shown and "schon ein Platzhalter" in shown
+            assert "Gesendet, 1 zusätzlich ersetzt: Text aus notiz.txt" in shown, shown
+            assert "Adler" not in got["file"] and "[PII_" in got["file"], got
+            assert "projekt adler" in [x.casefold() for x in tcfg["private_terms"]], tcfg["private_terms"]
+            assert "projekt adler" in core.CONFIG_PATH.read_text().casefold(), "saved for later conversations"
+
+            # keep the question back: the cloud never starts
+            got.clear()
+            out_buf.truncate(0); out_buf.seek(0)
+            script[:] = ["n"]
+            t.run_turn("Zweite Frage")
+            assert not got and "Sie haben Ihre Frage zurückgehalten" in out_buf.getvalue(), out_buf.getvalue()
+
+            # Ctrl+C at the question counts as "no": nothing goes out
+            def interrupt(_prompt):
+                raise KeyboardInterrupt
+            t._ask = interrupt
+            t.run_turn("Dritte Frage")
+            assert not got
+
+            # "a": send, and don't ask again in this conversation
+            script[:] = ["a"]
+            t._ask = lambda prompt: script.pop(0)
+            t.run_turn("Vierte Frage")
+            assert got and "[PERSON_1]" in got["file"] and not script, (got, script)
+
+            # /review switches it off and on (and --save writes it)
+            assert t.handle_command("/review off") is True and tcfg["review_outgoing"] is False
+            assert t.handle_command("/review on --save") is True and tcfg["review_outgoing"] is True
+            assert "review_outgoing = true" in core.CONFIG_PATH.read_text()
+            out_buf.truncate(0); out_buf.seek(0)
+            t.handle_command("/status")
+            assert "Freigabe vor dem Senden" in out_buf.getvalue()
+        assert tsession.review_hook is None
+finally:
+    app.cloud_command, core.CONFIG_PATH = orig_cloud_cmd, orig_cfg_path
 
 # a review nobody answers ends after the timeout and counts as kept back
 with tempfile.TemporaryDirectory() as wd:
