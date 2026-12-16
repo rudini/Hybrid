@@ -1699,7 +1699,7 @@ let conv = crypto.randomUUID();  // this tab's conversation; a reload or "Neues 
 async function ask(question, note = "") {
   if ($("sumtip")) $("sumtip").hidden = true;
   const t = current = addTurn(question);
-  let raw = "", how = "Antwort fertig.", busyElsewhere = false, ended = false;  // ended: by an error or a stop
+  let raw = "", how = "Antwort fertig.", busyElsewhere = false, ended = false, complete = false;  // ended: by an error or a stop; complete: the server said the turn is over
   setRunning(true); say(L("Frage gesendet, Antwort wird erstellt.", "Question sent, the answer is being written."));
   try {
     const res = await fetch("/ask?t=" + encodeURIComponent(TOKEN), {
@@ -1720,9 +1720,12 @@ async function ask(question, note = "") {
       }
     }
     if (buf.trim()) handleEvent(buf);
+    // a stream that stops without its last line was cut off: Veilo ended or crashed while it answered
+    if (!complete) throw new Error(L("Die Antwort brach mittendrin ab.", "The answer stopped midway."));
     function handleEvent(line) {
       let ev; try { ev = JSON.parse(line); } catch { return; }
-      if (ev.type === "text") { raw += ev.text; t.render(raw); }
+      if (ev.type === "end") complete = true;
+      else if (ev.type === "text") { raw += ev.text; t.render(raw); }
       else if (ev.type === "log") { if (!gateStatus(ev.msg) && /not reachable|error|Fehler|^Hinweis: /i.test(ev.msg)) t.fail(ev.msg); else t.gate(ev.msg); }
       else if (ev.type === "error") {
         how = "Fehler."; ended = true;

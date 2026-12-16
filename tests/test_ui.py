@@ -82,9 +82,9 @@ with tempfile.TemporaryDirectory() as wd:
     text = "".join(e["text"] for e in events if e["type"] == "text")
     # placeholders restored for the user, marked so the page can show which values this Mac put in
     assert text == "Antwort für \ue000[PERSON_1]\ue002Hans Muster\ue001", events
-    assert [e["type"] for e in events][-2:] == ["audit", "outbox"], events
+    assert [e["type"] for e in events][-3:] == ["audit", "outbox", "end"], events  # "end": the turn was not cut off
     # what went to the cloud, exactly: the question with its placeholder, nothing restored
-    assert events[-1]["items"] == [{"label": "Ihre Frage", "text": "Wer?", "replaced": 0}], events[-1]
+    assert events[-2]["items"] == [{"label": "Ihre Frage", "text": "Wer?", "replaced": 0}], events[-2]
     post("/ask", {"prompt": "Und was zahlt Hans Muster?"})
     assert prompts[-1] == "Und was zahlt [PERSON_1]?", prompts  # names in the question go out as placeholders
     out = [e for e in post("/ask", {"prompt": "Und Hans Muster?"}) if e["type"] == "outbox"][0]["items"]

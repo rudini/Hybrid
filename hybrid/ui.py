@@ -826,6 +826,12 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                         self.wfile.flush()
                     except OSError:  # tab closed: let the cloud run finish so the session stays consistent
                         alive = False
+            if alive:  # the turn is over: a stream that ends without this line was cut off (Veilo stopped or crashed)
+                try:
+                    self.wfile.write(b'{"type": "end"}\n')
+                    self.wfile.flush()
+                except OSError:
+                    pass
 
     server = _LoopbackServer(("127.0.0.1", 0), Handler)
     port = server.server_address[1]

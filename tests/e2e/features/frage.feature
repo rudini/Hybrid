@@ -135,6 +135,14 @@ Funktionalität: Frage stellen
     Dann hat die Online-KI 2 Fragen erhalten
 
   @web @desktop
+  Szenario: Bricht Veilo mitten in der Antwort ab, sagt die Seite, wie es weitergeht
+    Angenommen die Online-KI braucht für "Bilanz" sehr lange
+    Wenn der Treuhänder fragt "Wie sieht die Bilanz aus?"
+    Und Veilo während der Antwort unerwartet endet
+    Dann meldet Veilo "Verbindung zum Veilo-Server unterbrochen"
+    Und meldet Veilo "Veilo neu starten und diese Seite neu laden"
+
+  @web @desktop
   Szenario: Läuft Veilo nicht mehr, sagt die Seite, wie es weitergeht
     Wenn der Treuhänder Veilo öffnet
     Und Veilo unerwartet endet
