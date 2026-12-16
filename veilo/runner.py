@@ -337,7 +337,7 @@ class SessionRunner:
         conv_key = str(c.get("conv_key") or "")
         self._conv = c
         if self.cfg.get("review_outgoing") and not self.review_ui and not local:
-            app.say("Hinweis: Freigabe vor dem Senden gibt es nur in der App und im Browser; hier gehen Texte ohne Rückfrage hinaus.")
+            app.say("Hinweis: Diese Oberfläche kann nicht nachfragen; Texte gehen ohne Freigabe hinaus.")
         display_prompt = prompt.split("\n\n(Es geht nur um ", 1)[0].strip() if override_roots is not None else prompt
         try:
             if local:  # private mode: the local model answers; nothing goes to a cloud, so nothing needs redacting

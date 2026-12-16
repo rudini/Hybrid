@@ -1044,8 +1044,8 @@ function applyLang(lang) {
   title($("rules-legend"), L("Weitere Regeln (nur in config.toml änderbar)", "More rules (change them in config.toml)"));
   title($("review-legend"), L("Freigabe vor dem Senden", "Approve before sending"));
   $("review-check").textContent = L("Jeden Text zeigen, bevor er an die Online-KI geht", "Show each text before it goes to the cloud AI");
-  $("review-note").textContent = L("Sie sehen den Text so, wie die Online-KI ihn bekäme, und entscheiden: senden, vorher weitere Stellen ersetzen oder zurückhalten. Ohne Ihre Freigabe geht nichts hinaus. Gilt in der App und im Browser, nicht im Terminal.",
-    "You see the text as the cloud AI would get it and decide: send it, replace more in it first, or keep it back. Nothing goes out without your approval. Works in the app and the browser, not in the terminal.");
+  $("review-note").textContent = L("Sie sehen den Text so, wie die Online-KI ihn bekäme, und entscheiden: senden, vorher weitere Stellen ersetzen oder zurückhalten. Ohne Ihre Freigabe geht nichts hinaus. Gilt auch im Terminal (/review).",
+    "You see the text as the cloud AI would get it and decide: send it, replace more in it first, or keep it back. Nothing goes out without your approval. Also in the terminal (/review).");
   title($("strict-legend"), L("Strikter Modus", "Strict mode")); $("adv-sum").textContent = L("Erweitert", "Advanced");
   $("strict-check").textContent = L("Keine Websuche mehr, sobald in einem Gespräch auf Dateien zugegriffen wurde", "No more web search once files were accessed in a conversation");
   title($("mcp-legend"), L("Tools (MCP-Server)", "Tools (MCP servers)"));

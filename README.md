@@ -42,7 +42,8 @@ With **Local only** (`--local`, a switch in the app) only the local model answer
 With **Approve before sending** (Settings, `review_outgoing = true`) the app and the browser show each text before it
 goes to the cloud AI, exactly as the cloud would get it: placeholders in black, everything else as it stands. You can
 select more text to be replaced (also in all later conversations, if you tick "always replace"), send it, or keep it
-back. A text nobody approves within 25 minutes stays on the Mac. The terminal interface does not ask yet.
+back. A text nobody approves within 25 minutes stays on the Mac. In the terminal interface: `/review on` (`--save` to
+keep it); there you type the passage to replace.
 
 ## What Veilo does not promise
 
@@ -130,7 +131,7 @@ By default the current folder is connected. Main options:
 | `--no-open` | with `--ui`: print the address, do not open a browser |
 | `--stop-gate` | stop the resident Privacy Gate process |
 
-In the terminal interface (`--tui`) the commands are `/local`, `/hybrid`, `/strict`, `/lang de|en`, `/login`,
+In the terminal interface (`--tui`) the commands are `/local`, `/hybrid`, `/strict`, `/review`, `/lang de|en`, `/login`,
 `/status`, `/help` and `/quit`.
 
 ## Local model
