@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Veilo Webseite</title>
-<meta name="claude:search" content="Marketing-Webseite für Veilo, eine Mac-App, die Fragen zu eigenen Dateien beantwortet und private Werte nur als Platzhalter an die Online-KI schickt. Man zieht eine Trennlinie über ein Beispieldokument und sieht links die echten Werte, rechts die geschwärzten Platzhalter. Helle Seite mit schwarzen Balken, gelbem Leuchtstift und einem Schalter für «Nur lokal». Unten stehen die drei Homebrew-Befehle zur Installation. Landing page, Produktseite, Datenschutz, KI.">
+<meta name="claude:search" content="Marketing-Webseite für Veilo, eine Mac-App, die Fragen zu eigenen Dateien beantwortet und private Werte nur als Platzhalter an die Online-KI schickt. Man zieht eine Trennlinie über ein Beispieldokument und sieht links die echten Werte, rechts die geschwärzten Platzhalter. Helle Seite mit schwarzen Balken, gelbem Leuchtstift und einem Schalter für «Nur lokal». Ein Abschnitt zeigt die drei Oberflächen Mac-App, Browser und Terminal (TUI). Unten stehen die drei Homebrew-Befehle zur Installation. Landing page, Produktseite, Datenschutz, KI.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -192,6 +192,16 @@
   .facts dd b { color: var(--ink); font-weight: 500; }
   @media (max-width: 640px) { .facts div { grid-template-columns: 1fr; } }
 
+  /* ---------- clients ---------- */
+  .clients { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 2px solid var(--ink); list-style: none; padding: 0; margin: 0; }
+  .clients li { display: flex; flex-direction: column; gap: 8px; padding: 24px 28px 8px 0; }
+  .clients li + li { padding-left: 28px; border-left: 1px solid var(--line); }
+  .clients .kind { font: 500 12.5px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .clients p { color: var(--muted); font-size: 16.5px; }
+  .clients code { align-self: start; margin-top: 4px; padding: 3px 8px; border-radius: 3px; background: var(--ink); color: #ECEEF0; font: 400 14px var(--mono); }
+  .clients code::before { content: "$ "; color: var(--mark); }
+  @media (max-width: 820px) { .clients { grid-template-columns: 1fr; } .clients li, .clients li + li { padding: 20px 0; border-left: 0; border-bottom: 1px solid var(--line); } }
+
   /* ---------- limits ---------- */
   .limits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border-top: 2px solid var(--ink); }
   .limits li { padding: 24px 28px 8px 0; }
@@ -359,6 +369,20 @@
     </div>
   </section>
 
+  <section id="oberflaechen">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Als App, im Browser oder im Terminal</h2>
+        <p class="lede muted">Veilo hat drei Oberflächen. Dahinter arbeiten dieselbe Prüfung, dasselbe Protokoll und derselbe Schalter «Nur lokal». Wählen Sie, was zu Ihrer Arbeit passt.</p>
+      </div>
+      <ul class="clients">
+        <li><span class="kind">Desktop</span><h3>Mac-App</h3><p>Liegt im Programme-Ordner, startet aus Dock und Launchpad. Dateien ziehen Sie ins Fenster.</p><code>open -a Veilo</code></li>
+        <li><span class="kind">Web</span><h3>Im Browser</h3><p>Dieselbe Oberfläche in Safari, Chrome oder Firefox. Sie läuft auf Ihrem Mac unter 127.0.0.1 und ist von aussen nicht erreichbar.</p><code>veilo --ui</code></li>
+        <li><span class="kind">TUI</span><h3>Im Terminal</h3><p>Für alle, die ohnehin im Terminal arbeiten. Shift+Tab wechselt auf «Nur lokal», /help zeigt die Befehle.</p><code>veilo --tui</code></li>
+      </ul>
+    </div>
+  </section>
+
   <section id="details">
     <div class="wrap">
       <div class="sec-head"><h2>Im Einzelnen</h2></div>
@@ -405,6 +429,7 @@
             <li>Mac mit Apple Silicon (M1 oder neuer), macOS 13 oder neuer</li>
             <li>Eine angemeldete Online-KI im Terminal, empfohlen <a href="https://claude.com/claude-code">Claude Code</a></li>
             <li>Das lokale Modell lädt Veilo beim ersten Start, je nach Mac 2 bis 70 GB</li>
+            <li>Mit der App kommt auch der Befehl <code>veilo</code> für Browser und Terminal</li>
           </ul>
         </div>
       </div>
