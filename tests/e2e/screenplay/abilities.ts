@@ -7,7 +7,7 @@ import { TerminalSession } from './terminal';
 // Abilities: how an actor reaches Veilo. A task or question for several surfaces picks its implementation with
 // `throughSurface`; the actor's ability decides which one runs.
 
-/** The browser UI (`hybrid --ui`) in a browser: Chromium, Firefox or Safari's engine */
+/** The browser UI (`veilo --ui`) in a browser: Chromium, Firefox or Safari's engine */
 export class BrowseTheWeb {
 	/** What the browser logged and threw since the page loaded, shown when an interaction fails */
 	readonly console: string[] = [];
@@ -46,13 +46,13 @@ export class BrowseTheWeb {
 }
 
 /**
- * Veilo.app (macos/HybridApp.swift): the same page in WebKit, the engine of its WKWebView, started and driven the way
+ * Veilo.app (macos/VeiloApp.swift): the same page in WebKit, the engine of its WKWebView, started and driven the way
  * the app does it. The app's own Swift parts (loading and error screens, menus as native objects) are not drawn here;
  * what they do to the page and the backend is (`screenplay/mac-app.ts`).
  */
 /** What the app's bridges received from the page (screenplay/mac-app.ts installs them) */
 export type MacAppBridge = {
-	/** Texts the page handed to the app to save (the `hybridSave` bridge) */
+	/** Texts the page handed to the app to save (the `veiloSave` bridge) */
 	saved: { filename: string; text: string }[];
 	/** Links the app opened in the default browser instead of its window */
 	openedInBrowser: string[];
@@ -76,7 +76,7 @@ export class UseTheMacApp extends BrowseTheWeb {
 	}
 }
 
-/** `hybrid --tui` in a terminal */
+/** `veilo --tui` in a terminal */
 export class UseTheTerminal {
 	session: TerminalSession | null = null;
 

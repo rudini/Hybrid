@@ -1,6 +1,6 @@
 import { target } from '../../screenplay/target';
 
-// The page around the conversation: the start page, the sidebar, the composer's tools (hybrid/ui.html: #hero, #side, #form)
+// The page around the conversation: the start page, the sidebar, the composer's tools (veilo/ui.html: #hero, #side, #form)
 
 export const heroHeading = target('Überschrift der Startseite', (page) => page.locator('#hero h1'));
 export const sidebar = target('Seitenleiste', (page) => page.locator('#side'));

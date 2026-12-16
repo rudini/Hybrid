@@ -1,4 +1,4 @@
-"""A small stdio MCP server for tests/test_extensions.py: each tool plays one situation hybrid must handle."""
+"""A small stdio MCP server for tests/test_extensions.py: each tool plays one situation veilo must handle."""
 import base64
 import json
 import os

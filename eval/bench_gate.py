@@ -16,8 +16,8 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from hybrid import app, core
-from hybrid import gate as gate_mod
+from veilo import app, core
+from veilo import gate as gate_mod
 
 from . import corpus, external
 from .run_eval import CURRENT, OUT, calibrate, decide, features, leak, score
@@ -55,7 +55,7 @@ def main() -> None:
     if args.fresh:
         for d in own:
             d.split = "test"
-    with tempfile.TemporaryDirectory(prefix="hybrid-bench-") as tmp_dir:
+    with tempfile.TemporaryDirectory(prefix="veilo-bench-") as tmp_dir:
         tmp = Path(tmp_dir)
         docs = [(d, app.read_text(corpus.write(d, tmp / d.id))) for d in own]
     if args.fresh:

@@ -1,6 +1,6 @@
 import { target } from '../../screenplay/target';
 
-// The question field, the send/stop button and the answers of the conversation (hybrid/ui.html: #form, #thread)
+// The question field, the send/stop button and the answers of the conversation (veilo/ui.html: #form, #thread)
 
 export const questionField = target('Fragefeld', (page) => page.locator('#q'));
 export const sendButton = target('Senden/Stoppen', (page) => page.locator('#send'));
@@ -27,7 +27,7 @@ export const releaseButton = (value: string) =>
 	target(`«Nicht ersetzen» für ${value}`, (page) => lastTurn(page).locator(`[data-release="${value}"]`));
 export const webTool = target('Werkzeug «Im Web suchen»', (page) => page.locator('#webtool'));
 export const summaryTool = target('Werkzeug «Zusammenfassen»', (page) => page.locator('#sumtool'));
-/** The files of the privacy box by what happened to them (hybrid/ui.html, privacy(): badge local, cloud, raw) */
+/** The files of the privacy box by what happened to them (veilo/ui.html, privacy(): badge local, cloud, raw) */
 export const filesKept = target('Dateien, die den Mac nicht verliessen', (page) => lastTurn(page).locator('.pbody li:has(.badge.local)'));
 export const filesChecked = target('Dateien, die geprüft an die Cloud gingen', (page) => lastTurn(page).locator('.pbody li:has(.badge.cloud)'));
 /** «Bei … anmelden» in the alert of an answer that failed for an expired sign-in */

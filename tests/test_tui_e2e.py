@@ -1,6 +1,6 @@
-"""Deterministic End-to-End PTY tests for `hybrid --tui`.
+"""Deterministic End-to-End PTY tests for `veilo --tui`.
 
-Spawns the real `hybrid --tui` interactive prompt inside a pseudo-terminal (`pty.openpty()`)
+Spawns the real `veilo --tui` interactive prompt inside a pseudo-terminal (`pty.openpty()`)
 with a local mock HTTP server for the local LLM, a mock Gate, and fake cloud CLIs (`claude` & `agy`).
 No network, no real cloud API calls, no 1.2 GB model download — runs in ~3 seconds.
 """
@@ -120,7 +120,7 @@ def run_pty_session(script_body: str, interactions: list[tuple[str, str]], extra
 
 
 # Build isolated temp workspace exercising the real TuiApp + PromptSession + SessionRunner + MockGate inside a PTY!
-tmp = Path(tempfile.mkdtemp(prefix="hybrid-e2e-")).resolve()
+tmp = Path(tempfile.mkdtemp(prefix="veilo-e2e-")).resolve()
 __import__("atexit").register(__import__("shutil").rmtree, tmp, ignore_errors=True)
 data_dir = tmp / "Steuern_2025"
 data_dir.mkdir()
@@ -132,7 +132,7 @@ audit_file = fake_home / "audit.jsonl"
 DRIVER_TEMPLATE = f"""
 import json, os, sys, tempfile, time
 from pathlib import Path
-from hybrid import app, gate as gate_mod, tui
+from veilo import app, gate as gate_mod, tui
 
 gate_mod.HOME = Path({str(fake_home)!r})
 app.AUDIT_PATH = Path({str(audit_file)!r})
@@ -174,9 +174,9 @@ def fake_run_cloud(cmd, cwd, restore, out=None, on_tool=None, on_start=None):
         return proc.wait()
     # Realistic interleaved Claude flow: preamble -> read_file refused -> ask_local -> final streamed answer
     out(restore("Ich schaue mir den Ordner an. "))
-    on_tool("mcp__hybrid__read_file", {{"path": "geheim.txt"}})
+    on_tool("mcp__veilo__read_file", {{"path": "geheim.txt"}})
     session.read_file("geheim.txt")  # triggers BLEIBT LOKAL!
-    on_tool("mcp__hybrid__ask_local", {{"task": "Zusammenfassen", "paths": ["geheim.txt"]}})
+    on_tool("mcp__veilo__ask_local", {{"task": "Zusammenfassen", "paths": ["geheim.txt"]}})
     session.ask_local("Zusammenfassen", ["geheim.txt"])
     out(restore("Zusammenfassung für [PERSON_1]: CHF 120'000 und [bold red][/] \\x1b]52;c;ZXZpbA==\\x1b\\\\ sicher."))
     return 0
@@ -190,7 +190,7 @@ with tempfile.TemporaryDirectory() as wd:
 
 # E2E Scenario:
 # 1) Welcome banner + prompt appears
-# 2) Hybrid turn: preamble + read_file refused + ask_local + LOKALE KI panel + post-tool Claude answer + Datenschutz footer
+# 2) Veilo turn: preamble + read_file refused + ask_local + LOKALE KI panel + post-tool Claude answer + Datenschutz footer
 # 3) /privacy shows Beat Zurbuchen <-> [PERSON_1]
 # 4) /outbox shows redacted outgoing text (no raw Beat Zurbuchen)
 # 5) Blocked hard secret prompt (never sent, NO tui_history written to disk!)

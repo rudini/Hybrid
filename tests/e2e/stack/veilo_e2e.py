@@ -1,4 +1,4 @@
-"""Starts the real Veilo (`hybrid --ui` or `hybrid --tui`) for one acceptance-test scenario.
+"""Starts the real Veilo (`veilo --ui` or `veilo --tui`) for one acceptance-test scenario.
 
 Only three things are stand-ins, everything else is the shipped code:
 - the Privacy Gate's model (PII-Tracer, 1.2 GB): `StandInGate` finds the names and addresses the scenario lists and runs
@@ -7,9 +7,9 @@ Only three things are stand-ins, everything else is the shipped code:
 - the cloud CLIs (`claude`, `codex`, `opencode`, `agy`) and the macOS folder picker (`osascript`): scripts in the
   scenario's `bin/` that do what the scenario's `.e2e/cloud.json` and `.e2e/picker.txt` say (`fake_cloud.py`).
 
-Usage: veilo_e2e.py <scenario-dir> --ui|--tui [hybrid arguments ...]
-The scenario dir holds `home/` (HOME: config, ~/.hybrid, the user's folders) and `.e2e/` (what the stand-ins do and
-what they saw). With --ui the URL is printed as `hybrid UI: <url>` on stderr, as the macOS app reads it.
+Usage: veilo_e2e.py <scenario-dir> --ui|--tui [veilo arguments ...]
+The scenario dir holds `home/` (HOME: config, ~/.veilo, the user's folders) and `.e2e/` (what the stand-ins do and
+what they saw). With --ui the URL is printed as `veilo UI: <url>` on stderr, as the macOS app reads it.
 """
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def main() -> None:
     e2e = scenario / ".e2e"
     home.mkdir(parents=True, exist_ok=True)
     e2e.mkdir(exist_ok=True)
-    os.environ["HOME"] = str(home)  # before hybrid is imported: config, ~/.hybrid and the suggested folders live here
+    os.environ["HOME"] = str(home)  # before veilo is imported: config, ~/.veilo and the suggested folders live here
     os.environ["VEILO_E2E"] = str(e2e)
     os.environ["PATH"] = _sealed_path(_write_shims(scenario))
     sys.path.insert(0, str(REPO))
@@ -80,16 +80,16 @@ def main() -> None:
     cfg = {"local_url": local_model.start(e2e), "local_model": "mock-local-7b", **(setup.get("config") or {})}
     if cfg.get("local_url") == "unreachable":  # a local server that is not running
         cfg["local_url"] = "http://127.0.0.1:9/v1"
-    config_path = home / ".config/hybrid/config.toml"
+    config_path = home / ".config/veilo/config.toml"
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text("".join(f"{k} = {_toml_value(v)}\n" for k, v in cfg.items()))
     config_path.chmod(0o600)
 
-    from hybrid import app, gate as gate_mod
+    from veilo import app, gate as gate_mod
     from stand_in_gate import StandInGate
 
     gate_mod.Gate = StandInGate  # app.main() builds the gate through the module
-    sys.argv = ["hybrid", *args]
+    sys.argv = ["veilo", *args]
     app.main()
 
 

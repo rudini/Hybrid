@@ -11,7 +11,7 @@ from pathlib import Path
 
 from rich.console import Console
 
-from hybrid import agy_hook, app, core, runner, tui, ui
+from veilo import agy_hook, app, core, runner, tui, ui
 
 # Never the user's real history: these tests run whole turns, and every finished turn is saved.
 tui.history.HISTORY_DIR = Path(tempfile.mkdtemp()) / "conversations"
@@ -93,13 +93,13 @@ except PermissionError:
 
 # agy_hook rejects conflicting alias keys
 assert agy_hook.decide("call_mcp_tool", False, {
-    "ServerName": "hybrid", "serverName": "evil_server", "ToolName": "list_files"
+    "ServerName": "veilo", "serverName": "evil_server", "ToolName": "list_files"
 })[0] == "deny"
 assert agy_hook.decide("call_mcp_tool", False, {
-    "ServerName": "hybrid", "ToolName": "list_files", "tool_name": "exec"
+    "ServerName": "veilo", "ToolName": "list_files", "tool_name": "exec"
 })[0] == "deny"
 assert agy_hook.decide("read_file", False, {
-    "Path": str(Path.home() / ".gemini/antigravity-cli/mcp/hybrid/list_files.json"),
+    "Path": str(Path.home() / ".gemini/antigravity-cli/mcp/veilo/list_files.json"),
     "path": "/etc/passwd",
 })[0] == "deny"
 
@@ -160,7 +160,7 @@ try:
 
             # Malformed _on_tool arguments never crash
             sr._sink["q"] = q2
-            sr._on_tool("mcp__hybrid__ask_local", {"paths": None, "task": 123})
+            sr._on_tool("mcp__veilo__ask_local", {"paths": None, "task": 123})
             sr._sink["q"] = None
 
             # Failed local_agent does not corrupt conversation local_msgs
@@ -217,7 +217,7 @@ try:
     stream_script = (
         'printf \'%s\\n\' '
         '\'{"event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Vorspann: ich prüfe das."}}}\' '
-        '\'{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__hybrid__ask_local","input":{"task":"Lohn","paths":["lohn.txt"]}}]}}\' '
+        '\'{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__veilo__ask_local","input":{"task":"Lohn","paths":["lohn.txt"]}}]}}\' '
         '\'{"event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Endergebnis für [PERSON_1] mit [/] sicher."}}}\''
     )
 
@@ -231,7 +231,7 @@ try:
 
     def fake_run_cloud(cmd, cwd, restore, out=None, on_tool=None, on_start=None):
         out(restore("Vorspann vor Tool. "))
-        on_tool("mcp__hybrid__ask_local", {"task": "Lohn prüfen [/]", "paths": ["lohn.txt"]})
+        on_tool("mcp__veilo__ask_local", {"task": "Lohn prüfen [/]", "paths": ["lohn.txt"]})
         session2.read_file("frei.txt")
         session2.ask_local("Lohn prüfen", ["lohn.txt"])
         out(restore("Endergebnis nach Tool für [PERSON_1]!"))
@@ -318,7 +318,7 @@ assert "No folder is connected" in s_alias.list_files("**/*")
 s_alias.roots = [r_main, r_extra]
 
 # Claude MCP config written to 0o600 file inside workdir (token never in process argv!)
-os.environ["HYBRID_TOKEN"] = "super-secret-mcp-token-xyz"
+os.environ["VEILO_TOKEN"] = "super-secret-mcp-token-xyz"
 with tempfile.TemporaryDirectory() as wd_c:
     cmd_c = app.cloud_command({"cloud": "claude", "cloud_model": ""}, "Hallo", "http://127.0.0.1:9/mcp", wd_c, "s1", True)
     assert all("super-secret-mcp-token-xyz" not in arg for arg in cmd_c), cmd_c
@@ -485,7 +485,7 @@ with tempfile.TemporaryDirectory() as wd_st:
     c_strict_locked = app.cloud_command({"cloud": "claude", "cloud_model": "", "strict_privacy": True},
                                         "q", "http://127.0.0.1:9/mcp", wd_st, "sid", False, lock_st)
     assert c_strict_locked[c_strict_locked.index("--tools") + 1] == ""
-    assert c_strict_locked[c_strict_locked.index("--allowedTools") + 1] == "mcp__hybrid"
+    assert c_strict_locked[c_strict_locked.index("--allowedTools") + 1] == "mcp__veilo"
 
     # Antigravity strict: blocks search_web when locked, allows when unlocked or non-strict
     assert agy_hook.decide("search_web", locked=True, strict=True)[0] == "deny"
@@ -494,7 +494,7 @@ with tempfile.TemporaryDirectory() as wd_st:
     app.cloud_command({"cloud": "antigravity", "cloud_model": "", "strict_privacy": True},
                       "q", "http://127.0.0.1:9/mcp", wd_st, "sid", True, lock_st)
     hooks_json = json.loads((Path(wd_st) / ".agents/hooks.json").read_text())
-    assert hooks_json["hybrid-guard"]["PreToolUse"][0]["hooks"][0]["command"].endswith(" pre strict")
+    assert hooks_json["veilo-guard"]["PreToolUse"][0]["hooks"][0]["command"].endswith(" pre strict")
 
     # OpenCode: webfetch ALWAYS denied; websearch denied when strict + locked; isolated per session_id
     app.cloud_command({"cloud": "opencode", "cloud_model": "", "strict_privacy": False},
@@ -518,14 +518,14 @@ with tempfile.TemporaryDirectory() as wd_st:
             return 0
     codex_lines = [
         json.dumps({"type": "thread.started", "thread_id": "thr-999"}) + "\n",
-        json.dumps({"type": "item.started", "item": {"id": "i1", "type": "mcp_tool_call", "server": "hybrid", "tool": "list_files", "arguments": {"pattern": "*"}}}) + "\n",
+        json.dumps({"type": "item.started", "item": {"id": "i1", "type": "mcp_tool_call", "server": "veilo", "tool": "list_files", "arguments": {"pattern": "*"}}}) + "\n",
         json.dumps({"type": "item.started", "item": {"id": "i2", "type": "web_search", "query": "AHV 2025"}}) + "\n",
         json.dumps({"type": "item.completed", "item": {"id": "i3", "type": "agent_message", "text": "Antwort von Codex"}}) + "\n",
     ]
     cx_text, cx_tools = [], []
     rc = app._stream_codex(FakeProc(codex_lines), Path(wd_st), lambda t, final=False: cx_text.append(t), lambda n, a: cx_tools.append((n, a)))
     assert rc == 0 and "".join(cx_text) == "Antwort von Codex"
-    assert cx_tools == [("mcp__hybrid__list_files", {"pattern": "*"}), ("WebSearch", {"query": "AHV 2025"})], cx_tools
+    assert cx_tools == [("mcp__veilo__list_files", {"pattern": "*"}), ("WebSearch", {"query": "AHV 2025"})], cx_tools
     cx2 = app.cloud_command({"cloud": "codex", "cloud_model": ""}, "weiter", "http://127.0.0.1:9/mcp", wd_st, "cx-sid", False, None)
     assert cx2[:4] == ["codex", "exec", "resume", "thr-999"], cx2
 
@@ -764,16 +764,16 @@ assert set(tui.i18n.AUDIT_TOOL["de"]) == set(tui.i18n.AUDIT_TOOL["en"]) and "yel
 assert "green]" not in str(tui.i18n.STRINGS)
 
 # 8. Review-Fix Regressions: _clean_env, Codex no resume --last, filename/folder protection, /add & /remove with spaces, /cloud last_audit
-os.environ["HYBRID_TOKEN"] = "tok-secret"
-os.environ["HYBRID_LOCAL_API_KEY"] = "key-secret"
+os.environ["VEILO_TOKEN"] = "tok-secret"
+os.environ["VEILO_LOCAL_API_KEY"] = "key-secret"
 try:
     cleaned = app._clean_env()
-    assert "HYBRID_TOKEN" not in cleaned and "HYBRID_LOCAL_API_KEY" not in cleaned
-    cleaned_codex = app._clean_env(keep=("HYBRID_TOKEN",))
-    assert cleaned_codex.get("HYBRID_TOKEN") == "tok-secret" and "HYBRID_LOCAL_API_KEY" not in cleaned_codex
+    assert "VEILO_TOKEN" not in cleaned and "VEILO_LOCAL_API_KEY" not in cleaned
+    cleaned_codex = app._clean_env(keep=("VEILO_TOKEN",))
+    assert cleaned_codex.get("VEILO_TOKEN") == "tok-secret" and "VEILO_LOCAL_API_KEY" not in cleaned_codex
 finally:
-    os.environ.pop("HYBRID_TOKEN", None)
-    os.environ.pop("HYBRID_LOCAL_API_KEY", None)
+    os.environ.pop("VEILO_TOKEN", None)
+    os.environ.pop("VEILO_LOCAL_API_KEY", None)
 
 with tempfile.TemporaryDirectory() as td_reg:
     reg_root = Path(td_reg).resolve()
@@ -844,7 +844,7 @@ with tempfile.TemporaryDirectory() as td_reg:
 
     # 9. Security, Privacy & Bug Review Regressions
     # S2 & S3: Claude CLI `--` delimiter + stdin prompt splitting for claude & codex
-    os.environ["HYBRID_TOKEN"] = "test-token-review-regressions"
+    os.environ["VEILO_TOKEN"] = "test-token-review-regressions"
     cmd_cl_dash = app.cloud_command(
         {"cloud": "claude", "cloud_model": ""}, "--bare", "http://127.0.0.1:9/mcp", str(reg_root), "sid-d", True
     )
@@ -865,7 +865,7 @@ with tempfile.TemporaryDirectory() as td_reg:
 
     # B3: Gate.scan restarts resident gate once on OSError
     import threading
-    from hybrid import gate as gate_mod
+    from veilo import gate as gate_mod
     g_fake = object.__new__(gate_mod.Gate)
     g_fake._lock = threading.Lock()
     restarts = [0]
@@ -902,7 +902,7 @@ with tempfile.TemporaryDirectory() as td_reg:
     s_ci.cancel_event.clear()
 
     # S4: ui.check_server drops saved MASK secrets when URL host changes or mode switches
-    from hybrid import ui
+    from veilo import ui
     old_srv = {"url": "https://a.example/mcp", "headers": {"Authorization": "Bearer secret-a"}}
     moved_srv = ui.check_server({"url": "https://b.example/mcp", "headers": {"Authorization": ui.MASK}}, old_srv)
     assert moved_srv["headers"]["Authorization"] == "", moved_srv
@@ -997,7 +997,7 @@ with tempfile.TemporaryDirectory() as td_reg:
             pass
 
     # B18: gate.clean drops empty spans and clamps out-of-bounds ones (a hit that overshoots is still a hit)
-    from hybrid import gate as gate_mod
+    from veilo import gate as gate_mod
     ch, cf = gate_mod.clean("abc", [], [(3, 3, "private_person"), (0, 10, "private_person")])
     assert ch == [] and cf == [(0, 3, "private_person")], (ch, cf)
     assert gate_mod.clean("abc", [], [(-1, 2, "private_person")])[1] == [(0, 2, "private_person")]
@@ -1146,7 +1146,7 @@ with tempfile.TemporaryDirectory() as wd_sx:
                                   "q", "http://127.0.0.1:9/mcp", wd_sx, "s", True, Path(wd_sx) / "no-lock")
     assert cl_strict[cl_strict.index("--tools") + 1] == "WebSearch,WebFetch", cl_strict  # the hook locks it later
 
-    # a Codex tool event other than hybrid's or web search stops the run (#20)
+    # a Codex tool event other than veilo's or web search stops the run (#20)
     class _StopProc:
         def __init__(self, lines):
             self.stdout, self.terminated = lines, False

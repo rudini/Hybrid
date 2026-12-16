@@ -4,9 +4,9 @@ import stat
 import tempfile
 from pathlib import Path
 
-from hybrid import app, history
-from hybrid.core import load_config, regex_spans
-from hybrid.runner import SessionRunner
+from veilo import app, history
+from veilo.core import load_config, regex_spans
+from veilo.runner import SessionRunner
 
 
 class RegexOnlyGate:

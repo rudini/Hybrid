@@ -1,11 +1,11 @@
-"""Guard hook for the Antigravity CLI (agy): only the hybrid MCP tools and web search may run.
+"""Guard hook for the Antigravity CLI (agy): only the veilo MCP tools and web search may run.
 
-agy loads <workspace>/.agents/hooks.json; hybrid writes one into the empty workdir that points here.
+agy loads <workspace>/.agents/hooks.json; veilo writes one into the empty workdir that points here.
   agy_hook.py <fetch_lock> <marker> pre         PreToolUse: decide one tool call (JSON on stdin and stdout)
-  agy_hook.py <fetch_lock> <marker> invocation  PreInvocation: touch <marker>, so hybrid can tell that the
+  agy_hook.py <fetch_lock> <marker> invocation  PreInvocation: touch <marker>, so veilo can tell that the
                                                 hooks were loaded at all (it stops the run otherwise)
 
-Runs with `python -I` and imports nothing from hybrid: it must work from any directory.
+Runs with `python -I` and imports nothing from veilo: it must work from any directory.
 Deny by default: a tool not named here (file viewers, run_command, subagents, other MCP servers) is blocked.
 """
 from __future__ import annotations
@@ -15,15 +15,15 @@ import re
 import sys
 from pathlib import Path
 
-HYBRID_TOOLS = ("list_files", "read_file", "ask_local", "mcp_tools", "mcp_call", "load_skill")
+VEILO_TOOLS = ("list_files", "read_file", "ask_local", "mcp_tools", "mcp_call", "load_skill")
 # Direct / prefixed MCP tool names. Bare "read_file" is intentionally excluded because agy's own built-in
 # local file reader is also named "read_file" and must never read arbitrary user files.
-_HYBRID_PREFIXED = re.compile(r"(?:mcp[_:./-]+)?hybrid[_:./-]+(" + "|".join(HYBRID_TOOLS) + r")")
-_HYBRID_BARE = {"list_files", "ask_local"}
+_VEILO_PREFIXED = re.compile(r"(?:mcp[_:./-]+)?veilo[_:./-]+(" + "|".join(VEILO_TOOLS) + r")")
+_VEILO_BARE = {"list_files", "ask_local"}
 _MCP_SCHEMA_DIRS = (
-    Path.home() / ".gemini" / "antigravity-cli" / "mcp" / "hybrid",
-    Path.home() / ".gemini" / "antigravity" / "mcp" / "hybrid",
-    Path.home() / ".gemini" / "antigravity-ide" / "mcp" / "hybrid",
+    Path.home() / ".gemini" / "antigravity-cli" / "mcp" / "veilo",
+    Path.home() / ".gemini" / "antigravity" / "mcp" / "veilo",
+    Path.home() / ".gemini" / "antigravity-ide" / "mcp" / "veilo",
 )
 
 
@@ -39,8 +39,8 @@ def _single_str_arg(args: dict, aliases: tuple[str, ...]) -> str | None:
     return found[0]
 
 
-def _is_hybrid_schema_read(name: str, args: dict | None) -> bool:
-    """agy stores lazy MCP tool schemas under ~/.gemini/antigravity*/mcp/hybrid/*.{json,md} and reads them
+def _is_veilo_schema_read(name: str, args: dict | None) -> bool:
+    """agy stores lazy MCP tool schemas under ~/.gemini/antigravity*/mcp/veilo/*.{json,md} and reads them
     with its built-in read_file before calling call_mcp_tool. Allow ONLY those schema files, nothing else."""
     if name != "read_file" or not isinstance(args, dict):
         return False
@@ -71,35 +71,35 @@ def _is_hybrid_schema_read(name: str, args: dict | None) -> bool:
     return False
 
 
-def hybrid_tool_call(name: str, args: dict | None = None) -> tuple[str, dict] | None:
-    """If (name, args) invokes one of hybrid's MCP tools (eagerly or via agy's call_mcp_tool),
+def veilo_tool_call(name: str, args: dict | None = None) -> tuple[str, dict] | None:
+    """If (name, args) invokes one of veilo's MCP tools (eagerly or via agy's call_mcp_tool),
     return (bare_tool_name, tool_arguments); otherwise return None."""
     if name == "call_mcp_tool" and isinstance(args, dict):
         server = _single_str_arg(args, ("ServerName", "server_name", "server"))
         tool = _single_str_arg(args, ("ToolName", "tool_name", "tool"))
-        if server == "hybrid" and tool in HYBRID_TOOLS:
+        if server == "veilo" and tool in VEILO_TOOLS:
             inner = args.get("Arguments") if "Arguments" in args else args.get("arguments")
             return str(tool), inner if isinstance(inner, dict) else {}
         return None
-    if name in _HYBRID_BARE:
+    if name in _VEILO_BARE:
         return name, args if isinstance(args, dict) else {}
-    m = _HYBRID_PREFIXED.fullmatch(name or "")
+    m = _VEILO_PREFIXED.fullmatch(name or "")
     if m:
         return m.group(1), args if isinstance(args, dict) else {}
     return None
 
 
-def hybrid_tool(name: str, args: dict | None = None) -> str | None:
-    """The hybrid tool a tool call stands for, or None."""
-    hit = hybrid_tool_call(name, args)
+def veilo_tool(name: str, args: dict | None = None) -> str | None:
+    """The veilo tool a tool call stands for, or None."""
+    hit = veilo_tool_call(name, args)
     return hit[0] if hit else None
 
 
 def decide(name: str, locked: bool, args: dict | None = None, strict: bool = False) -> tuple[str, str, list[str]]:
     """Return (decision, reason, permission_overrides) for one agy PreToolUse call."""
-    if tool := hybrid_tool(name, args):
-        return "allow", "", [f"mcp(hybrid/{tool})"]
-    if _is_hybrid_schema_read(name, args):
+    if tool := veilo_tool(name, args):
+        return "allow", "", [f"mcp(veilo/{tool})"]
+    if _is_veilo_schema_read(name, args):
         return "allow", "", []
     if name == "search_web":
         if strict and locked:
@@ -111,8 +111,8 @@ def decide(name: str, locked: bool, args: dict | None = None, strict: bool = Fal
         return "allow", "", []
     return (
         "deny",
-        "Not available in hybrid: you have no access to the user's files or a shell. "
-        "Use the hybrid tools list_files, read_file and ask_local, and search_web.",
+        "Not available in veilo: you have no access to the user's files or a shell. "
+        "Use the veilo tools list_files, read_file and ask_local, and search_web.",
         [],
     )
 
@@ -143,4 +143,4 @@ if __name__ == "__main__":
     try:
         main()
     except Exception:  # never fail open
-        print(json.dumps({"decision": "deny", "reason": "hybrid guard hook failed"}))
+        print(json.dumps({"decision": "deny", "reason": "veilo guard hook failed"}))

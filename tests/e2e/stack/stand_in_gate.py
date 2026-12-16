@@ -11,8 +11,8 @@ import os
 import re
 from pathlib import Path
 
-from hybrid.core import regex_spans
-from hybrid.gate import prepare
+from veilo.core import regex_spans
+from veilo.gate import prepare
 
 LABELS = {"persons": "private_person", "addresses": "private_address"}
 

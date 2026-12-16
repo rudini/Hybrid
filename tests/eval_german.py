@@ -6,8 +6,8 @@ Synthetic texts written for this test; they show tendencies, not a guarantee for
 from collections import defaultdict
 import sys
 
-from hybrid.core import Pseudonyms
-from hybrid.gate import Gate
+from veilo.core import Pseudonyms
+from veilo.gate import Gate
 
 # (text, {private value: category})
 SENSITIVE = [

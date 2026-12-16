@@ -1,4 +1,4 @@
-"""Browser UI for hybrid: one local page; each answer streams back as NDJSON on the POST that asked for it."""
+"""Browser UI for veilo: one local page; each answer streams back as NDJSON on the POST that asked for it."""
 from __future__ import annotations
 
 import hmac
@@ -30,14 +30,14 @@ AUDIT_SHOWN = 300
 
 
 def sweep_uploads(home: Path) -> None:
-    """Remove upload folders a killed hybrid left behind: they hold raw copies of the user's files."""
+    """Remove upload folders a killed veilo left behind: they hold raw copies of the user's files."""
     for d in home.glob("uploads-*"):
         m = re.match(r"uploads-(\d+)-", d.name)
         try:
             if m:
                 os.kill(int(m[1]), 0)  # the process that made it still runs: not ours to remove
                 continue
-            if time.time() - d.stat().st_mtime < 86400:  # older naming without a pid: may belong to a running hybrid
+            if time.time() - d.stat().st_mtime < 86400:  # older naming without a pid: may belong to a running veilo
                 continue
         except ProcessLookupError:
             pass
@@ -398,7 +398,7 @@ def cloud_models(cloud: str) -> list[dict]:
     if cmd and shutil.which(cmd[0]):
         try:
             # only a model list is wanted: not our folder as its working directory, not our token or key in its environment
-            env = {k: v for k, v in os.environ.items() if not k.startswith("HYBRID_")}
+            env = {k: v for k, v in os.environ.items() if not k.startswith("VEILO_")}
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=8, stdin=subprocess.DEVNULL,
                                cwd=tempfile.gettempdir(), env=env)
             live = _parse_cli_models(cloud, r.stdout) if r.returncode == 0 else []
@@ -837,7 +837,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
     port = server.server_address[1]
     url = f"http://127.0.0.1:{port}/?t={token}"
     runner.install_hooks()
-    print(f"hybrid UI: {url}\n  Ctrl-C beendet.", file=sys.stderr, flush=True)
+    print(f"veilo UI: {url}\n  Ctrl-C beendet.", file=sys.stderr, flush=True)
     if open_browser:
         open_window(url, uploads)
     if ready:

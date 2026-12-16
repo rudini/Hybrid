@@ -1,4 +1,4 @@
-"""Local-only persistent conversation history stored under ~/.hybrid/conversations/ (0o700 dir, 0o600 files)."""
+"""Local-only persistent conversation history stored under ~/.veilo/conversations/ (0o700 dir, 0o600 files)."""
 from __future__ import annotations
 
 import json

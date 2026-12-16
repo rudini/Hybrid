@@ -1,4 +1,4 @@
-"""Deterministic Browser End-to-End tests for `hybrid --ui` (`hybrid/ui.py` + `hybrid/ui.html`).
+"""Deterministic Browser End-to-End tests for `veilo --ui` (`veilo/ui.py` + `veilo/ui.html`).
 
 Starts the real local HTTP UI server (`ui.run_ui`) with a mock local LLM server, a regex+name mock Gate,
 and a fake `claude` CLI script, then drives the actual page in headless Chrome/Chromium via Playwright.
@@ -20,7 +20,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from hybrid import app, core, history, ui
+from veilo import app, core, history, ui
 
 
 class MockGate:
@@ -197,7 +197,7 @@ def run_e2e() -> None:
                     timeout=5000,
                 )
 
-                # 2. Hybrid turn: PII redaction/restoration, URL with `*`, separator-only table line
+                # 2. Veilo turn: PII redaction/restoration, URL with `*`, separator-only table line
                 page.fill("#q", "Bitte prüfe den Brief von Urs Tanner (urs@example.ch).")
                 page.click("#send")
                 page.wait_for_selector("#thread .turn .answer table", timeout=10000)

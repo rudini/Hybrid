@@ -9,8 +9,8 @@ from pathlib import Path
 
 from pypdf import PdfWriter
 
-from hybrid import app
-from hybrid.core import encoded_spans, load_config, loose_id_spans, regex_spans
+from veilo import app
+from veilo.core import encoded_spans, load_config, loose_id_spans, regex_spans
 
 # Minimal valid 1x1 PNG
 PNG_1X1 = base64.b64decode(
@@ -396,7 +396,7 @@ with tempfile.TemporaryDirectory() as tmp:
             assert "Seitenformat" in str(exc), exc
 
         # 14) TUI remote-host badge honesty
-        from hybrid.tui import _format_log_line
+        from veilo.tui import _format_log_line
 
         t_remote_img = _format_log_line("bleibt lokal (Bild): shot.png", lang="de", remote_host="mac-mini.tail1.ts.net")
         assert "NICHT AN CLOUD" in t_remote_img.plain and "BLEIBT LOKAL" not in t_remote_img.plain and "mac-mini" in t_remote_img.plain
@@ -406,7 +406,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert "local model viewing:" in t_remote_view.plain and "(page 1/2)" in t_remote_view.plain and "(on mac-mini)" in t_remote_view.plain
 
         # 15) Review fixes: check_local_url scheme guard, codex/opencode -- separator, always_local remote ask_local guard
-        from hybrid.core import check_local_url
+        from veilo.core import check_local_url
 
         for bad_url in ("file://localhost/etc/passwd", "ftp://localhost/models", "javascript:alert(1)"):
             try:

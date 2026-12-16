@@ -7,9 +7,7 @@ ein Modell auf dem Mac liest die Dateien, und ein lokaler Privacy Gate entscheid
 Erkannte Namen, AHV-Nummern, Konten und Adressen gehen nur als Platzhalter wie `[PERSON_1]` hinaus; die echten
 Werte setzt Veilo erst in der Antwort wieder ein und markiert sie gelb.
 
-Der Code und das Kommandozeilenprogramm heissen noch `hybrid`, die App heisst Veilo.
-
-![Veilo beantwortet eine Frage zu einem Lohnausweis](docs/hybrid_sneak_peek.png)
+![Veilo beantwortet eine Frage zu einem Lohnausweis](docs/veilo_sneak_peek.png)
 
 ## So läuft eine Frage
 
@@ -24,7 +22,7 @@ Der Code und das Kommandozeilenprogramm heissen noch `hybrid`, die App heisst Ve
 4. **Wieder eingesetzt.** Die Antwort kommt zurück, Veilo ersetzt die Platzhalter durch die echten Werte.
 
 Jeder Text, der an die Online-KI, eine Suchmaschine oder eine Webseite geht, steht mit Zeichenzahl und Anzahl
-ersetzter Werte im Protokoll (`~/.hybrid/audit.jsonl`, in der App unter «Protokoll»).
+ersetzter Werte im Protokoll (`~/.veilo/audit.jsonl`, in der App unter «Protokoll»).
 
 Mit **Nur lokal** (`--local`, in der App ein Schalter) antwortet allein das lokale Modell; an die Online-KI geht nichts.
 
@@ -61,7 +59,7 @@ brew install --cask rudini/hybrid/veilo
 ```
 
 Das legt Veilo.app in den Ordner «Programme» und installiert das Backend gleich mit.
-Nur die Kommandozeile (`hybrid`, `veilo`): `brew install rudini/hybrid/veilo`.
+Nur die Kommandozeile (`veilo`): `brew install rudini/hybrid/veilo`.
 
 Die App kommt aus dem Cask [`Casks/veilo.rb`](Casks/veilo.rb), das Backend aus der Formel [`Formula/veilo.rb`](Formula/veilo.rb).
 Ab macOS 15 installiert Homebrew das Backend als fertig gebautes Bottle; auf älteren Versionen baut es das Backend aus dem Quellcode.
@@ -75,7 +73,7 @@ Download-Quarantäne, damit macOS sie öffnet.
 
 ```sh
 git clone https://github.com/rudini/Hybrid.git
-cd Hybrid
+cd Veilo
 uv sync
 ```
 
@@ -88,17 +86,17 @@ macos/build_app.sh            # erzeugt dist/Veilo.app
 ```
 
 Das Skript kompiliert die Swift-Hülle (Cocoa und WebKit), erzeugt das Icon, wenn `rsvg-convert` vorhanden ist,
-und signiert ad hoc. Die App startet `hybrid --ui` im Hintergrund und sucht das Programm in dieser Reihenfolge:
+und signiert ad hoc. Die App startet `veilo --ui` im Hintergrund und sucht das Programm in dieser Reihenfolge:
 im App-Bundle unter `Resources/venv`, in `.venv` des Projektordners, in dem sie gebaut wurde, dann im `PATH`.
 Nach `uv sync` funktioniert sie darum ohne weitere Schritte, solange der Projektordner bleibt, wo er ist.
 
 ## Benutzung
 
 ```sh
-uv run hybrid --ui                     # Browser-Oberfläche auf 127.0.0.1
-uv run hybrid --tui                    # interaktive Oberfläche im Terminal
-uv run hybrid "Fasse Vertrag.pdf zusammen"   # eine einzelne Frage
-uv run hybrid --local "…"              # nur das lokale Modell, nichts geht an eine Cloud
+uv run veilo --ui                    # Browser-Oberfläche auf 127.0.0.1
+uv run veilo --tui                   # interaktive Oberfläche im Terminal
+uv run veilo "Fasse Vertrag.pdf zusammen"   # eine einzelne Frage
+uv run veilo --local "…"             # nur das lokale Modell, nichts geht an eine Cloud
 ```
 
 Standardmässig ist der aktuelle Ordner verbunden. Wichtige Optionen:
@@ -138,7 +136,7 @@ Zwei Wege, einstellbar in der App unter «Einstellungen» oder in `config.toml` 
 
 ## Konfiguration
 
-Die App schreibt die Einstellungen selbst. Von Hand: `~/.config/hybrid/config.toml`. Unbekannte Schlüssel sind
+Die App schreibt die Einstellungen selbst. Von Hand: `~/.config/veilo/config.toml`. Unbekannte Schlüssel sind
 ein Fehler. Ein Auszug:
 
 ```toml
@@ -160,19 +158,19 @@ history_days = 90
 # local = true nur für einen Server, der Daten auf diesem Mac hält und nicht ins Netz geht.
 ```
 
-Alle Schlüssel mit Kommentaren stehen in `DEFAULTS` in [`hybrid/core.py`](hybrid/core.py).
+Alle Schlüssel mit Kommentaren stehen in `DEFAULTS` in [`veilo/core.py`](veilo/core.py).
 
 Der API-Key für einen lokalen Server gehört nicht in `config.toml`, sondern in die Umgebungsvariable
-`HYBRID_LOCAL_API_KEY` oder in `~/.config/hybrid/.env`. Beide Dateien sind nur für Ihr Benutzerkonto lesbar.
+`VEILO_LOCAL_API_KEY` oder in `~/.config/veilo/.env`. Beide Dateien sind nur für Ihr Benutzerkonto lesbar.
 
 ### Wo Daten liegen
 
 | Pfad | Inhalt |
 |---|---|
-| `~/.config/hybrid/` | Einstellungen, API-Key, Skills |
-| `~/.hybrid/audit.jsonl` | Protokoll, was den Mac verlassen hat |
-| `~/.hybrid/conversations/` | Verlauf, nur mit `save_history = true` |
-| `~/.hybrid/gate.*`, `localmodel.*` | Socket, Logs und Zustand der Hintergrundprozesse |
+| `~/.config/veilo/` | Einstellungen, API-Key, Skills |
+| `~/.veilo/audit.jsonl` | Protokoll, was den Mac verlassen hat |
+| `~/.veilo/conversations/` | Verlauf, nur mit `save_history = true` |
+| `~/.veilo/gate.*`, `localmodel.*` | Socket, Logs und Zustand der Hintergrundprozesse |
 
 ## Entwicklung
 
@@ -180,16 +178,16 @@ Der API-Key für einen lokalen Server gehört nicht in `config.toml`, sondern in
 
 | Datei | Aufgabe |
 |---|---|
-| `hybrid/app.py` | Kommandozeile, Sitzung, MCP-Server mit den Werkzeugen für die Online-KI, Protokoll |
-| `hybrid/core.py` | reine Logik: Konfiguration, Pfadschutz, Muster, Platzhalter; ohne Modell und Netz |
-| `hybrid/gate.py` | Privacy Gate als residenter Prozess (`python -m hybrid.gate`), endet nach Leerlauf |
-| `hybrid/localmodel.py` | eingebautes MLX-Modell: Auswahl nach Arbeitsspeicher, Download, Server auf Loopback |
-| `hybrid/runner.py` | ein Gesprächszug, gemeinsam für Browser- und Terminal-Oberfläche |
-| `hybrid/ui.py`, `ui.html` | Browser-Oberfläche; Antworten kommen als NDJSON-Stream |
-| `hybrid/tui.py` | Terminal-Oberfläche (Rich und prompt_toolkit) |
-| `hybrid/history.py` | lokaler Verlauf |
-| `hybrid/agy_hook.py` | Schutz-Hook für Antigravity: nur die hybrid-Werkzeuge und Websuche laufen |
-| `hybrid/i18n.py` | Texte Deutsch und Englisch |
+| `veilo/app.py` | Kommandozeile, Sitzung, MCP-Server mit den Werkzeugen für die Online-KI, Protokoll |
+| `veilo/core.py` | reine Logik: Konfiguration, Pfadschutz, Muster, Platzhalter; ohne Modell und Netz |
+| `veilo/gate.py` | Privacy Gate als residenter Prozess (`python -m veilo.gate`), endet nach Leerlauf |
+| `veilo/localmodel.py` | eingebautes MLX-Modell: Auswahl nach Arbeitsspeicher, Download, Server auf Loopback |
+| `veilo/runner.py` | ein Gesprächszug, gemeinsam für Browser- und Terminal-Oberfläche |
+| `veilo/ui.py`, `ui.html` | Browser-Oberfläche; Antworten kommen als NDJSON-Stream |
+| `veilo/tui.py` | Terminal-Oberfläche (Rich und prompt_toolkit) |
+| `veilo/history.py` | lokaler Verlauf |
+| `veilo/agy_hook.py` | Schutz-Hook für Antigravity: nur die veilo-Werkzeuge und Websuche laufen |
+| `veilo/i18n.py` | Texte Deutsch und Englisch |
 | `macos/` | Swift-Hülle der App, Icon, Build-Skript |
 | `eval/` | Auswertung von Routing und Anonymisierung |
 | `site/` | Marketing-Webseite |

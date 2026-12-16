@@ -144,7 +144,7 @@ jobs:
           brew trust rudini/hybrid   # as users do (README)
           brew install --cask rudini/hybrid/veilo 2>&1 | tee install.log
           grep -q "Pouring veilo" install.log
-          hybrid --help >/dev/null
+          veilo --help >/dev/null
           test -x /Applications/Veilo.app/Contents/MacOS/Veilo
 
       - name: Put the finished formula and cask on the default branch

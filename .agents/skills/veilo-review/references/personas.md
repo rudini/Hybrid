@@ -1,6 +1,6 @@
-# Usability & 6-Persona Review (Hybrid)
+# Usability & 6-Persona Review (Veilo)
 
-**Goal:** Evaluate requirements compliance, ergonomics, clarity, and everyday reliability of Hybrid on **all three surfaces** — terminal UI (`hybrid --tui`), browser UI (`hybrid --ui`), and the macOS app (`Veilo.app`) — through six realistic user personas. Report concrete friction points with exact `file:line` references and a score out of 10 per persona.
+**Goal:** Evaluate requirements compliance, ergonomics, clarity, and everyday reliability of Veilo on **all three surfaces** — terminal UI (`veilo --tui`), browser UI (`veilo --ui`), and the macOS app (`Veilo.app`) — through six realistic user personas. Report concrete friction points with exact `file:line` references and a score out of 10 per persona.
 
 Every surface has at least two personas. A review that covers only the TUI is incomplete: say so in the report instead of scoring the other surfaces from assumptions.
 
@@ -32,7 +32,7 @@ Every surface has at least two personas. A review that covers only the TUI is in
   - **Lifecycle:** quit and relaunch, close and reopen the window, a second launch while the first is still loading, external links open in the default browser, nothing left running after quit.
 
 ### 6. James (45) — English-speaking consultant, keyboard and screen reader · *Browser UI*
-- **Setup:** Works in Zurich, reads little German. Runs `hybrid --ui` with `language = "en"` in Safari and Chrome. Uses VoiceOver and keyboard only; has "Reduce motion" and increased contrast switched on.
+- **Setup:** Works in Zurich, reads little German. Runs `veilo --ui` with `language = "en"` in Safari and Chrome. Uses VoiceOver and keyboard only; has "Reduce motion" and increased contrast switched on.
 - **Expectations:**
   - **Language parity:** every label, status, error, dialog, tooltip and server-side message in English when English is chosen — no German fallbacks from `ui.py`, `app.py`, `runner.py` or `i18n.py` leaking into the page, and the same wording for the same thing in TUI and browser UI.
   - **Keyboard:** everything reachable and operable without a mouse (ask, stop, attach, connect folder, settings, history, audit, privacy panel, login dialog), visible focus, logical tab order, dialogs that trap focus and give it back on close, `Esc` closes dialogs and stops nothing by accident.
@@ -43,7 +43,7 @@ Every surface has at least two personas. A review that covers only the TUI is in
 
 Review **every cell**. For each one give `OK`, `Friction` (with `file:line`) or `Not checked` (with the reason). Call out where the surfaces behave differently for the same action.
 
-| Flow | TUI (`tui.py`, `i18n.py`) | Browser UI (`ui.py`, `ui.html`) | macOS app (`HybridApp.swift` + `ui.html`) |
+| Flow | TUI (`tui.py`, `i18n.py`) | Browser UI (`ui.py`, `ui.html`) | macOS app (`VeiloApp.swift` + `ui.html`) |
 |---|---|---|---|
 | First run: gate start / download, local model not ready, cloud CLI missing or logged out | | | |
 | Ask in cloud mode: streaming, tool steps, stop, error, retry | | | |
@@ -64,7 +64,7 @@ Review **every cell**. For each one give `OK`, `Friction` (with `file:line`) or 
 ## How to Check
 
 - **Code first:** read the real strings and handlers; quote the text the user would see.
-- **Live where possible, and say which it was:** the TUI through a pseudo-terminal (see `tests/test_tui_e2e.py`), the browser UI through browser tools against a local `hybrid --ui`, the macOS app through computer use on a fresh build from `macos/build_app.sh`. Never send real personal data to a cloud during a check: use made-up sample values or private mode.
+- **Live where possible, and say which it was:** the TUI through a pseudo-terminal (see `tests/test_tui_e2e.py`), the browser UI through browser tools against a local `veilo --ui`, the macOS app through computer use on a fresh build from `macos/build_app.sh`. Never send real personal data to a cloud during a check: use made-up sample values or private mode.
 - A point judged from code alone is marked `code only`; a point that needs a live check and did not get one is `Not checked`, not `OK`.
 
 ## Output Format
