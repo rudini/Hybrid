@@ -67,6 +67,7 @@ def public_settings(cfg: dict) -> dict:
             "public_names": list(cfg.get("public_names") or []),
             "private_terms": list(cfg.get("private_terms") or []),
             "strict_privacy": bool(cfg.get("strict_privacy")),
+            "review_outgoing": bool(cfg.get("review_outgoing")),
             "rules": {"strict": bool(cfg.get("strict_privacy")), "upload_anyway": len(cfg.get("upload_anyway") or []),
                       "always_local": len(cfg.get("always_local") or []), "insecure_http": bool(cfg.get("allow_insecure_http"))},
             "language": i18n.normalize_lang(cfg.get("language")),
@@ -324,7 +325,7 @@ def _apply_settings(cfg: dict, data: dict, path: Path) -> bool:
         if short := [t for t in terms if t and len(re.sub(r"[\W_]", "", t)) < 4]:
             raise ValueError(f"Zu kurz, mindestens 4 Buchstaben oder Ziffern: {short[0]}")
         new["private_terms"] = list(dict.fromkeys(t for t in terms if t))[:200]
-    for k in ("save_history", "save_private_history", "strict_privacy"):
+    for k in ("save_history", "save_private_history", "strict_privacy", "review_outgoing"):
         if k in data:
             new[k] = data[k] is True
     if "language" in data:
@@ -463,6 +464,7 @@ class _LoopbackServer(ThreadingHTTPServer):
 def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: bool = True, ready=None) -> None:
     token = secrets.token_urlsafe(24)
     runner = SessionRunner(cfg, session, gate, mcp_url, workdir)
+    runner.review_ui = True  # this page answers "review" events (review_outgoing)
     login_mgr = app.CloudLoginManager()
     # Uploads go from the browser to this Mac only; the tools then treat them like any other file behind the gate.
     started_with = list(session.roots)  # chosen at launch (folder + --dir): may always be connected again
@@ -621,7 +623,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
 
         def do_POST(self):
             path = urlparse(self.path).path
-            if path not in ("/ask", "/upload", "/upload/delete", "/stop", "/settings", "/settings/test", "/auth/login", "/auth/cancel", "/folders", "/folders/choose", "/history/delete", "/audit/clear", "/new", "/public-names", "/private-terms", "/extensions", "/extensions/test"):
+            if path not in ("/ask", "/review", "/upload", "/upload/delete", "/stop", "/settings", "/settings/test", "/auth/login", "/auth/cancel", "/folders", "/folders/choose", "/history/delete", "/audit/clear", "/new", "/public-names", "/private-terms", "/extensions", "/extensions/test"):
                 return self.send_error(404)
             if not self._authorized():
                 return
@@ -641,6 +643,27 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                     return self._json({"error": str(exc)}, 400)
             if path == "/auth/cancel":
                 return self._json(login_mgr.cancel())
+            if path == "/review":  # the user's decision on a text about to go to the cloud (review_outgoing)
+                try:
+                    data = self._body()
+                    rid = str(data["id"])
+                except (ValueError, KeyError, TypeError):
+                    return self.send_error(400)
+                action = "send" if data.get("action") == "send" else "withhold"
+                raw = data.get("extra") if isinstance(data.get("extra"), list) else []
+                extra = list(dict.fromkeys(t for t in (" ".join(str(x).split())[:200] for x in raw) if t))[:50]
+                # the private terms list needs 4 letters or digits (loose matching); shorter ones count for this conversation
+                always = [t for t in extra if t in (data.get("always") or []) and len(re.sub(r"[\W_]", "", t)) >= 4]
+                note = ""
+                if action == "send" and always:  # also replaced in all later conversations: the private terms list
+                    try:
+                        apply_settings(cfg, {"private_terms": [*(cfg.get("private_terms") or []), *always]})
+                    except ValueError as exc:
+                        note = str(exc)
+                if not runner.answer_review(rid, {"action": action, "extra": extra if action == "send" else [],
+                                                  "stop_asking": data.get("stop_asking") is True}):
+                    return self._json({"error": "Diese Freigabe ist nicht mehr offen."}, 409)
+                return self._json({"ok": True, "private_terms": cfg.get("private_terms") or [], "note": note})
             if path == "/audit/clear":
                 if not runner.busy.acquire(blocking=False):
                     return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)

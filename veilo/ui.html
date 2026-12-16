@@ -415,6 +415,21 @@
   .alert .authlink, .notice .authlink { font-size: var(--t-xs); color: var(--text); text-decoration: underline; }
   .alert > :not(.spot) { grid-column: 2; }
   .notice > * { grid-column: 1 / -1; }
+  /* review_outgoing: a text waits for the user before it goes to the cloud */
+  .review { display: grid; gap: var(--s-2); padding: var(--s-4); border-radius: var(--r-s); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--line); }
+  .review > strong { display: flex; align-items: center; gap: var(--s-2); }
+  .review > strong svg { width: var(--i-s); height: var(--i-s); }
+  .review .sub, .review .fine { color: var(--muted); font-size: var(--t-xs); }
+  .review .sent { max-height: 260px; user-select: text; }
+  .review .sent mark.add { padding: 0 2px; border-radius: 3px; background: var(--mark); color: inherit; outline: 1px dashed var(--mid-ink); }
+  .review .extras { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+  .review .extras:empty { display: none; }
+  .review .xchip { display: inline-flex; align-items: center; gap: var(--s-2); padding: 2px 4px 2px 8px; border-radius: 999px; background: var(--panel); box-shadow: var(--e-1); font-size: var(--t-xs); }
+  .review .xchip label { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
+  .review .act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+  .review .act .check { margin-left: auto; }
+  .review.decided { background: var(--panel); }
+  .review.decided :is(.sent, .fine, .extras, .act) { display: none; }
 
   .now { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-4); color: var(--muted); font-size: var(--t-s); }
   .now .nowtxt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -715,6 +730,11 @@
       <div class="attached" id="publiclist"></div>
       <p class="fine" id="publicnote"></p>
     </div>
+    <div class="set" role="group" aria-labelledby="review-legend">
+      <h3 id="review-legend"></h3>
+      <label class="check"><input type="checkbox" name="review_outgoing"><span id="review-check"></span></label>
+      <p class="fine" id="review-note"></p>
+    </div>
     <div class="set" role="group" aria-labelledby="strict-legend">
       <h3 id="strict-legend"></h3>
       <label class="check"><input type="checkbox" name="strict_privacy"><span id="strict-check"></span></label>
@@ -757,7 +777,7 @@ const pl = (n, one, many) => (n === 1 ? one : many);
 const EN = { "ungeprüft": "unchecked", "an Cloud": "to cloud", "bleibt lokal": "stays local", "nicht an Cloud": "not to cloud",
   "lokal betrachtet": "viewed locally", "lokal gelesen": "read locally", "angefordert": "requested", "durchsucht": "searched",
   "nicht gelesen": "not read", "Ihre Frage": "Your question", "Dateiname": "File name", "Dateiliste": "File list",
-  "Antwort des lokalen Modells": "Local model's answer", "Abgebrochen.": "Stopped.", "Fehler.": "Error.", "Antwort fertig.": "Answer ready." };
+  "Antwort des lokalen Modells": "Local model's answer", "Von Ihnen markiert": "Marked by you", "Eigener Begriff": "Your own term", "Abgebrochen.": "Stopped.", "Nicht gesendet.": "Not sent.", "Fehler.": "Error.", "Antwort fertig.": "Answer ready." };
 const lbl = (s) => (LANG === "en" && EN[s]) || s;
 // shortcut: the server writes its log lines, labels and errors in German; the known ones are translated here and an
 // unknown one shows as sent. Move this to the server's i18n when the list grows.
@@ -805,6 +825,9 @@ const SRV = [
   [/^Ergebnis des lokalen Modells zu (.+)$/, "Local model's result for $1"],
   [/^Ergebnis des lokalen Modells$/, "Local model's result"],
   [/^Suchbegriff an die Suchmaschine$/, "Search term to the search engine"],
+  [/^nicht gesendet, von Ihnen zurückgehalten: (.+)$/, (_, rest) => "Not sent, kept back by you: " + srv(rest)],
+  [/^(\d+) weitere Stellen von Ihnen ersetzt: (.+)$/, (_, k, rest) => `${k} more values replaced by you: ${srv(rest)}`],
+  [/^Diese Freigabe ist nicht mehr offen\.$/, "This approval is no longer open."],
   [/^Webseite abgerufen$/, "Web page fetched"],
   // why a file was refused (after "Hinweis: ")
   [/^(.+): keine reguläre Datei$/, "$1: not a regular file"],
@@ -1019,6 +1042,10 @@ function applyLang(lang) {
   $("termadd").textContent = L("Hinzufügen", "Add");
   title($("public-legend"), L("Freigegebene Namen (werden nicht ersetzt)", "Released names (not replaced)"));
   title($("rules-legend"), L("Weitere Regeln (nur in config.toml änderbar)", "More rules (change them in config.toml)"));
+  title($("review-legend"), L("Freigabe vor dem Senden", "Approve before sending"));
+  $("review-check").textContent = L("Jeden Text zeigen, bevor er an die Online-KI geht", "Show each text before it goes to the cloud AI");
+  $("review-note").textContent = L("Sie sehen den Text so, wie die Online-KI ihn bekäme, und entscheiden: senden, vorher weitere Stellen ersetzen oder zurückhalten. Ohne Ihre Freigabe geht nichts hinaus. Gilt in der App und im Browser, nicht im Terminal.",
+    "You see the text as the cloud AI would get it and decide: send it, replace more in it first, or keep it back. Nothing goes out without your approval. Works in the app and the browser, not in the terminal.");
   title($("strict-legend"), L("Strikter Modus", "Strict mode")); $("adv-sum").textContent = L("Erweitert", "Advanced");
   $("strict-check").textContent = L("Keine Websuche mehr, sobald in einem Gespräch auf Dateien zugegriffen wurde", "No more web search once files were accessed in a conversation");
   title($("mcp-legend"), L("Tools (MCP-Server)", "Tools (MCP servers)"));
@@ -1064,7 +1091,7 @@ const TOOL = { read_file: "Datei an Cloud", list_files: "Liste der Dateinamen an
                ask_local_withheld: "Lokales Ergebnis zurückgehalten", external: "Tool-Ergebnis oder Skill an Cloud",
                external_withheld: "Tool-Ergebnis zurückgehalten", mcp_call: "Anfrage an MCP-Server", audit_cleared: "Protokoll geleert",
                read_file_unchecked: "Datei ungeprüft an Cloud (Ausnahmeliste)", recap: "Kontext aus gespeichertem Gespräch an Cloud",
-               prompt: "Ihre Frage an Cloud", WebSearch: "Suchbegriff an Suchmaschine", WebFetch: "Webseite abgerufen",
+               withheld_by_user: "Von Ihnen zurückgehalten", prompt: "Ihre Frage an Cloud", WebSearch: "Suchbegriff an Suchmaschine", WebFetch: "Webseite abgerufen",
                local_read: "Datei an lokales Modell", local_image: "Bild an lokales Modell", local_search: "Suche des lokalen Modells", local_task: "Auftrag an lokales Modell" };
 const TYPE_EN = { ORG: "Company", PERSON: "Person", EMAIL: "Email", PHONE: "Phone", ADDRESS: "Address", URL: "Address/path", DATE: "Date",
                   ACCOUNT: "Number/account", AHV: "AHV number", IBAN: "IBAN", SECRET: "Key", PII: "Personal detail", CARD: "Card number" };
@@ -1072,7 +1099,7 @@ const TOOL_EN = { read_file: "File to cloud", list_files: "List of file names to
                   ask_local_withheld: "Local result withheld", external: "Tool result or skill to cloud",
                   external_withheld: "Tool result withheld", mcp_call: "Request to MCP server", audit_cleared: "Audit log cleared",
                   read_file_unchecked: "File to cloud unchecked (exception list)", recap: "Context from a saved conversation to the cloud",
-                  prompt: "Your question to cloud", WebSearch: "Search term to search engine", WebFetch: "Web page fetched",
+                  withheld_by_user: "Kept back by you", prompt: "Your question to cloud", WebSearch: "Search term to search engine", WebFetch: "Web page fetched",
                   local_read: "File to local model", local_image: "Image to local model", local_search: "Local model's search", local_task: "Task for local model" };
 const toolName = (t) => (LANG === "en" ? TOOL_EN : TOOL)[t] || t;
 const AUDIT_HEAD = () => [L("Zeit", "Time"), L("Was", "What"), L("Was genau", "Details"), L("Grösse", "Size"), L("Ersetzt", "Replaced")].map((h) => `<th scope="col">${h}</th>`).join("");
@@ -1646,7 +1673,101 @@ function addTurn(question) {
     };
     if (!replay) say(`${lbl(how)} ${el.querySelector(".verdict").textContent}`);
   };
-  const api_ = { web, file, log, gate, fail, alert, authAlert, render, done, stopping,
+  // review_outgoing: a text waits for the user before it goes to the cloud. They see it as the cloud would get it,
+  // can mark more to be replaced, then send it or keep it back. No click (stop, timeout) keeps it back on the server.
+  const reviews = new Map();
+  const review = (ev) => {
+    const box = document.createElement("div"); box.className = "review"; box.setAttribute("role", "group");
+    const hid = `${el.id}-rv-${reviews.size}`; box.setAttribute("aria-labelledby", hid);
+    const label = srv(ev.label || "");
+    box.innerHTML = `<strong id="${hid}">${ICON.shield}<span></span></strong><p class="sub"></p>
+      <pre class="sent" tabindex="0" role="region"></pre>
+      <p class="fine"></p><div class="extras"></div>
+      <div class="act"><button class="btn" type="button" data-mark disabled></button><button class="btn primary" type="button" data-send></button>
+        <button class="btn" type="button" data-withhold></button><label class="check"><input type="checkbox" data-stop><span></span></label></div>`;
+    box.querySelector("strong span").textContent = L("Freigeben, was an die Online-KI geht?", "Approve what goes to the cloud AI?");
+    const chars = (ev.text || "").length;
+    box.querySelector(".sub").textContent = `${label} · ${chars.toLocaleString(L("de-CH", "en"))} ${L("Zeichen", pl(chars, "character", "characters"))} · ${ev.replaced || 0} ${L("ersetzt", "replaced")}`;
+    box.querySelector(".fine").textContent = L("Schwarz = schon ersetzt (Maus darüber zeigt den echten Wert). Alles andere geht so hinaus, wie es dasteht. Markieren Sie im Text, was zusätzlich ersetzt werden soll.",
+      "Black = already replaced (hover shows the real value). Everything else goes out as it stands. Select text that should be replaced as well.");
+    const pre = box.querySelector(".sent"), extrasEl = box.querySelector(".extras");
+    pre.setAttribute("aria-label", label);
+    const btnMark = box.querySelector("[data-mark]"), btnSend = box.querySelector("[data-send]"), btnHold = box.querySelector("[data-withhold]");
+    btnSend.textContent = L("Senden", "Send"); btnHold.textContent = L("Nicht senden", "Don't send");
+    box.querySelector(".check span").textContent = L("In diesem Gespräch nicht mehr fragen", "Don't ask again in this conversation");
+    const extra = new Map();  // term -> "always" checkbox
+    let picked = "";
+    const markLabel = () => { btnMark.disabled = !picked; btnMark.textContent = picked ? L(`«${picked.length > 30 ? picked.slice(0, 29) + "…" : picked}» ersetzen`, `Replace “${picked.length > 30 ? picked.slice(0, 29) + "…" : picked}”`) : L("Markierung ersetzen", "Replace selection"); };
+    const paint = () => {  // placeholders black, terms the user added marked; the text itself never changes here
+      const text = ev.text || "", spans = [];
+      for (const m of text.matchAll(/\[[A-Z]+_\d+\]/g)) spans.push([m.index, m.index + m[0].length, "tok", m[0]]);
+      for (const term of extra.keys()) {
+        const rx = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+"), "gi");
+        for (const m of text.matchAll(rx)) if (!spans.some(([a, b]) => a < m.index + m[0].length && m.index < b)) spans.push([m.index, m.index + m[0].length, "add", m[0]]);
+      }
+      spans.sort((a, b) => a[0] - b[0]);
+      let out = "", at = 0;
+      for (const [a, b, kind, t] of spans) {
+        out += esc(text.slice(at, a));
+        out += kind === "tok" ? `<span class="tok" title="${esc(ev.values?.[t] ? `${t} = ${ev.values[t]}` : t)}">${esc(t)}</span>` : `<mark class="add">${esc(t)}</mark>`;
+        at = b;
+      }
+      pre.innerHTML = out + esc(text.slice(at));
+      extrasEl.replaceChildren(...[...extra.keys()].map((term) => {
+        const chip = document.createElement("span"); chip.className = "xchip";
+        const name = document.createElement("span"); name.textContent = term;
+        const always = document.createElement("label"); always.innerHTML = `<input type="checkbox"><span></span>`;
+        const long = term.replace(/[\W_]/g, "").length >= 4;  // the private terms list needs 4 letters or digits
+        always.hidden = !long; always.querySelector("span").textContent = L("immer ersetzen", "always replace");
+        always.title = L("Auch in künftigen Gesprächen ersetzen (Einstellungen › Immer ersetzen)", "Replace in future conversations too (Settings › Always replace)");
+        const cb = always.querySelector("input"); cb.checked = extra.get(term); cb.onchange = () => extra.set(term, cb.checked);
+        const x = document.createElement("button"); x.type = "button"; x.className = "chipx"; x.textContent = "×";
+        x.setAttribute("aria-label", L(`${term} nicht ersetzen`, `Don't replace ${term}`));
+        x.onclick = () => { extra.delete(term); paint(); };
+        chip.append(name, always, x); return chip;
+      }));
+    };
+    const pick = () => {  // the selection inside this text, if any
+      const sel = getSelection(), t = sel && !sel.isCollapsed && pre.contains(sel.anchorNode) && pre.contains(sel.focusNode) ? sel.toString() : "";
+      picked = t.split(/\s+/).join(" ").trim().slice(0, 200); markLabel();
+    };
+    pre.addEventListener("mouseup", pick); pre.addEventListener("keyup", pick);
+    btnMark.onclick = () => {
+      if (!picked || /^\[[A-Z]+_\d+\]$/.test(picked)) return;
+      extra.set(picked, false); picked = ""; getSelection()?.removeAllRanges(); markLabel(); paint();
+      say(L("Wird vor dem Senden zusätzlich ersetzt.", "Will be replaced as well before sending."));
+    };
+    const decide = async (action) => {
+      for (const b of box.querySelectorAll("button, input")) b.disabled = true;
+      const terms = [...extra.keys()];
+      const res = await api("/review", { id: ev.id, action, extra: terms, always: terms.filter((t) => extra.get(t)),
+                                         stop_asking: box.querySelector("[data-stop]").checked }).catch(() => null);
+      const r = await res?.json().catch(() => null);
+      if (!res?.ok) { closed(L("Nicht mehr offen", "No longer open"), srv(r?.error || "")); return; }
+      if (r.note) tell(srv(r.note));
+      if (r.private_terms) showTerms(r.private_terms);
+      closed(action === "send" ? (terms.length ? L(`Gesendet, ${terms.length} zusätzlich ersetzt`, `Sent, ${terms.length} more replaced`) : L("Gesendet", "Sent"))
+                               : L("Nicht gesendet", "Not sent"));
+    };
+    const closed = (verdict, why = "") => {
+      box.classList.add("decided");
+      box.querySelector("strong span").textContent = `${verdict}: ${label}`;
+      if (why) box.querySelector(".sub").textContent = why;
+      log(ICON.shield, `${verdict}: ${label}`);
+      say(`${verdict}: ${label}`);
+      reviews.delete(ev.id);
+    };
+    btnSend.onclick = () => decide("send"); btnHold.onclick = () => decide("withhold");
+    reviews.set(ev.id, closed);
+    paint(); markLabel();
+    alerts.append(box);
+    el.querySelector(".nowtxt").textContent = L("Wartet auf Ihre Freigabe …", "Waiting for your approval …");
+    say(L(`Freigabe nötig: ${label}`, `Approval needed: ${label}`));
+    box.scrollIntoView({ behavior: smooth(), block: "nearest" });
+    btnSend.focus({ preventScroll: true });
+  };
+  const reviewDone = (id) => reviews.get(id)?.(L("Nicht gesendet, keine Freigabe", "Not sent, no approval"));
+  const api_ = { web, file, log, gate, fail, alert, authAlert, render, done, stopping, review, reviewDone,
            anonymized: (list) => { items = list; privacy(); },
            sentTexts: (list) => { outbox = list; privacy(); },
            localOnly: () => { localonly = true; privacy(); },
@@ -1742,6 +1863,10 @@ async function ask(question, note = "") {
       }
       else if (ev.type === "stopped") { how = "Abgebrochen."; ended = true; t.log(ICON.dot, L("Von Ihnen abgebrochen", "Stopped by you")); }
       else if (ev.type === "privacy") t.anonymized(ev.items);
+      else if (ev.type === "review") t.review(ev);
+      else if (ev.type === "review_done") t.reviewDone(ev.id);
+      else if (ev.type === "withheld") { how = "Nicht gesendet."; ended = true;
+        t.alert(L("Nicht gesendet", "Not sent"), L("Sie haben Ihre Frage zurückgehalten. Nichts ging an die Online-KI.", "You kept your question back. Nothing went to the cloud AI."), null, true, "notice"); }
       else if (ev.type === "localonly") t.localOnly();
       else if (ev.type === "audit") t.audited(ev);
       else if (ev.type === "outbox") { t.sentTexts(ev.items); if (ended) t.failed(ev.items.length > 0); }
@@ -2236,6 +2361,7 @@ const fill = (c) => {
   showTerms(c.private_terms || []);
   const R = c.rules || {}, yn = (b) => (b ? L("an", "on") : L("aus", "off"));
   sf.strict_privacy.checked = (c.strict_privacy ?? R.strict) === true;
+  sf.review_outgoing.checked = c.review_outgoing === true;
   $("rulesnote").textContent = L(
     `Ausnahmeliste, Dateien gehen ungeprüft an die Cloud: ${R.upload_anyway || 0} Muster. Sperrliste, Dateien bleiben immer lokal und sind nur im Modus «Nur lokal» nutzbar: ${R.always_local || 0} Muster. Unverschlüsseltes HTTP im Netzwerk erlaubt: ${yn(R.insecure_http)}. Aufbewahrung des Verlaufs: ${c.history_days ? c.history_days + " Tage" : "ohne Ablauf"}.`,
     `Exception list, files go to the cloud unchecked: ${R.upload_anyway || 0} patterns. Block list, files always stay local and can only be used in “Local only” mode: ${R.always_local || 0} patterns. Unencrypted HTTP on the network allowed: ${yn(R.insecure_http)}. History is kept: ${c.history_days ? c.history_days + " days" : "without limit"}.`);
@@ -2606,7 +2732,7 @@ sf.addEventListener("submit", async (e) => {
     ...(builtin ? { local_builtin: sf.local_builtin.value } : {}),
     ...(builtin ? {} : { local_url: sf.local_url.value, local_model: sf.local_model.value, local_api_key: sf.local_api_key.value,
                          clear_api_key: sf.clear_api_key.checked, confirm_remote: sf.confirm_remote.checked }),
-    save_history: sf.save_history.checked, save_private_history: sf.save_private_history.checked, strict_privacy: sf.strict_privacy.checked });
+    save_history: sf.save_history.checked, save_private_history: sf.save_private_history.checked, strict_privacy: sf.strict_privacy.checked, review_outgoing: sf.review_outgoing.checked });
   const r = await res.json();
   if (!res.ok) {
     const remote = (r.error || "").startsWith("REMOTE: ");

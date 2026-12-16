@@ -25,6 +25,9 @@ MARK_END = "\ue001"
 _MARK_RE = re.compile(r"\ue000([^\ue002\ue001]+)\ue002([^\ue001]*)\ue001")
 _SPOOF_RE = re.compile(r"[\ue000\ue001\ue002]")
 _TOKEN_RE = re.compile(r"\[[A-Z]+_\d+\]")
+# How long a text waits for the user's decision. The cloud CLIs give a tool call 30 minutes (tool_timeout_sec,
+# timeoutSeconds); past this it is kept back, so nothing goes out without a click.
+REVIEW_TIMEOUT_S = 25 * 60
 
 
 def restore_marked(pseudo, text: str) -> str:
@@ -94,6 +97,11 @@ class SessionRunner:
         self._sink: dict = {"q": None}
         self._prev_say_hook = None
         self._prev_local_hook = None
+        # review_outgoing: only a frontend that shows "review" events and answers them (the browser UI) turns this on
+        self.review_ui = False
+        self._reviews: dict[str, dict] = {}  # open questions: id -> {"done": Event, "answer": dict | None}
+        self._reviews_lock = threading.Lock()
+        self._conv: dict | None = None  # the conversation of the running turn
 
     def conversation(self, conv: str) -> dict:
         if conv not in self.convs:
@@ -159,11 +167,58 @@ class SessionRunner:
         if hasattr(self.session, "local_hook"):
             self._prev_local_hook = self.session.local_hook
             self.session.local_hook = self._emit_local
+        if self.review_ui and hasattr(self.session, "review_hook"):
+            self.session.review_hook = self._review
 
     def uninstall_hooks(self) -> None:
         app.say_hook = self._prev_say_hook
         if hasattr(self.session, "local_hook"):
             self.session.local_hook = self._prev_local_hook
+        if self.review_ui and hasattr(self.session, "review_hook"):
+            self.session.review_hook = None
+        self._close_reviews()
+
+    def _review(self, item: dict) -> dict:
+        """Called on a tool thread before a text goes to the cloud: show it in the UI and wait for the user.
+        No answer (stop, timeout, closed page) keeps it back."""
+        q, c = self._sink["q"], self._conv
+        if q is None or self.state["stopped"]:
+            return {"action": "withhold"}
+        if c is not None and c.get("review_off"):  # "don't ask again in this conversation"
+            return {"action": "send"}
+        rid = uuid.uuid4().hex
+        entry = {"done": threading.Event(), "answer": None}
+        with self._reviews_lock:
+            self._reviews[rid] = entry
+        try:
+            q.put({"type": "review", "id": rid, "label": item.get("label", ""), "text": item.get("text", ""),
+                   "replaced": item.get("replaced", 0), "values": item.get("values", {})})
+            entry["done"].wait(REVIEW_TIMEOUT_S)
+            answer = entry["answer"] or {"action": "withhold"}
+            if answer.get("action") == "send" and answer.get("stop_asking") and c is not None:
+                c["review_off"] = True
+            if entry["answer"] is None:
+                q.put({"type": "review_done", "id": rid, "action": "withhold", "timeout": True})
+            return answer
+        finally:
+            with self._reviews_lock:
+                self._reviews.pop(rid, None)
+
+    def answer_review(self, rid: str, answer: dict) -> bool:
+        """The user's decision from the UI; False if that question is no longer open."""
+        with self._reviews_lock:
+            entry = self._reviews.get(rid)
+        if entry is None or entry["done"].is_set():
+            return False
+        entry["answer"] = answer
+        entry["done"].set()
+        return True
+
+    def _close_reviews(self) -> None:
+        with self._reviews_lock:
+            entries = list(self._reviews.values())
+        for entry in entries:
+            entry["done"].set()  # no answer: kept back
 
     def __enter__(self) -> SessionRunner:
         self.install_hooks()
@@ -178,6 +233,7 @@ class SessionRunner:
         if not self.busy.locked():
             return False
         self.state["stopped"] = True  # _on_start terminates a process that starts after this
+        self._close_reviews()  # a text waiting for the user is kept back
         if hasattr(self.session, "cancel"):
             self.session.cancel()
         elif hasattr(self.session, "cancel_event"):
@@ -279,6 +335,9 @@ class SessionRunner:
         except OSError:
             audit_at = 0
         conv_key = str(c.get("conv_key") or "")
+        self._conv = c
+        if self.cfg.get("review_outgoing") and not self.review_ui and not local:
+            app.say("Hinweis: Freigabe vor dem Senden gibt es nur in der App und im Browser; hier gehen Texte ohne Rückfrage hinaus.")
         display_prompt = prompt.split("\n\n(Es geht nur um ", 1)[0].strip() if override_roots is not None else prompt
         try:
             if local:  # private mode: the local model answers; nothing goes to a cloud, so nothing needs redacting
@@ -353,7 +412,11 @@ class SessionRunner:
                     c["locked"] = True  # the saved answers may hold file contents: no WebFetch from here on
                     recap = session.redact_recap(
                         [f"User: {t.get('question') or ''}\nAssistant: {t.get('answer') or ''}" for t in shareable[-6:]])
-            sent_q = session.redact_prompt(prompt)
+            try:
+                sent_q = session.redact_prompt(prompt)
+            except app.NotReleased:
+                q.put({"type": "withheld"})
+                return
             cloud_prompt = f"[Previous conversation context]\n{recap}\n\n[Current question]\n{sent_q}" if recap else sent_q
             cmd = app.cloud_command(
                 self.cfg, cloud_prompt, self.mcp_url, self.workdir,
@@ -432,6 +495,7 @@ class SessionRunner:
             q.put({"type": "error", "msg": f"{type(exc).__name__}: {exc}"})
         finally:
             try:
+                self._conv = None
                 if override_roots is not None:
                     session.roots = roots
                     self.state.pop("roots", None)

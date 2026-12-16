@@ -38,6 +38,12 @@ ersetzter Werte im Protokoll (`~/.veilo/audit.jsonl`, in der App unter «Protoko
 
 Mit **Nur lokal** (`--local`, in der App ein Schalter) antwortet allein das lokale Modell; an die Online-KI geht nichts.
 
+Mit **Freigabe vor dem Senden** (Einstellungen, `review_outgoing = true`) zeigen App und Browser jeden Text, bevor er
+an die Online-KI geht, genau so, wie sie ihn bekäme: Platzhalter schwarz, alles andere so, wie es dasteht. Sie können
+weitere Stellen markieren, die ersetzt werden sollen (mit «immer ersetzen» auch in allen späteren Gesprächen), den
+Text senden oder zurückhalten. Ein Text, den niemand innert 25 Minuten freigibt, bleibt auf dem Mac. Im Terminal gibt
+es die Rückfrage noch nicht.
+
 ## Was Veilo nicht verspricht
 
 - Die Prüfung ist best effort. Was sie nicht als privat erkennt, geht unverändert an die Online-KI.
@@ -158,6 +164,7 @@ local_mode = "network"               # network | builtin
 local_url = "http://localhost:1234/v1"
 local_model = "qwen3.6-35b-a3b-splash"
 strict_privacy = false
+review_outgoing = false              # jeden Text vor dem Senden zeigen (App und Browser)
 private_terms = ["Projekt Lindwurm"] # immer ersetzt (Mandanten, Codenamen), ab 4 Zeichen
 public_names = []                    # freigegebene Namen, gehen wie getippt an die Cloud
 always_local = ["*/Lohn/*"]          # gesperrt: nur im Modus «Nur lokal» lesbar

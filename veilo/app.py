@@ -349,6 +349,14 @@ LOCAL_GUARD = (
 )
 REFUSED = "{path}: sensitive, stays on the Mac. Call ask_local(task, paths=[\"{path}\"]) to work with it."
 REFUSED_REMOTE = "{path}: sensitive, not sent to the cloud. Call ask_local(task, paths=[\"{path}\"]) to work with it via the local model."
+# The user saw this text before it would have gone out (review_outgoing) and kept it back.
+WITHHELD_BY_USER = ("[withheld by the user: they reviewed this text and chose not to send it to the cloud. Do not request "
+                    "it again in another way. Answer with what you have, or suggest asking in local-only mode.]")
+_TOKEN_RE = re.compile(r"\[[A-Z]+_\d+\]")
+
+
+class NotReleased(Exception):
+    """The user kept their own question back in the review: nothing goes to the cloud this turn."""
 REFUSED_IMAGE = "{path}: image file, stays on the Mac. Call ask_local(task, paths=[\"{path}\"]) to view it locally."
 REFUSED_IMAGE_REMOTE = "{path}: image file, not sent to the cloud. Call ask_local(task, paths=[\"{path}\"]) to view it with the local model."
 REFUSED_SCANNED_PDF = "{path}: scanned PDF (no text layer), stays on the Mac. Call ask_local(task, paths=[\"{path}\"]) to view it locally."
@@ -1402,6 +1410,9 @@ class Session:
         # The exact texts the cloud got (placeholders, not values), for the user to inspect; the UI clears it per run.
         self.outbox: list[dict] = []
         self.local_hook = None  # optional callback(info_dict) so a UI/TUI can display local model answers directly
+        # optional callback(item) -> {"action": "send"|"withhold", "extra": [...]}: the user sees each text before it
+        # goes to the cloud (review_outgoing); without a hook, texts go out as before
+        self.review_hook = None
         self.cancel_event = threading.Event()  # set by runner.stop() to abort local_agent loops cleanly
         self._active_conns: set = set()
         self._tl = threading.local()  # .for_cloud: this thread's local-model answer goes to the cloud (ask_local)
@@ -1455,6 +1466,44 @@ class Session:
             for token in list(self.pseudo.value_of)[before:]:
                 self.found_in.setdefault(token, source)
             return out
+
+    def _review(self, out: str, n: int, label: str) -> tuple[str, int] | None:
+        """With review_outgoing, the user sees the text as the cloud would get it and decides: send it, replace more
+        in it first, or keep it back (None). Runs before the audit entry, so the log only lists what really left."""
+        hook = self.review_hook
+        if hook is None or not self.cfg.get("review_outgoing"):
+            return out, n
+        shown = out.replace(str(Path.home()), "~")
+        with self.pseudo._lock:
+            values = {t: self.pseudo.value_of[t] for t in dict.fromkeys(_TOKEN_RE.findall(shown))
+                      if t in self.pseudo.value_of}
+        answer = hook({"label": label, "text": shown, "replaced": n, "values": values}) or {}
+        if answer.get("action") != "send":
+            say(f"nicht gesendet, von Ihnen zurückgehalten: {label}")
+            self.audit("withheld_by_user", [label], 0, 0)
+            return None
+        extra = [" ".join(str(t).split()) for t in answer.get("extra") or [] if str(t).strip()]
+        if extra:
+            out, k = self._mark_extra(out, extra)
+            n += k
+            say(f"{k} weitere Stellen von Ihnen ersetzt: {label}")
+        return out, n
+
+    def _mark_extra(self, text: str, terms: list[str]) -> tuple[str, int]:
+        """Replace terms the user marked in a text about to be sent; they stay known for the rest of the conversation."""
+        spans = []
+        for term in terms:
+            # a selection across a line break comes as one space: match any whitespace there
+            for m in re.finditer(r"\s+".join(map(re.escape, term.split())), text, re.IGNORECASE):
+                spans.append((m.start(), m.end(), "other_pii"))
+        if not spans:
+            return text, 0
+        with self._lock:
+            before = len(self.pseudo.value_of)
+            out, k = self.pseudo.redact(text, spans)
+            for token in list(self.pseudo.value_of)[before:]:
+                self.found_in.setdefault(token, "Von Ihnen markiert")
+        return out, k
 
     def _release(self, out: str, label: str = "", replaced: int = 0) -> str:
         out = out.replace(str(Path.home()), "~")  # the local model sees absolute paths and may quote one
@@ -1739,6 +1788,9 @@ class Session:
         )
         spans = name_spans(self.gate, listing)  # file & folder names carry names too
         out, n = self._redact(listing, spans, "Dateiliste")
+        if (reviewed := self._review(out, n, "Liste der Dateinamen")) is None:
+            return WITHHELD_BY_USER
+        out, n = reviewed
         self.audit("list_files", [pattern], len(out), n)
         self._lock_fetch()  # file names carry personal data too
         return self._release(out, "Liste der Dateinamen", n)
@@ -1773,6 +1825,9 @@ class Session:
 
             out = re.sub(r"\[[A-Z]+_\d+\]", _restore_pub, out)
             n = max(0, n - restored_public)
+        if (reviewed := self._review(out, n, "Ihre Frage")) is None:
+            raise NotReleased("Ihre Frage")
+        out, n = reviewed
         self.audit("prompt", [out[:80]], len(out), n)  # the start of what went out, to find the question again
         return self._release(out, "Ihre Frage", n)
 
@@ -1788,6 +1843,9 @@ class Session:
         while len(parts) > 1 and sum(len(p) + 2 for p in parts) > total:
             parts.pop(0)
         recap = "\n\n".join(parts)
+        if (reviewed := self._review(recap, n, "Kontext aus dem gespeicherten Gespräch")) is None:
+            return ""  # the question goes out without the earlier turns
+        recap, n = reviewed
         self.audit("recap", [], len(recap), n)
         self._lock_fetch()  # the saved answers may hold file contents
         return self._release(recap, "Kontext aus dem gespeicherten Gespräch", n)
@@ -1813,6 +1871,9 @@ class Session:
         if matches(p, self.cfg["upload_anyway"]):
             # not scanned, but private_terms and values already known in this conversation are still replaced
             text, n = self._redact(text, [], p.name)
+            if (reviewed := self._review(text, n, f"Text aus {p.name} (ungeprüft, Ausnahmeliste)")) is None:
+                return WITHHELD_BY_USER
+            text, n = reviewed
             say(f"an Cloud, ungeprüft (upload_anyway): {p.name}")
             self.audit("read_file_unchecked", [str(p)], len(text), n)
             self._lock_fetch()
@@ -1825,6 +1886,9 @@ class Session:
         if flagged:
             say(f"bleibt lokal (sensibel{f': {flagged}' if isinstance(flagged, str) else ''}): {p.name}")
             return (REFUSED_REMOTE if host else REFUSED).format(path=path)
+        if (reviewed := self._review(out, n, f"Text aus {p.name}")) is None:
+            return WITHHELD_BY_USER
+        out, n = reviewed
         say(f"an Cloud: {p.name} ({n} Stellen ersetzt)")
         self.audit("read_file", [str(p)], len(out), n)
         self._lock_fetch()
@@ -1881,10 +1945,13 @@ class Session:
             self.local_hook({"text": answer, "files": file_names, "replaced": n, "withheld": False,
                              "tokens": list(dict.fromkeys(re.findall(r"\[[A-Z]+_\d+\]", out))),
                              "model": (self.cfg.get("local_label") or self.cfg.get("local_model", ""))})
+        named = ", ".join(p.name for p in files)
+        if (reviewed := self._review(out, n, "Ergebnis des lokalen Modells" + (f" zu {named}" if named else ""))) is None:
+            return WITHHELD_BY_USER
+        out, n = reviewed
         say(f"lokales Ergebnis an Cloud ({n} Stellen ersetzt)")
         self.audit("ask_local", [str(p) for p in files], len(out), n)
         self._lock_fetch()
-        named = ", ".join(p.name for p in files)
         return self._release(out, "Ergebnis des lokalen Modells" + (f" zu {named}" if named else ""), n)
 
     def release_external(self, text: str, source: str, lock: bool = True) -> str:
@@ -1900,6 +1967,10 @@ class Session:
             self.audit("external_withheld", [source], 0, 0)
             return "[withheld: the Privacy Gate could not check the result]"
         out, n = self._redact(text, spans, source)
+        if lock:  # tool lists and skills (lock=False) are no user data: not worth a question
+            if (reviewed := self._review(out, n, source)) is None:
+                return WITHHELD_BY_USER
+            out, n = reviewed
         say(f"{source} an Cloud ({n} Stellen ersetzt)")
         self.audit("external", [source], len(out), n)
         if lock:
