@@ -1,6 +1,6 @@
 # Veilo
 
-**English** · [Deutsch](README.de.md) · [Website](https://rudini.github.io/Hybrid/)
+**English** · [Deutsch](README.de.md) · [Website](https://rudini.github.io/Hybrid/) · [Manual](https://rudini.github.io/Hybrid/manual.html)
 
 Veilo is a Mac app for asking questions about your own documents. A cloud AI plans the work and searches the web,
 a model on your Mac reads the files, and a local Privacy Gate decides what may leave the Mac.
