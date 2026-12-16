@@ -132,6 +132,11 @@ Then('hat Veilo der Online-KI {string} verweigert', async ({ treuhaender }, tool
 	await treuhaender.sees(TheCloud.refusedTools, LONG).toContain(tool);
 });
 
+When('Veilo während der Antwort unerwartet endet', async ({ treuhaender, veilo }) => {
+	await treuhaender.sees(TheCloud.calls).toBeGreaterThan(0);
+	await veilo.stop('SIGKILL');
+});
+
 When('Veilo unerwartet endet', async ({ veilo }) => {
 	await veilo.stop('SIGKILL');
 });
