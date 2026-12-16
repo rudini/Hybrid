@@ -10,6 +10,19 @@ Given('im Ordner {string} liegt {string} mit {string}', async ({ veilo }, folder
 	veilo.folder(`Documents/${folder}`, { [file]: content });
 });
 
+// PDF, Word, Excel, pictures and ZIP archives are made in their real format (tests/e2e/stack/make_document.py)
+Given('im Ordner {string} liegt der Scan {string}', async ({ veilo }, folder: string, file: string) => {
+	veilo.folder(`Documents/${folder}`, { [file]: '' });
+});
+
+Given('im Ordner {string} liegt das Foto {string}', async ({ veilo }, folder: string, file: string) => {
+	veilo.folder(`Documents/${folder}`, { [file]: '' });
+});
+
+Given('im Ordner {string} liegt {string} in einem unbekannten Format', async ({ veilo }, folder: string, file: string) => {
+	veilo.folder(`Documents/${folder}`, { [file]: Buffer.from([0xca, 0xfe, 0xba, 0xbe, 0x00, 0xff, 0xfe, 0x81]) });
+});
+
 Given('der Ordner {string} ist verbunden', async ({ veilo }, folder: string) => {
 	veilo.folder(`Documents/${folder}`);
 	veilo.connectAtStart(`Documents/${folder}`);

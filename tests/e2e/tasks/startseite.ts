@@ -17,7 +17,9 @@ export const startANewConversation = throughSurface<Activity>({
 	tui: command('/new')
 });
 
-export const pressCtrlKAfterTheAnswer: Activity = async (actor) => actor.attemptsTo(waitForTheAnswer, Press.key('Control+k'));
+const SHORTCUT: Record<string, string> = { 'Ctrl+K': 'Control+k', '⌘K': 'Meta+k' };
+export const pressAfterTheAnswer = (shortcut: string): Activity => async (actor) =>
+	actor.attemptsTo(waitForTheAnswer, Press.key(SHORTCUT[shortcut] ?? shortcut));
 
 export const narrowTheWindow = (width: number): Activity => Window.width(width);
 export const openTheMenu: Activity = Click.on(menuButton);

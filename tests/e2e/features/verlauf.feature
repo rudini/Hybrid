@@ -106,3 +106,13 @@ Funktionalität: Verlauf
     Dann zeigt die TUI "Zum Bestätigen: /history clear yes"
     Wenn der Treuhänder "/history clear yes" eingibt
     Dann zeigt die TUI "1 gespeicherte Gespräche gelöscht."
+
+  @web @desktop
+  Szenario: Gespräche, die älter sind als die Aufbewahrungsdauer, verschwinden aus dem Verlauf
+    Angenommen der Verlauf ist eingeschaltet
+    Und Gespräche werden 30 Tage aufbewahrt
+    Und Veilo hat vor 40 Tagen das Gespräch "Abschluss 2023" gespeichert
+    Und Veilo hat vor 5 Tagen das Gespräch "MWST drittes Quartal" gespeichert
+    Wenn der Treuhänder Veilo öffnet
+    Dann enthält der Verlauf das Gespräch "MWST drittes Quartal"
+    Und enthält der Verlauf das Gespräch "Abschluss 2023" nicht

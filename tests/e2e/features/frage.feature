@@ -134,6 +134,14 @@ Funktionalität: Frage stellen
     Wenn der Treuhänder die Frage nochmals stellt
     Dann hat die Online-KI 2 Fragen erhalten
 
+  @web @desktop
+  Szenario: Läuft Veilo nicht mehr, sagt die Seite, wie es weitergeht
+    Wenn der Treuhänder Veilo öffnet
+    Und Veilo unerwartet endet
+    Und der Treuhänder fragt "Wie sieht die Bilanz aus?"
+    Dann meldet Veilo "Verbindung zum Veilo-Server unterbrochen"
+    Und meldet Veilo "Veilo neu starten"
+
   @tui
   Szenario: Ein Fehler der Online-KI wird in der TUI gemeldet
     Angenommen die Online-KI bricht bei "Bilanz" mit dem Fehler "Overloaded" ab

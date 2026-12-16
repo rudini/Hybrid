@@ -1,5 +1,5 @@
-import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,12 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO = resolve(HERE, '../../..');
 const STACK = join(REPO, 'tests/e2e/stack');
+
+/** PDF, Word, Excel, pictures and ZIP archives are made from their text by stack/make_document.py */
+const DOCUMENT = /\.(pdf|docx|xlsx|png|zip)$/i;
+const makeDocument = (path: string, text: string) => {
+	execFileSync(PYTHON, [join(STACK, 'make_document.py'), path, text], { stdio: ['ignore', 'ignore', 'inherit'] });
+};
 
 /** The Python that runs Veilo: VEILO_PYTHON, else a venv in the checkout, else python3 */
 export const PYTHON =
@@ -95,7 +101,8 @@ export class Veilo {
 		mkdirSync(full, { recursive: true });
 		for (const [name, content] of Object.entries(files)) {
 			mkdirSync(dirname(join(full, name)), { recursive: true });
-			writeFileSync(join(full, name), content);
+			if (typeof content === 'string' && DOCUMENT.test(name)) makeDocument(join(full, name), content);
+			else writeFileSync(join(full, name), content);
 			this.paths.set(name, full);
 		}
 		return full;
@@ -188,6 +195,19 @@ export class Veilo {
 	}
 
 	/** The files under ~/.hybrid whose name starts with prefix (uploads-…, audit.jsonl, conversations …) */
+	/** A conversation Veilo saved some days ago (~/.hybrid/conversations, as hybrid/history.py writes it) */
+	savedConversation(title: string, daysAgo: number) {
+		const dir = join(this.home, '.hybrid/conversations');
+		mkdirSync(dir, { recursive: true, mode: 0o700 });
+		const when = new Date(Date.now() - daysAgo * 86_400_000);
+		const ts = when.toISOString().slice(0, 19);
+		const id = `e2e-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`.slice(0, 64);
+		const file = join(dir, `${id}.json`);
+		const turn = { ts, question: title, answer: 'Gespeicherte Antwort.', local_only: false, cloud: 'claude', model: '' };
+		writeFileSync(file, JSON.stringify({ id, title, created_at: ts, updated_at: ts, local_only: false, turns: [turn], known: [] }), { mode: 0o600 });
+		utimesSync(file, when, when);
+	}
+
 	/** config.toml as Veilo left it: what the Treuhänder saved survives the next start */
 	savedConfig() {
 		const path = join(this.home, '.config/hybrid/config.toml');

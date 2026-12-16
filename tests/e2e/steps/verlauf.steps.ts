@@ -25,6 +25,14 @@ Given('der Verlauf ist eingeschaltet', async ({ veilo }) => {
 	veilo.setting('save_history', true);
 });
 
+Given('Gespräche werden {int} Tage aufbewahrt', async ({ veilo }, days: number) => {
+	veilo.setting('history_days', days);
+});
+
+Given('Veilo hat vor {int} Tagen das Gespräch {string} gespeichert', async ({ veilo }, days: number, title: string) => {
+	veilo.savedConversation(title, days);
+});
+
 Given('auch Gespräche mit «Nur lokal» werden gespeichert', async ({ veilo }) => {
 	veilo.setting('save_private_history', true);
 });
@@ -72,6 +80,11 @@ Then('enthält der Verlauf keine Gespräche', async ({ treuhaender }) => {
 
 Then('enthält der Verlauf das Gespräch {string}', async ({ treuhaender }, title: string) => {
 	await treuhaender.sees(conversationsInHistory, LONG).toContain(title);
+});
+
+Then('enthält der Verlauf das Gespräch {string} nicht', async ({ treuhaender }, title: string) => {
+	await treuhaender.sees(historySize, LONG).toBeGreaterThan(0);
+	await treuhaender.sees(conversationsInHistory).not.toContain(title);
 });
 
 Then('enthält der Verlauf das Gespräch {string} mit Schloss', async ({ treuhaender }, title: string) => {
