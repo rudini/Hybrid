@@ -6,7 +6,11 @@
 <title>Veilo Anleitung</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="alternate" hreflang="en" href="manual.html">
+<link rel="alternate" hreflang="de" href="anleitung.html">
+<link rel="alternate" hreflang="en" href="en/manual.html">
+<link rel="alternate" hreflang="fr" href="fr/guide.html">
+<link rel="alternate" hreflang="it" href="it/guida.html">
+<link rel="alternate" hreflang="x-default" href="anleitung.html">
 <meta name="description" content="Benutzerhandbuch für Veilo: Installation, Fragen stellen, Nur lokal, Freigabe vor dem Senden, Protokoll, Einstellungen und Terminal-Befehle.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -91,6 +95,14 @@
     .toc { position: static; max-height: none; background: var(--sheet); border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; }
     .nav a.link.opt { display: none; }
   }
+  .langs { display: flex; align-items: center; gap: 5px; font-size: 14px; color: var(--muted); white-space: nowrap; }
+  .langs a { text-decoration: none; color: var(--muted); padding: 6px 2px; }
+  .langs a:hover, .langs a[aria-current] { color: var(--ink); }
+  .langs a[aria-current] { font-weight: 600; }
+  @media (max-width: 600px) {
+    .nav .wrap { gap: 14px; }
+    .langs { gap: 3px; font-size: 13.5px; }
+  }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 </style>
 </head>
@@ -105,7 +117,7 @@
     <a class="link opt" href="./#weg">So funktioniert es</a>
     <a class="link" href="anleitung.html" aria-current="page">Anleitung</a>
     <a class="link opt" href="https://github.com/rudini/Hybrid">GitHub</a>
-    <a class="link" href="manual.html" hreflang="en" lang="en">English</a>
+    <nav class="langs" aria-label="Sprache"><a href="anleitung.html" hreflang="de" lang="de" aria-label="Deutsch" aria-current="true">DE</a><span aria-hidden="true">·</span><a href="en/manual.html" hreflang="en" lang="en" aria-label="English">EN</a><span aria-hidden="true">·</span><a href="fr/guide.html" hreflang="fr" lang="fr" aria-label="Français">FR</a><span aria-hidden="true">·</span><a href="it/guida.html" hreflang="it" lang="it" aria-label="Italiano">IT</a></nav>
   </div>
 </header>
 
@@ -161,12 +173,12 @@
         <h2>Erster Start</h2>
         <ol>
           <li><b>Veilo öffnen</b>, aus dem Dock, dem Launchpad oder mit <code>open -a Veilo</code>.</li>
-          <li><b>Lokales Modell wählen.</b> Unten links in der Seitenleiste steht, ob das lokale Modell bereit ist. Ein Klick darauf öffnet die Einstellungen. Unter «Lokales Modell» wählen Sie «Auf diesem Mac (eingebaut)». Veilo schlägt das grösste Modell vor, das zu Ihrem Arbeitsspeicher passt, und lädt es einmal herunter (je nach Modell 2 bis 70 GB). Mehr dazu unter <a href="#lokales-modell">Lokales Modell</a>.</li>
+          <li><b>Lokales Modell wählen.</b> Unten links in der Seitenleiste steht, ob das lokale Modell bereit ist. Ein Klick darauf öffnet die Einstellungen. Unter «Lokales Modell (liest Ihre Dateien)» wählen Sie «Auf diesem Mac (eingebaut)». Veilo schlägt das grösste Modell vor, das zu Ihrem Arbeitsspeicher passt, und lädt es einmal herunter (je nach Modell 2 bis 70 GB). Mehr dazu unter <a href="#lokales-modell">Lokales Modell</a>.</li>
           <li><b>Online-KI anmelden.</b> Unter «Online-KI» wählen Sie den Dienst, empfohlen Claude. Ist er nicht angemeldet, klicken Sie auf «Bei Claude anmelden».</li>
           <li><b>Ordner verbinden.</b> Unter dem Eingabefeld öffnet «Ordner» die Liste. Veilo liest nur Ordner, die Sie hier verbinden, und sonst nichts auf Ihrem Mac. Verweigert macOS den Zugriff, erlauben Sie ihn unter Systemeinstellungen › Datenschutz &amp; Sicherheit › Dateien und Ordner.</li>
         </ol>
         <p>Beim allerersten Aufruf lädt Veilo zusätzlich die Prüfung (Privacy Gate) von Hugging Face. Das dauert einmal etwas länger.</p>
-        <p>Veilo spricht Deutsch und Englisch. Umschalten in den Einstellungen unter «Sprache», im Terminal mit <code>/lang de</code> oder beim Start mit <code>--lang de</code>.</p>
+        <p>Veilo spricht Deutsch, English, Français und Italiano. Umschalten in den Einstellungen unter «Sprache», im Terminal mit <code>/lang de</code> (oder <code>en</code>, <code>fr</code>, <code>it</code>) oder beim Start mit <code>--lang de</code>.</p>
       </section>
 
       <section id="oberflaechen">
@@ -370,7 +382,7 @@
             <tr><td><code>/folders</code>, <code>/add</code>, <code>/remove</code></td><td>Ordner anzeigen, verbinden (<code>/add ~/Documents</code>, ohne Pfad mit Dialog), trennen</td></tr>
             <tr><td><code>/cloud</code></td><td>Online-KI und Modell wechseln: <code>/cloud claude|codex|opencode|antigravity [modell]</code></td></tr>
             <tr><td><code>/login</code></td><td>bei der Online-KI anmelden</td></tr>
-            <tr><td><code>/lang de|en</code></td><td>Sprache</td></tr>
+            <tr><td><code>/lang de|en|fr|it</code></td><td>Sprache</td></tr>
             <tr><td><code>/status</code></td><td>lokales Modell, Anmeldung und aktive Regeln</td></tr>
             <tr><td><code>/new</code></td><td>neues Gespräch</td></tr>
             <tr><td><code>/help</code>, <code>/quit</code></td><td>Hilfe, beenden</td></tr>
@@ -384,7 +396,7 @@
             <tr><td><code>--cloud NAME</code>, <code>--model NAME</code></td><td>Online-KI und ihr Modell</td></tr>
             <tr><td><code>--local</code></td><td>nur lokales Modell</td></tr>
             <tr><td><code>--strict</code></td><td>strikter Modus</td></tr>
-            <tr><td><code>--lang de|en</code></td><td>Sprache</td></tr>
+            <tr><td><code>--lang de|en|fr|it</code></td><td>Sprache</td></tr>
             <tr><td><code>--no-open</code></td><td>mit <code>--ui</code>: keinen Browser öffnen, nur die Adresse ausgeben</td></tr>
           </tbody>
         </table></div>
@@ -439,7 +451,7 @@ save_history = false</code></pre>
 
 <footer>
   <div class="wrap">
-    <span><a href="./">Veilo</a> · Anleitung · <a href="manual.html" hreflang="en" lang="en">English</a></span>
+    <span><a href="./">Veilo</a> · Anleitung</span>
     <span>Ihre Dateien bleiben auf Ihrem Mac.</span>
   </div>
 </footer>
