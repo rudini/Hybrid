@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="it-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sito web di Veilo</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="alternate" hreflang="de-CH" href="https://rudini.github.io/Hybrid/">
+<link rel="alternate" hreflang="en" href="https://rudini.github.io/Hybrid/en/">
+<link rel="alternate" hreflang="fr-CH" href="https://rudini.github.io/Hybrid/fr/">
+<link rel="alternate" hreflang="it-CH" href="https://rudini.github.io/Hybrid/it/">
+<link rel="alternate" hreflang="x-default" href="https://rudini.github.io/Hybrid/">
+<meta name="claude:search" content="Sito di presentazione di Veilo, un’app per Mac che risponde a domande sui propri file e invia i valori privati all’IA online solo come segnaposto. Si trascina una linea di separazione su un documento d’esempio: a sinistra i valori reali, a destra i segnaposto oscurati. Pagina chiara con barre nere, evidenziatore giallo e un interruttore «Solo locale». Cita la legge svizzera sulla protezione dei dati (LPD). Una sezione mostra le tre interfacce: app per Mac, browser e terminale (TUI). In fondo ci sono i tre comandi Homebrew per l’installazione. Landing page, pagina prodotto, protezione dei dati, IA.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* Veilo marketing page
+     Layout idea: an office document on a cool grey desk. Left-aligned, hairlines, no cards.
+     The one loud thing is the redaction itself: ink bars (what the cloud gets) against
+     marker yellow (what you read). Green only ever means "stays on this Mac". Single light theme by choice. */
+  :root {
+    color-scheme: light;
+    --desk: #E9ECEF;            /* page */
+    --sheet: #FFFFFF;           /* paper, your side */
+    --cloud: #D5DAE0;           /* the cloud's side: no colour */
+    --ink: #15191E;
+    --muted: #55606B;
+    --line: rgba(21,25,30,.16);
+    --mark: #FFE566;            /* a private value, as you see it */
+    --safe: #0B6B43; --safe-soft: #DDEFE4;
+    --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+    --body: "IBM Plex Sans", -apple-system, "Segoe UI", Arial, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    --wrap: 1120px; --gut: clamp(16px, 4vw, 40px);
+    --ease: cubic-bezier(.2,.8,.2,1);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+  body { margin: 0; background: var(--desk); color: var(--ink); font: 400 18px/1.55 var(--body);
+         -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  h1, h2, h3, p, dl, dd, ol, figure { margin: 0; }
+  ol { padding: 0; list-style: none; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 var(--gut); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  h1, h2 { font-family: var(--display); font-stretch: 82%; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
+  h2 { font-size: clamp(30px, 4.6vw, 56px); line-height: 1.02; max-width: 18ch; }
+  h3 { font: 600 19px/1.3 var(--body); }
+  .lede { font-size: clamp(18px, 1.6vw, 21px); max-width: 56ch; }
+  .muted { color: var(--muted); }
+  .small { font-size: 15px; line-height: 1.5; }
+
+  /* the two marks */
+  mark, .v { background: var(--mark); color: inherit; padding: 0 .12em; border-radius: 2px; }
+  .bar { display: inline-block; background: var(--ink); color: #fff; font: 500 .56em/1 var(--mono); letter-spacing: 0;
+         padding: .3em .45em; border-radius: 3px; vertical-align: .22em; white-space: nowrap; }
+  .tok { font: 500 .86em var(--mono); background: var(--ink); color: #fff; padding: .1em .4em; border-radius: 3px; white-space: nowrap; }
+
+  .btn { display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 22px; border-radius: 6px;
+         background: var(--ink); color: #fff; font: 600 17px var(--body); text-decoration: none; border: 1px solid var(--ink);
+         transition: transform .15s var(--ease), background .15s; }
+  .btn:hover { background: #2B323A; }
+  .btn:active { transform: translateY(1px); }
+  .btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+  .btn.ghost:hover { background: rgba(21,25,30,.06); }
+
+  /* ---------- nav ---------- */
+  .nav { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--desk) 88%, transparent);
+         backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .nav .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
+  .brand { display: inline-flex; align-items: center; gap: 9px; font: 700 21px var(--display); font-stretch: 90%;
+           letter-spacing: -.01em; text-decoration: none; margin-right: auto; }
+  .eyes { width: 28px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .eyes .pupil { fill: currentColor; stroke: none; }
+  .eyes .lid { transform-origin: 15px 11px; transform-box: view-box; }
+  .eyes.blink .lid { animation: blink .16s ease-in-out; }
+  @keyframes blink { 50% { transform: scaleY(.1); } }
+  .nav a.link { font-size: 15.5px; text-decoration: none; color: var(--muted); }
+  .nav a.link:hover { color: var(--ink); }
+  .nav .btn { min-height: 38px; padding: 0 16px; font-size: 15.5px; }
+  /* language switcher: always visible, also on phones */
+  .lang { display: flex; align-items: center; font: 500 13px var(--mono); letter-spacing: .02em; white-space: nowrap; }
+  .lang a, .lang [aria-current] { padding: 6px 4px; border-radius: 3px; text-decoration: none; color: var(--muted); }
+  .lang a:hover { color: var(--ink); background: rgba(21,25,30,.06); }
+  .lang [aria-current] { color: var(--ink); text-decoration: underline 2px; text-underline-offset: 5px; }
+  .lang .dot { color: var(--muted); opacity: .55; }
+  @media (max-width: 1180px) { .nav .wrap { gap: 20px; } }
+  @media (max-width: 960px) { .nav a.link { display: none; } }
+  @media (max-width: 480px) { .nav .wrap { gap: 10px; } .nav .btn { padding: 0 12px; } .lang .dot { display: none; } }
+
+  /* ---------- hero ---------- */
+  .hero { padding-top: clamp(40px, 7vw, 88px); }
+  h1 { font-size: clamp(38px, 8.6vw, 104px); line-height: .96; font-stretch: 78%; font-weight: 750; letter-spacing: -.028em; text-wrap: initial; }
+  h1 .l { display: block; }
+  .hero-sub { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 28px 56px; align-items: end; margin-top: clamp(24px, 3.4vw, 44px); }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .req { margin-top: 12px; }
+  @media (max-width: 860px) { .hero-sub { grid-template-columns: 1fr; } }
+
+  /* ---------- the veil: one document, two readers ---------- */
+  .veil { margin-top: clamp(36px, 5vw, 64px); }
+  .veil-head { display: flex; justify-content: space-between; gap: 16px; font: 500 14px var(--mono); padding: 0 2px 10px; }
+  .veil-head .here { color: var(--safe); }
+  .veil-head .here::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--safe); margin-right: 8px; }
+  .veil-head .there { color: var(--muted); text-align: right; }
+  .veil-body { position: relative; --x: 58%; border: 1px solid var(--line); border-radius: 4px; overflow: hidden;
+               box-shadow: 0 1px 2px rgba(21,25,30,.05), 0 24px 50px -28px rgba(21,25,30,.35); }
+  .veil-body:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .layer { padding: clamp(20px, 4vw, 48px) clamp(18px, 4.4vw, 56px); background: var(--sheet); font-size: clamp(16px, 1.7vw, 21px); line-height: 1.7; }
+  .layer .row { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 0 12px; }
+  @media (max-width: 720px) { .layer .row { display: block; } }
+  .layer.cloud { position: absolute; inset: 0; background: var(--cloud); clip-path: inset(0 0 0 var(--x)); }
+  .layer .q { font: 600 clamp(20px, 2.5vw, 30px)/1.2 var(--display); font-stretch: 88%; letter-spacing: -.012em; max-width: 34ch; margin-bottom: .9em; }
+  .layer .file { font: 500 .78em var(--mono); color: var(--muted); display: block; margin-top: 1.1em; }
+  .layer p + p { margin-top: .15em; }
+  .layer b { font-weight: 600; }
+  .v { white-space: nowrap; position: relative; }
+  .cloud .v { background: var(--ink); color: transparent; user-select: none; }
+  .cloud .v::after { content: attr(data-t); position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden;
+                     color: #fff; font: 500 .68em/1 var(--mono); }
+  .edge { position: absolute; top: 0; bottom: 0; left: var(--x); width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; }
+  .edge i { position: absolute; top: 50%; left: 50%; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%;
+            background: var(--ink); display: grid; place-items: center; }
+  .edge svg { width: 18px; height: 18px; stroke: #fff; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .veil-body input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
+  .veil-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 32px; padding: 14px 2px 0; }
+  .tally { display: flex; flex-wrap: wrap; gap: 4px 22px; font: 500 14px var(--mono); font-variant-numeric: tabular-nums; }
+  .tally b { font-weight: 500; color: var(--ink); }
+
+  section { padding: clamp(64px, 10vw, 136px) 0 0; }
+  .sec-head { display: grid; gap: 20px; margin-bottom: clamp(28px, 4vw, 52px); }
+
+  /* ---------- the path of a question: two lanes, Mac and cloud ---------- */
+  .lanes { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); position: relative; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: var(--sheet); }
+  .lanes::before { content: ""; grid-column: 2; grid-row: 1 / -1; background: var(--cloud); border-left: 2px solid var(--ink); }
+  .lane-h { grid-row: 1; font: 500 14px var(--mono); padding: 14px clamp(16px, 2.6vw, 32px); border-bottom: 1px solid var(--line); z-index: 1; }
+  .lane-h.mac { grid-column: 1; color: var(--safe); }
+  .lane-h.cl { grid-column: 2; color: var(--muted); }
+  .step { z-index: 1; display: grid; grid-template-columns: 2.2em minmax(0, 1fr); gap: 4px 8px; padding: clamp(18px, 2.4vw, 30px) clamp(16px, 2.6vw, 32px); }
+  .step.mac { grid-column: 1; }
+  .step.cl { grid-column: 2; }
+  .step .n { font: 500 15px/1.6 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .step p { grid-column: 2; color: var(--muted); font-size: 16.5px; max-width: 46ch; }
+  .step .where { display: none; }
+  .cross { z-index: 1; align-self: center; font: 500 14px var(--mono); color: var(--muted); padding: 0 clamp(16px, 2.6vw, 32px); }
+  .cross.out { grid-column: 1; grid-row: 4; text-align: right; }
+  .cross.back { grid-column: 2; grid-row: 5; }
+  .s1 { grid-row: 2; } .s2 { grid-row: 3; } .s3 { grid-row: 4; } .s4 { grid-row: 5; }
+  .step.mac + .step.mac, .s4 { border-top: 1px solid var(--line); }
+  @media (max-width: 720px) {
+    .lanes { grid-template-columns: 1fr; }
+    .lanes::before, .lane-h, .cross { display: none; }
+    .step.mac, .step.cl { grid-column: 1; grid-row: auto; border-top: 1px solid var(--line); }
+    .step.s1 { border-top: 0; }
+    .step.cl { background: var(--cloud); }
+    .step .where { display: block; grid-column: 2; font: 500 13px var(--mono); }
+    .step.mac .where { color: var(--safe); }
+  }
+
+  /* ---------- audit log ---------- */
+  .logsec { background: var(--ink); color: #ECEEF0; margin-top: clamp(64px, 10vw, 136px); padding: clamp(56px, 8vw, 104px) 0; }
+  .logsec .muted { color: #9AA3AD; }
+  .loggrid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 36px 64px; align-items: start; }
+  @media (max-width: 900px) { .loggrid { grid-template-columns: 1fr; } }
+  .logwrap { overflow-x: auto; border: 1px solid rgba(255,255,255,.16); border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; min-width: 520px; font: 400 14px/1.45 var(--mono); font-variant-numeric: tabular-nums; }
+  caption { text-align: left; padding: 12px 16px; color: #9AA3AD; border-bottom: 1px solid rgba(255,255,255,.16); }
+  th, td { text-align: left; padding: 11px 16px; vertical-align: top; border-bottom: 1px solid rgba(255,255,255,.1); }
+  tr:last-child td { border-bottom: 0; }
+  th { font-weight: 500; color: #9AA3AD; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  td .y { color: var(--mark); }
+
+  /* ---------- local only ---------- */
+  .mode { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 36px 64px; align-items: center; }
+  @media (max-width: 900px) { .mode { grid-template-columns: 1fr; } }
+  .panel { background: var(--sheet); border: 1px solid var(--line); border-radius: 4px; padding: clamp(18px, 3vw, 32px); display: grid; gap: 26px; }
+  .seg { display: inline-grid; grid-template-columns: 1fr 1fr; padding: 4px; gap: 4px; background: var(--desk); border-radius: 8px; justify-self: start; max-width: 100%; }
+  .seg label { display: flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 5px; font: 500 16px var(--body); cursor: pointer; color: var(--muted); white-space: nowrap; }
+  .seg svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .seg input:checked + label { background: var(--sheet); color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(21,25,30,.1); }
+  .seg input:focus-visible + label { outline: 2px solid var(--ink); outline-offset: 2px; }
+  #m-local:checked + label { background: var(--safe); color: #fff; box-shadow: none; }
+  .wire { display: grid; grid-template-columns: auto minmax(40px, 1fr) auto; align-items: center; gap: 12px; font: 500 14px var(--mono); }
+  .wire .end { padding: 8px 12px; border-radius: 4px; border: 1px solid var(--line); transition: opacity .3s, background .3s; }
+  .wire .mac { background: var(--safe-soft); color: var(--safe); border-color: transparent; }
+  .wire .line { height: 2px; background: var(--ink); position: relative; transition: transform .35s var(--ease), opacity .3s; transform-origin: left; }
+  .wire .line::after { content: attr(data-t); position: absolute; left: 50%; top: -1.05em; transform: translateX(-50%); background: var(--ink); color: #fff;
+                       font-size: 12px; padding: 2px 6px; border-radius: 3px; white-space: nowrap; }
+  .panel:has(#m-local:checked) .wire .line { transform: scaleX(.12); opacity: .35; }
+  .panel:has(#m-local:checked) .wire .line::after { opacity: 0; }
+  .panel:has(#m-local:checked) .wire .cl { opacity: .35; text-decoration: line-through; }
+  .says { min-height: 5.2em; }
+  .says p { display: none; }
+  .panel:has(#m-cloud:checked) .says .c, .panel:has(#m-local:checked) .says .l { display: block; }
+  @media (max-width: 420px) { .seg label { padding: 9px 10px; font-size: 15px; } .wire .line::after { display: none; } }
+
+  /* ---------- particulars ---------- */
+  .facts { border-top: 2px solid var(--ink); }
+  .facts div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 9fr); gap: 4px 32px; padding: 20px 0; border-bottom: 1px solid var(--line); }
+  .facts dt { font: 600 19px/1.4 var(--display); font-stretch: 90%; }
+  .facts dd { max-width: 62ch; color: var(--muted); }
+  .facts dd b { color: var(--ink); font-weight: 500; }
+  .facts dd > p + p, .facts .law + p { margin-top: 12px; }
+  .law { margin: 0; padding: 2px 0 2px 16px; border-left: 3px solid var(--mark); }
+  .law p { color: var(--ink); font-style: italic; }
+  .law cite { display: block; margin-top: 6px; font: 500 13px var(--mono); font-style: normal; }
+  .law cite a { color: var(--muted); }
+  @media (max-width: 640px) { .facts div { grid-template-columns: 1fr; } }
+
+  /* ---------- clients ---------- */
+  .clients { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 2px solid var(--ink); list-style: none; padding: 0; margin: 0; }
+  .clients li { display: flex; flex-direction: column; gap: 8px; padding: 24px 28px 8px 0; }
+  .clients li + li { padding-left: 28px; border-left: 1px solid var(--line); }
+  .clients .kind { font: 500 12.5px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .clients p { color: var(--muted); font-size: 16.5px; }
+  .clients code { align-self: start; margin-top: 4px; padding: 3px 8px; border-radius: 3px; background: var(--ink); color: #ECEEF0; font: 400 14px var(--mono); }
+  .clients code::before { content: "$ "; color: var(--mark); }
+  @media (max-width: 820px) { .clients { grid-template-columns: 1fr; } .clients li, .clients li + li { padding: 20px 0; border-left: 0; border-bottom: 1px solid var(--line); } }
+
+  /* ---------- limits ---------- */
+  .limits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border-top: 2px solid var(--ink); }
+  .limits li { padding: 24px 28px 8px 0; }
+  .limits li + li { padding-left: 28px; border-left: 1px solid var(--line); }
+  .limits h3 { margin-bottom: 8px; }
+  .limits p { color: var(--muted); font-size: 16.5px; }
+  @media (max-width: 820px) { .limits { grid-template-columns: 1fr; } .limits li, .limits li + li { padding: 20px 0; border-left: 0; border-bottom: 1px solid var(--line); } }
+  .after { margin-top: 28px; max-width: 56ch; }
+
+  /* ---------- end ---------- */
+  .end { padding-bottom: clamp(56px, 8vw, 104px); }
+  .endbox { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 28px 48px; align-items: end; padding-top: 28px; border-top: 2px solid var(--ink); }
+  .endbox { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: start; }
+  .endbox h2 { max-width: 14ch; }
+  @media (max-width: 860px) { .endbox { grid-template-columns: 1fr; } }
+  .install { display: grid; gap: 14px; }
+  .term { background: var(--ink); color: #ECEEF0; border-radius: 4px; overflow: hidden; }
+  .term-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 8px 8px 16px;
+            border-bottom: 1px solid rgba(255,255,255,.14); font: 500 13px var(--mono); color: #9AA3AD; }
+  .copy { font: 500 13px var(--mono); color: #ECEEF0; background: transparent; border: 1px solid rgba(255,255,255,.24);
+          border-radius: 4px; padding: 6px 10px; cursor: pointer; min-width: 9ch; }
+  .copy:hover { background: rgba(255,255,255,.08); }
+  .copy:focus-visible { outline-color: var(--mark); }
+  .term pre { margin: 0; padding: 14px 16px 16px; overflow-x: auto; font: 400 14.5px/1.75 var(--mono); }
+  .term pre .p { color: var(--mark); user-select: none; }
+  .term pre .c { color: #9AA3AD; }
+  .install ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+  .install li { padding-left: 18px; position: relative; }
+  .install li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 7px; height: 7px; border-radius: 50%; background: var(--safe); }
+  footer { border-top: 1px solid var(--line); padding: 22px 0 40px; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 28px; justify-content: space-between; }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="Veilo, torna all’inizio della pagina">
+      <svg class="eyes" id="eyes" viewBox="0 0 30 26" aria-hidden="true"><rect x="3" y="3" width="24" height="16" rx="4.5"/><g class="lid"><circle class="pupil" cx="11.5" cy="11" r="1.9"/><circle class="pupil" cx="18.5" cy="11" r="1.9"/></g><path d="M7 23.5h16"/></svg>
+      Veilo
+    </a>
+    <a class="link" href="#weg">Come funziona</a>
+    <a class="link" href="#protokoll">Registro</a>
+    <a class="link" href="#nur-lokal">Solo locale</a>
+    <a class="link" href="#grenzen">Limiti</a>
+    <a class="link" href="guida.html">Guida</a>
+    <nav class="lang" aria-label="Lingua">
+      <a href="../" hreflang="de" lang="de" title="Deutsch">DE</a><span class="dot" aria-hidden="true">·</span><a href="../en/" hreflang="en" lang="en" title="English">EN</a><span class="dot" aria-hidden="true">·</span><a href="../fr/" hreflang="fr" lang="fr" title="Français">FR</a><span class="dot" aria-hidden="true">·</span><span aria-current="true" lang="it" title="Italiano">IT</span>
+    </nav>
+    <a class="btn" href="#laden">Installa</a>
+  </div>
+</header>
+
+<main id="top">
+  <div class="hero wrap">
+    <h1>
+      <span class="l">Il cloud legge <span style="white-space:nowrap"><span class="bar">[PERSON_1]</span>.</span></span>
+      <span class="l">Lei legge <span style="white-space:nowrap"><mark>Mario Esempio</mark>.</span></span>
+    </h1>
+
+    <div class="hero-sub">
+      <p class="lede">Veilo è un’app per Mac con cui porre domande sui suoi documenti. Un modello sul suo Mac legge i file. Nomi, numeri AVS e conti riconosciuti arrivano all’IA online solo come segnaposto. Veilo reinserisce i valori reali soltanto sul suo Mac.</p>
+      <div>
+        <div class="cta">
+          <a class="btn" href="#laden">Installa con Homebrew</a>
+          <a class="btn ghost" href="#weg">Come funziona</a>
+          <a class="btn ghost" href="guida.html">Guida</a>
+        </div>
+        <p class="small muted req">Per Mac con Apple Silicon. In italiano, tedesco, francese e inglese.</p>
+      </div>
+    </div>
+
+    <figure class="veil" aria-labelledby="veil-cap">
+      <div class="veil-head" aria-hidden="true">
+        <span class="here">Sul suo Mac</span>
+        <span class="there">Presso l’IA online</span>
+      </div>
+      <div class="veil-body" id="veil">
+        <div class="layer mac" id="veil-mac">
+          <p class="q">Verifichi se il certificato di salario contiene tutte le indicazioni richieste dalla guida ufficiale.</p>
+          <span class="file">Certificato_di_salario_2026.pdf</span>
+          <p class="row"><b>Dipendente:</b> <span><span class="v" data-t="[PERSON_1]">Mario Esempio</span>, AVS <span class="v" data-t="[AVS_1]">756.1234.5678.97</span></span></p>
+          <p class="row"><b>Datore di lavoro:</b> <span><span class="v" data-t="[ORG_1]">Falegnameria Gerber SA</span></span></p>
+          <p class="row"><b>Conto:</b> <span><span class="v" data-t="[IBAN_1]">CH93 0076 2011 6238 5295 7</span></span></p>
+          <p class="row"><b>Completezza:</b> <span>Salario lordo, contributi sociali (AVS/AD/LPP) e data di rilascio sono indicati.</span></p>
+          <span class="file">Ricevuta_spese_scan.png</span>
+          <p class="row"><b>Esito:</b> <span>CHF 148.50 di spese effettive non figurano ancora alla cifra 13.1.</span></p>
+        </div>
+        <div class="edge" aria-hidden="true"><i><svg viewBox="0 0 24 24"><path d="M9 6l-5 6 5 6M15 6l5 6-5 6"/></svg></i></div>
+        <input type="range" id="veil-x" min="4" max="96" value="58" aria-label="Sposti la linea di separazione: a sinistra la sua vista, a destra quella dell’IA online">
+      </div>
+      <figcaption class="veil-foot" id="veil-cap">
+        <span class="small muted">Trascini la linea. A sinistra c’è ciò che legge lei, a destra ciò che ha ricevuto l’IA online.</span>
+        <span class="tally muted"><span><b>4</b> sostituiti</span><span><b>2</b> file letti in locale</span><span><b>0</b> non verificati</span></span>
+      </figcaption>
+    </figure>
+  </div>
+
+  <section id="weg">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Il percorso di una domanda</h2>
+        <p class="lede muted">Tre passaggi su quattro avvengono sul suo Mac. Solo il terzo oltrepassa la linea.</p>
+      </div>
+      <ol class="lanes">
+        <li class="lane-h mac" aria-hidden="true">Il suo Mac</li>
+        <li class="lane-h cl" aria-hidden="true">IA online</li>
+        <li class="step mac s1"><span class="n">1</span><h3>Letto in locale</h3><span class="where">Il suo Mac</span>
+          <p>Un modello sul suo Mac apre i file nelle cartelle che ha collegato. Anche PDF, scansioni e foto di ricevute.</p></li>
+        <li class="step mac s2"><span class="n">2</span><h3>Verificato</h3><span class="where">Il suo Mac</span>
+          <p>Prima che un testo lasci il Mac, Veilo vi cerca nomi, numeri e indirizzi e li sostituisce con segnaposto.</p></li>
+        <li class="step cl s3"><span class="n">3</span><h3>Solo segnaposto</h3><span class="where">IA online</span>
+          <p>L’IA online pianifica, calcola e cerca sul web. Lavora con <span class="tok">[PERSON_1]</span> e <span class="tok">[IBAN_1]</span>.</p></li>
+        <li class="cross out" aria-hidden="true">I segnaposto escono →</li>
+        <li class="cross back" aria-hidden="true">← La risposta ritorna</li>
+        <li class="step mac s4"><span class="n">4</span><h3>Reinserito sul suo Mac</h3><span class="where">Il suo Mac</span>
+          <p>La risposta ritorna. Veilo reinserisce i valori reali e <mark>li evidenzia in giallo</mark>. Così vede a colpo d’occhio ciò che il cloud non ha mai visto.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <div class="logsec" id="protokoll">
+    <div class="wrap loggrid">
+      <div class="sec-head" style="margin:0">
+        <h2>Ciò che ha lasciato il suo Mac è nel registro</h2>
+        <p class="lede muted">Ogni voce è un testo inviato all’IA online, a un motore di ricerca o a un sito web, con il numero di caratteri e di valori privati sostituiti. Può aprirlo, rileggerlo e svuotarlo in qualsiasi momento.</p>
+      </div>
+      <div class="logwrap" tabindex="0" role="region" aria-label="Esempio di registro">
+        <table>
+          <caption>Esempio: conversazione «Verificare il certificato di salario 2026»</caption>
+          <thead><tr><th>Ora</th><th>Inviato a</th><th class="num">Caratteri</th><th class="num">Sostituiti</th></tr></thead>
+          <tbody>
+            <tr><td>09:41:07</td><td>Motore di ricerca<br><span class="muted">guida certificato di salario cifra 13.1</span></td><td class="num">39</td><td class="num">0</td></tr>
+            <tr><td>09:41:19</td><td>IA online<br><span class="muted">Riassunto di 2 file</span></td><td class="num">1’284</td><td class="num"><span class="y">4</span></td></tr>
+            <tr><td>09:41:52</td><td>IA online<br><span class="muted">Domanda successiva sulla cifra 13.1</span></td><td class="num">212</td><td class="num"><span class="y">1</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <section id="nur-lokal">
+    <div class="wrap mode">
+      <div class="sec-head" style="margin:0">
+        <h2>Un interruttore, e non esce nulla</h2>
+        <p class="lede muted">Per dati salariali, sanitari e fiscali o per i nomi dei clienti c’è «Solo locale». In quel caso risponde soltanto il modello sul suo Mac.</p>
+      </div>
+      <div class="panel">
+        <div class="seg" role="radiogroup" aria-label="Modalità">
+          <input class="sr" type="radio" name="mode" id="m-cloud" checked>
+          <label for="m-cloud"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6-1.5A4.5 4.5 0 0 1 17.5 18z"/></svg>Cloud protetto</label>
+          <input class="sr" type="radio" name="mode" id="m-local">
+          <label for="m-local"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>Solo locale</label>
+        </div>
+        <div class="wire" aria-hidden="true">
+          <span class="end mac">Il suo Mac</span>
+          <span class="line" data-t="[PERSON_1]"></span>
+          <span class="end cl">IA online</span>
+        </div>
+        <div class="says" aria-live="polite">
+          <p class="c">L’IA online pianifica e cerca sul web. I suoi file li legge il modello locale. I valori privati riconosciuti escono solo come segnaposto.</p>
+          <p class="l">Risponde solo il modello sul suo Mac. All’IA online non arriva nulla, nemmeno i segnaposto.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="oberflaechen">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Come app, nel browser o nel terminale</h2>
+        <p class="lede muted">Veilo ha tre interfacce. Dietro a tutte lavorano lo stesso controllo, lo stesso registro e lo stesso interruttore «Solo locale». Scelga quella più adatta al suo lavoro.</p>
+      </div>
+      <ul class="clients">
+        <li><span class="kind">Desktop</span><h3>App per Mac</h3><p>Si trova nella cartella Applicazioni e si avvia dal Dock o dal Launchpad. Basta trascinare i file nella finestra.</p><code>open -a Veilo</code></li>
+        <li><span class="kind">Web</span><h3>Nel browser</h3><p>La stessa interfaccia in Safari, Chrome o Firefox. Gira sul suo Mac all’indirizzo 127.0.0.1 e non è raggiungibile dall’esterno.</p><code>veilo --ui</code></li>
+        <li><span class="kind">TUI</span><h3>Nel terminale</h3><p>Per chi lavora comunque nel terminale. Maiusc+Tab passa a «Solo locale», /help mostra i comandi.</p><code>veilo --tui</code></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="details">
+    <div class="wrap">
+      <div class="sec-head"><h2>Nel dettaglio</h2></div>
+      <dl class="facts">
+        <div><dt>Cartelle</dt><dd>Veilo legge <b>solo le cartelle che lei collega</b> e nient’altro sul suo Mac. Un allegato vale per una singola conversazione.</dd></div>
+        <div><dt>IA online</dt><dd>Si consiglia <b>Claude</b>. Si possono scegliere anche Codex, OpenCode e Antigravity, che sono sperimentali.</dd></div>
+        <div><dt>Modello locale</dt><dd>Integrato sui Mac con Apple Silicon. Oppure un server proprio, per esempio <b>LM Studio</b> od <b>Ollama</b>.</dd></div>
+        <div><dt>Web</dt><dd>Le risposte indicano le loro fonti. Non appena nella conversazione ci sono contenuti di file, Claude non apre più pagine web.</dd></div>
+        <div><dt>Cronologia</dt><dd>Disattivata per impostazione predefinita. Se la attiva, viene salvata <b>solo sul suo Mac</b> e da nessun’altra parte.</dd></div>
+        <div><dt>LPD svizzera</dt><dd>
+          <blockquote class="law"><p>«Il titolare del trattamento è tenuto a garantire, mediante appropriate impostazioni predefinite, che il trattamento di dati personali sia circoscritto al minimo indispensabile per lo scopo perseguito, salvo che la persona interessata disponga altrimenti.»</p><cite><a href="https://www.fedlex.admin.ch/eli/cc/2022/491/it#art_7">Art. 7 cpv. 3 LPD</a></cite></blockquote>
+          <p>Veilo è preimpostato così: i dati personali riconosciuti vanno all’IA online <b>solo come segnaposto</b>, con «Solo locale» per niente, e la cronologia è disattivata. Per la comunicazione all’estero, per esempio a un’IA online negli Stati Uniti, si applica inoltre l’<a href="https://www.fedlex.admin.ch/eli/cc/2022/491/it#art_16">art. 16 LPD</a>; il registro mostra che cosa ha lasciato il Mac. La responsabilità per la protezione dei dati resta sua; Veilo non sostituisce una verifica giuridica.</p>
+        </dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section id="grenzen">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Cosa Veilo non promette</h2>
+        <p class="lede muted">Un controllo automatico trova molto, ma non tutto. È bene saperlo prima di aprire il primo incarto di un cliente.</p>
+      </div>
+      <ol class="limits">
+        <li><h3>Il controllo può lasciarsi sfuggire qualcosa</h3><p>Ciò che non riconosce come privato va all’IA online così com’è.</p></li>
+        <li><h3>I nomi di aziende note restano leggibili</h3><p>Se digita lei stesso il nome di una grande azienda, resta com’è. Lo stesso vale per i nomi che ha autorizzato.</p></li>
+        <li><h3>Un altro dispositivo legge con lei</h3><p>Se il suo modello locale gira su un altro computer, quel computer legge i suoi file in chiaro. Il registro li elenca uno per uno.</p></li>
+      </ol>
+      <p class="after">Per questo ci sono il registro, da consultare in qualsiasi momento, e l’interruttore «Solo locale» per tutto ciò per cui non vuole correre rischi.</p>
+    </div>
+  </section>
+
+  <section class="end" id="laden">
+    <div class="wrap">
+      <div class="endbox">
+        <div class="sec-head" style="margin:0">
+          <h2>Chieda pure. I nomi restano a lei.</h2>
+          <p class="muted">Veilo si installa tramite <a href="https://brew.sh">Homebrew</a>, già pronto per Mac con Apple Silicon. Il codice sorgente è pubblico su <a href="https://github.com/rudini/Hybrid">GitHub</a> (Apache-2.0).</p>
+        </div>
+        <div class="install">
+          <div class="term">
+            <div class="term-h"><span>Terminale</span><button class="copy" type="button" id="copy-install" aria-describedby="install-cmds">Copia</button></div>
+<pre id="install-cmds"><span class="p">$ </span>brew tap rudini/hybrid https://github.com/rudini/Hybrid
+<span class="p">$ </span>brew trust rudini/hybrid
+<span class="p">$ </span>brew install --cask rudini/hybrid/veilo</pre>
+          </div>
+          <ul class="small muted">
+            <li>Mac con Apple Silicon (M1 o successivo), macOS 13 o successivo</li>
+            <li>Un’IA online con accesso effettuato nel terminale, consigliato <a href="https://claude.com/claude-code">Claude Code</a></li>
+            <li>Al primo avvio Veilo scarica il modello locale, da 2 a 70 GB a seconda del Mac</li>
+            <li>Con l’app arriva anche il comando <code>veilo</code> per browser e terminale</li>
+            <li>Tutto il resto si trova nella <a href="guida.html">guida</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap small muted">
+    <span>Veilo · <a href="guida.html">Guida</a> · <a href="https://github.com/rudini/Hybrid">GitHub</a></span>
+    <span>I suoi file restano sul suo Mac.</span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const veil = document.getElementById("veil"), mac = document.getElementById("veil-mac"), range = document.getElementById("veil-x");
+  // The cloud's copy is the same document: identical layout, values drawn as ink bars with their placeholder.
+  const cloud = mac.cloneNode(true);
+  cloud.id = ""; cloud.className = "layer cloud"; cloud.setAttribute("aria-hidden", "true");
+  mac.after(cloud);
+  const set = v => veil.style.setProperty("--x", v + "%");
+  range.addEventListener("input", () => { cancelAnimationFrame(raf); set(range.value); });
+
+  // One opening move: the veil is drawn across the page, then rests.
+  let raf = 0;
+  const rest = innerWidth < 720 ? 58 : 36;
+  range.value = rest; set(rest);
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const t0 = performance.now(), dur = 1300;
+    const tick = t => {
+      const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 4);
+      set(96 - (96 - rest) * e);
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    set(96); raf = requestAnimationFrame(tick);
+  }
+
+  const copy = document.getElementById("copy-install");
+  copy.addEventListener("click", async () => {
+    const cmds = [...document.getElementById("install-cmds").textContent.split("\n")]
+      .filter(l => l.startsWith("$ ")).map(l => l.slice(2)).join("\n");
+    try { await navigator.clipboard.writeText(cmds); copy.textContent = "Copiato"; }
+    catch { copy.textContent = "Selezioni a mano"; }
+    setTimeout(() => { copy.textContent = "Copia"; }, 2000);
+  });
+
+  const eyes = document.getElementById("eyes");
+  eyes.addEventListener("animationend", () => eyes.classList.remove("blink"));
+  setInterval(() => eyes.classList.add("blink"), 5200);
+})();
+</script>
+</body>
+</html>

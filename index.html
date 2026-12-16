@@ -6,6 +6,11 @@
 <title>Veilo Webseite</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="alternate" hreflang="de-CH" href="https://rudini.github.io/Hybrid/">
+<link rel="alternate" hreflang="en" href="https://rudini.github.io/Hybrid/en/">
+<link rel="alternate" hreflang="fr-CH" href="https://rudini.github.io/Hybrid/fr/">
+<link rel="alternate" hreflang="it-CH" href="https://rudini.github.io/Hybrid/it/">
+<link rel="alternate" hreflang="x-default" href="https://rudini.github.io/Hybrid/">
 <meta name="claude:search" content="Marketing-Webseite für Veilo, eine Mac-App, die Fragen zu eigenen Dateien beantwortet und private Werte nur als Platzhalter an die Online-KI schickt. Man zieht eine Trennlinie über ein Beispieldokument und sieht links die echten Werte, rechts die geschwärzten Platzhalter. Helle Seite mit schwarzen Balken, gelbem Leuchtstift und einem Schalter für «Nur lokal». Erwähnt das Schweizer Datenschutzgesetz (DSG). Ein Abschnitt zeigt die drei Oberflächen Mac-App, Browser und Terminal (TUI). Unten stehen die drei Homebrew-Befehle zur Installation. Landing page, Produktseite, Datenschutz, KI.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -77,7 +82,15 @@
   .nav a.link { font-size: 15.5px; text-decoration: none; color: var(--muted); }
   .nav a.link:hover { color: var(--ink); }
   .nav .btn { min-height: 38px; padding: 0 16px; font-size: 15.5px; }
-  @media (max-width: 760px) { .nav a.link { display: none; } }
+  /* language switcher: always visible, also on phones */
+  .lang { display: flex; align-items: center; font: 500 13px var(--mono); letter-spacing: .02em; white-space: nowrap; }
+  .lang a, .lang [aria-current] { padding: 6px 4px; border-radius: 3px; text-decoration: none; color: var(--muted); }
+  .lang a:hover { color: var(--ink); background: rgba(21,25,30,.06); }
+  .lang [aria-current] { color: var(--ink); text-decoration: underline 2px; text-underline-offset: 5px; }
+  .lang .dot { color: var(--muted); opacity: .55; }
+  @media (max-width: 1180px) { .nav .wrap { gap: 20px; } }
+  @media (max-width: 960px) { .nav a.link { display: none; } }
+  @media (max-width: 480px) { .nav .wrap { gap: 10px; } .nav .btn { padding: 0 12px; } .lang .dot { display: none; } }
 
   /* ---------- hero ---------- */
   .hero { padding-top: clamp(40px, 7vw, 88px); }
@@ -260,6 +273,9 @@
     <a class="link" href="#nur-lokal">Nur lokal</a>
     <a class="link" href="#grenzen">Grenzen</a>
     <a class="link" href="anleitung.html">Anleitung</a>
+    <nav class="lang" aria-label="Sprache">
+      <span aria-current="true" lang="de" title="Deutsch">DE</span><span class="dot" aria-hidden="true">·</span><a href="en/" hreflang="en" lang="en" title="English">EN</a><span class="dot" aria-hidden="true">·</span><a href="fr/" hreflang="fr" lang="fr" title="Français">FR</a><span class="dot" aria-hidden="true">·</span><a href="it/" hreflang="it" lang="it" title="Italiano">IT</a>
+    </nav>
     <a class="btn" href="#laden">Installieren</a>
   </div>
 </header>
@@ -268,7 +284,7 @@
   <div class="hero wrap">
     <h1>
       <span class="l">Die Cloud liest <span style="white-space:nowrap"><span class="bar">[PERSON_1]</span>.</span></span>
-      <span class="l">Sie lesen <mark>Hans Muster</mark>.</span>
+      <span class="l">Sie lesen <span style="white-space:nowrap"><mark>Hans Muster</mark>.</span></span>
     </h1>
 
     <div class="hero-sub">
@@ -279,7 +295,7 @@
           <a class="btn ghost" href="#weg">So funktioniert es</a>
           <a class="btn ghost" href="anleitung.html">Anleitung</a>
         </div>
-        <p class="small muted req">Für Macs mit Apple Silicon. Auf Deutsch und Englisch.</p>
+        <p class="small muted req">Für Macs mit Apple Silicon. Auf Deutsch, Englisch, Französisch und Italienisch.</p>
       </div>
     </div>
 
