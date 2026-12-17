@@ -438,6 +438,58 @@ def say(msg: str) -> None:
         say_hook(msg)
 
 
+class GateProgress:
+    """Shows how far the Privacy Gate's model has come while it starts. In a terminal: a bar redrawn in place.
+    Otherwise (the Mac app reads stderr): `veilo progress: <percent> <done_gb> <total_gb>` or `veilo progress:
+    load` lines, one per change, which the app draws as its own progress bar."""
+
+    WIDTH = 24
+
+    def __init__(self, stream=None) -> None:
+        self.stream = stream or sys.stderr
+        self.tty = bool(getattr(self.stream, "isatty", lambda: False)())
+        self.last: tuple | None = None
+        self.open_line = False
+
+    def __call__(self, phase: str, done: int, total: int) -> None:
+        if say_quiet:
+            return
+        if phase == "load":
+            key: tuple = ("load",)
+        elif done <= 0:  # nothing downloaded yet: a cached model still being read, or the download not begun
+            return
+        else:
+            key = ("download", min(100, done * 100 // max(total, 1)))
+        if key == self.last:
+            return
+        self.last = key
+        if phase == "load":
+            if self.tty:
+                self._line("Prüfmodell wird geladen …", end=True)
+            else:
+                print("veilo progress: load", file=self.stream, flush=True)
+            return
+        pct, done_gb, total_gb = key[1], done / 1e9, total / 1e9
+        if self.tty:
+            fill = self.WIDTH * pct // 100
+            bar = "█" * fill + "░" * (self.WIDTH - fill)
+            self._line(f"Prüfmodell wird heruntergeladen  {bar} {pct:3d} %  ({done_gb:.1f} von {total_gb:.1f} GB)")
+        else:
+            print(f"veilo progress: {pct} {done_gb:.2f} {total_gb:.2f}", file=self.stream, flush=True)
+
+    def finish(self) -> None:
+        """End a bar left open, so the next line does not start inside it."""
+        if self.open_line:
+            self.stream.write("\n")
+            self.stream.flush()
+            self.open_line = False
+
+    def _line(self, text: str, end: bool = False) -> None:
+        self.stream.write("\r\x1b[2K  " + text + ("\n" if end else ""))
+        self.stream.flush()
+        self.open_line = not end
+
+
 def hard_secrets(gate, prompt: str) -> str:
     """Secrets and card numbers in the user's own prompt are never sent; returns a short preview of them."""
     spans, _ = gate.scan(prompt)
@@ -3283,12 +3335,16 @@ def main() -> None:
                 pass
             return
 
+        progress = GateProgress()
         try:
             gate = gate_mod.Gate(on_start=lambda: say(
-                "Privacy Gate startet … (beim ersten Start einmaliger Download von ca. 1.2 GB, das dauert einige Minuten)"))
+                "Privacy Gate startet … (beim ersten Start einmaliger Download von ca. 1.2 GB, das dauert einige Minuten)"),
+                on_progress=progress)
         except RuntimeError:  # not the raw English text: the app shows this line to people without a terminal
             raise SystemExit("Das Privacy Gate konnte nicht gestartet werden. Ohne die Prüfung sendet Veilo nichts. "
                              f"Details: {gate_mod.HOME / 'gate.log'}") from None
+        finally:
+            progress.finish()
         session = Session(cfg, roots, gate)
         os.environ["VEILO_TOKEN"] = secrets.token_urlsafe(32)
         url = serve(session, os.environ["VEILO_TOKEN"])

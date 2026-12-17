@@ -629,6 +629,42 @@ finally:
     app.CLOUD_LOGIN_CMD.clear()
     app.CLOUD_LOGIN_CMD.update(orig_login_cmds)
 
+# Privacy Gate start: download progress of its model, as a bar in a terminal and as lines for the Mac app
+class _Tty(StringIO):
+    def isatty(self):
+        return True
+_pipe = StringIO()
+_gp = app.GateProgress(_pipe)
+_gp("download", 0, 1_200_000_000)  # nothing yet: no line
+_gp("download", 600_000_000, 1_200_000_000)
+_gp("download", 600_100_000, 1_200_000_000)  # same percent: no second line
+_gp("download", 1_200_000_000, 1_200_000_000)
+_gp("load", 1_200_000_000, 1_200_000_000)
+_gp.finish()
+assert _pipe.getvalue().splitlines() == ["veilo progress: 50 0.60 1.20", "veilo progress: 100 1.20 1.20", "veilo progress: load"], _pipe.getvalue()
+_tty = _Tty()
+_gp = app.GateProgress(_tty)
+_gp("download", 300_000_000, 1_200_000_000)
+assert "\r" in _tty.getvalue() and " 25 %" in _tty.getvalue() and "0.3 von 1.2 GB" in _tty.getvalue(), _tty.getvalue()
+_gp.finish()
+assert _tty.getvalue().endswith("\n")
+with tempfile.TemporaryDirectory() as _hf:
+    import huggingface_hub.constants as _hfc
+    _orig_cache = _hfc.HF_HUB_CACHE
+    _hfc.HF_HUB_CACHE = _hf
+    try:
+        assert app.gate_mod.download_progress() == (0, False)
+        _base = Path(_hf) / ("models--" + app.gate_mod.REPO.replace("/", "--"))
+        (_base / "blobs").mkdir(parents=True)
+        (_base / "blobs" / "abc.incomplete").write_bytes(b"x" * 1000)
+        assert app.gate_mod.download_progress() == (1000, False)
+        (_base / "blobs" / "abc.incomplete").rename(_base / "blobs" / "abc")
+        (_base / "snapshots" / app.gate_mod.REVISION).mkdir(parents=True)
+        (_base / "snapshots" / app.gate_mod.REVISION / "model.safetensors").symlink_to(_base / "blobs" / "abc")
+        assert app.gate_mod.download_progress() == (1000, True)
+    finally:
+        _hfc.HF_HUB_CACHE = _orig_cache
+
 # A local model that cannot call tools (Ollama: "does not support tools") is asked again without tools
 import http.server as _hs
 _tool_reqs: list[dict] = []
