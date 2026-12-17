@@ -215,6 +215,22 @@ try:
             assert msgs[3]["role"] == "tool" and "Kündigungsfrist 3 Monate" in msgs[3]["content"], msgs
             assert session.roots == [root]  # the attachment folder was this turn's only
 
+            # Two long attachments share one read's worth of text: a 2B model with 16k tokens must still have room
+            (up / "a.txt").write_text("A" * 15000)
+            (up / "b.txt").write_text("B" * 15000)
+            pre = [{"role": "user", "content": "?"}]
+            session.roots = [up]
+            try:
+                assert session.preload_files(pre, ["a.txt", "b.txt"]) == []
+            finally:
+                session.roots = [root]
+            half = app.READ_CHARS // 2
+            for tool_msg, name in zip(pre[2:], ("a.txt", "b.txt")):
+                body = tool_msg["content"]
+                assert body.count(name[0].upper()) == half and f'path="{name}" and offset={half}' in body, body[-120:]
+            (up / "a.txt").unlink()
+            (up / "b.txt").unlink()
+
             # An attachment that cannot be read: a plain error for the user, the model is not asked at all
             w = PdfWriter()
             w.add_blank_page(100, 100)

@@ -2300,13 +2300,18 @@ class Session:
         return local_chat(self.cfg, messages, **kw)
 
     MAX_PRELOAD_FILES = 4
+    # all preloaded text together: the built-in model may have only 16k tokens of context (Qwen3.5 2B on a small
+    # Mac), and four files of READ_CHARS each would fill it before the model wrote a word
+    PRELOAD_CHARS = READ_CHARS
 
     def preload_files(self, messages: list[dict], names: list[str]) -> list[str]:
         """The attachments of a local-only question, read before the model's first step as if it had called read_file
         itself: a small local model otherwise often answers without opening them. Appends the calls and their
         results to messages; returns one line per attachment that could not be read, for the user."""
         calls, results, problems, images = [], [], [], []
-        for i, name in enumerate(names[:self.MAX_PRELOAD_FILES]):
+        names = names[:self.MAX_PRELOAD_FILES]
+        share = self.PRELOAD_CHARS // max(1, len(names))
+        for i, name in enumerate(names):
             try:
                 result = self._local_tool("read_file", {"path": name}, images=images)
             except Exception as exc:
@@ -2317,6 +2322,10 @@ class Session:
             else:
                 if result.startswith("error:"):
                     problems.append(f"Anhang nicht lesbar: {name}: {result.removeprefix('error:').strip()}")
+                elif len(result) > share and not is_archive(Path(name)) and not is_image(Path(name)):
+                    # read_file starts at offset 0, so the first `share` characters are the file's own
+                    result = (result[:share] + f"\n[more text follows: call read_file with path={json.dumps(name, ensure_ascii=False)} "
+                              f"and offset={share}]")
             call_id = f"preload_{i}"
             calls.append({"id": call_id, "type": "function",
                           "function": {"name": "read_file", "arguments": json.dumps({"path": name}, ensure_ascii=False)}})
