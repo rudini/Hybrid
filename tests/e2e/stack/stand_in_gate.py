@@ -18,8 +18,9 @@ LABELS = {"persons": "private_person", "addresses": "private_address"}
 
 
 class StandInGate:
-    def __init__(self, on_start=lambda: None) -> None:
+    def __init__(self, on_start=lambda: None, on_progress=None) -> None:
         on_start()  # the real gate announces its start once; the TUI and the UI show that line
+        # on_progress: the real gate reports its model download; the stand-in has nothing to download
 
     def _found(self, text: str) -> list[tuple[int, int, str]]:
         path = Path(os.environ["VEILO_E2E"]) / "gate.json"

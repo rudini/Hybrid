@@ -71,6 +71,10 @@ Given('die Online-KI bricht bei {string} mit dem Fehler {string} ab', async ({ v
 	veilo.cloudAnswers(when, [{ fail: message }]);
 });
 
+Given('das lokale Modell kann keine Werkzeuge aufrufen', async ({ veilo }) => {
+	veilo.localModel({ no_tools: true });
+});
+
 Given('das lokale Modell ist nicht erreichbar', async ({ veilo }) => {
 	veilo.setting('local_url', 'unreachable');
 });

@@ -170,7 +170,7 @@ export class Veilo {
 		this.flush();
 	}
 
-	localModel(behaviour: { reply?: string; status?: number; models?: string[] }) {
+	localModel(behaviour: { reply?: string; status?: number; models?: string[]; no_tools?: boolean }) {
 		this.write('local.json', behaviour);
 	}
 
