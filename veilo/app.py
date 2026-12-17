@@ -2875,7 +2875,9 @@ def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: st
     brief = cloud_brief(cfg)
     if cloud == "claude":
         locked = file_locked  # Claude's PreToolUse hook below turns web access off in the turn the lock appears
-        mcp = {"mcpServers": {"veilo": {"type": "http", "url": url,
+        # timeout (ms): Claude aborts a tool call after 300 s of silence by default, but the local model plus the
+        # user's approval (runner.REVIEW_TIMEOUT_S) may take longer
+        mcp = {"mcpServers": {"veilo": {"type": "http", "url": url, "timeout": 1_800_000,
                                          "headers": {"Authorization": f"Bearer {os.environ['VEILO_TOKEN']}"}}}}
         # Write MCP config to a 0o600 file inside workdir so VEILO_TOKEN never appears in process argv (`ps aux`).
         mcp_path = Path(workdir) / "claude-mcp.json"

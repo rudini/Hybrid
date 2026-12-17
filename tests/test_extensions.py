@@ -18,7 +18,7 @@ __import__("atexit").register(__import__("shutil").rmtree, TMP, ignore_errors=Tr
 from mcp import ClientSession  # noqa: E402
 from mcp.client.streamable_http import streamablehttp_client  # noqa: E402
 
-from veilo import agy_hook, app, core, ui  # noqa: E402
+from veilo import agy_hook, app, core, runner, ui  # noqa: E402
 
 app.AUDIT_PATH = TMP / "audit.jsonl"  # never the user's real audit log
 app.say_quiet = True
@@ -238,7 +238,9 @@ for cloud in ("claude", "codex", "opencode", "antigravity"):
     assert not any(str(SKILLS) in a or "FIXTURE" in a for a in first), f"{cloud}: no local path or server config in argv"
     if cloud == "claude":
         assert first[first.index("--allowedTools") + 1].startswith("mcp__veilo") and "--strict-mcp-config" in first
-        assert set(json.loads((wd / "claude-mcp.json").read_text())["mcpServers"]) == {"veilo"}, "only veilo, never the user's servers"
+        claude_mcp = json.loads((wd / "claude-mcp.json").read_text())["mcpServers"]
+        assert set(claude_mcp) == {"veilo"}, "only veilo, never the user's servers"
+        assert claude_mcp["veilo"]["timeout"] > runner.REVIEW_TIMEOUT_S * 1000, "Claude must outwait the user's approval"
     if cloud == "opencode":
         conf = json.loads(next(wd.glob("oc-*/opencode.json")).read_text())
         assert conf["permission"]["*"] == "deny" and conf["permission"]["veilo_*"] == "allow" and set(conf["mcp"]) == {"veilo"}
