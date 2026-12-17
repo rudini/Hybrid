@@ -286,6 +286,7 @@ class SessionRunner:
         local: bool = False,
         override_roots: list[Path] | None = None,
         override_msg: str | None = None,
+        attached: list[str] | None = None,
     ) -> queue.Queue | None:
         """Start one turn in a background thread and return its event queue, or None if another turn is running."""
         if not self.busy.acquire(blocking=False):
@@ -299,7 +300,7 @@ class SessionRunner:
             c = self.conversation(conv)
             threading.Thread(
                 target=self._run_turn,
-                args=(prompt, q, c, local, override_roots, override_msg),
+                args=(prompt, q, c, local, override_roots, override_msg, attached or []),
                 daemon=True,
             ).start()
             return q
@@ -316,6 +317,7 @@ class SessionRunner:
         local: bool,
         override_roots: list[Path] | None,
         override_msg: str | None,
+        attached: list[str] = (),
     ) -> None:
         session = self.session
         with session.pseudo._lock:
@@ -354,7 +356,22 @@ class SessionRunner:
                                 seeded.append({"role": "assistant", "content": str(t["answer"])})
                     c["local_msgs"] = seeded
                 base_msgs = c["local_msgs"]
-                working_msgs = [*base_msgs, {"role": "user", "content": prompt}]
+                if attached and hasattr(session, "preload_files"):
+                    # The cloud's note ("Es geht nur um …, list_files zeigt sie") confuses a small local model: it
+                    # answers that it may read no other files and opens none. It gets the names and the contents.
+                    names = ", ".join(attached)
+                    local_prompt = (f"{display_prompt}\n\n(Angehängt: {names}. Der Inhalt ist unten bereits gelesen; "
+                                    "beantworte die Frage anhand dieser Datei(en).)")
+                    working_msgs = [*base_msgs, {"role": "user", "content": local_prompt}]
+                    problems = session.preload_files(working_msgs, list(attached))
+                    if problems and len(problems) >= len(attached):  # nothing to answer from: say why, plainly
+                        for line in problems:
+                            q.put({"type": "error", "msg": line})
+                        return
+                    for line in problems:  # the others were read: the model answers from them and says what is missing
+                        app.say(line)
+                else:
+                    working_msgs = [*base_msgs, {"role": "user", "content": prompt}]
                 streamed = [False]
 
                 def _emit_local_delta(piece: str) -> None:
