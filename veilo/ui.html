@@ -314,7 +314,8 @@
   .turn + .turn { padding-top: var(--s-7); border-top: 1px solid var(--line); }
   .turn h2 { margin-bottom: var(--s-4); font-size: var(--t-xl); line-height: 1.25; letter-spacing: -.022em; overflow-wrap: anywhere; }
   /* a pasted document is no headline: reading size, its line breaks kept, folded to a few lines */
-  .turn h2.long { margin-bottom: var(--s-1); max-width: 68ch; font-size: var(--t-read); font-weight: var(--w-ui); line-height: 1.6; letter-spacing: 0; white-space: pre-line; }
+  .turn h2.long { max-width: 68ch; font-size: var(--t-read); font-weight: var(--w-ui); line-height: 1.6; letter-spacing: 0; white-space: pre-line; }
+  .turn h2.long:has(+ .qmore) { margin-bottom: var(--s-1); }
   .turn h2.long.folded { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
   .qmore { margin-bottom: var(--s-4); border: 0; background: transparent; padding: 0; color: var(--muted); font-size: var(--t-xs); font-weight: var(--w-ui); text-decoration: underline; }
   .tabs { display: flex; gap: var(--s-5); margin-bottom: var(--s-5); border-bottom: 1px solid var(--line); }
