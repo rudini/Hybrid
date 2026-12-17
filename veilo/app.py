@@ -439,15 +439,18 @@ def say(msg: str) -> None:
 
 
 class GateProgress:
-    """Shows how far the Privacy Gate's model has come while it starts. In a terminal: a bar redrawn in place.
-    Otherwise (the Mac app reads stderr): `veilo progress: <percent> <done_gb> <total_gb>` or `veilo progress:
-    load` lines, one per change, which the app draws as its own progress bar."""
+    """Shows how far a model download has come (the Privacy Gate's, or the built-in local model's). In a terminal:
+    a bar redrawn in place. Otherwise, with machine_lines (the Mac app reads stderr): `veilo progress: <percent>
+    <done_gb> <total_gb>` or `veilo progress: load` lines, one per change, which the app draws as its own bar;
+    without, one plain line when the download starts and one when loading starts."""
 
     WIDTH = 24
 
-    def __init__(self, stream=None) -> None:
+    def __init__(self, stream=None, what: str = "Prüfmodell", machine_lines: bool = True) -> None:
         self.stream = stream or sys.stderr
         self.tty = bool(getattr(self.stream, "isatty", lambda: False)())
+        self.what = what
+        self.machine_lines = machine_lines
         self.last: tuple | None = None
         self.open_line = False
 
@@ -462,20 +465,25 @@ class GateProgress:
             key = ("download", min(100, done * 100 // max(total, 1)))
         if key == self.last:
             return
+        started = self.last is None or self.last[0] != key[0]
         self.last = key
         if phase == "load":
             if self.tty:
-                self._line("Prüfmodell wird geladen …", end=True)
-            else:
+                self._line(f"{self.what} wird geladen …", end=True)
+            elif self.machine_lines:
                 print("veilo progress: load", file=self.stream, flush=True)
+            else:
+                print(f"  {self.what} wird geladen …", file=self.stream, flush=True)
             return
         pct, done_gb, total_gb = key[1], done / 1e9, total / 1e9
         if self.tty:
             fill = self.WIDTH * pct // 100
             bar = "█" * fill + "░" * (self.WIDTH - fill)
-            self._line(f"Prüfmodell wird heruntergeladen  {bar} {pct:3d} %  ({done_gb:.1f} von {total_gb:.1f} GB)")
-        else:
+            self._line(f"{self.what} wird heruntergeladen  {bar} {pct:3d} %  ({done_gb:.1f} von {total_gb:.1f} GB)")
+        elif self.machine_lines:
             print(f"veilo progress: {pct} {done_gb:.2f} {total_gb:.2f}", file=self.stream, flush=True)
+        elif started:
+            print(f"  {self.what} wird heruntergeladen ({total_gb:.1f} GB) …", file=self.stream, flush=True)
 
     def finish(self) -> None:
         """End a bar left open, so the next line does not start inside it."""
@@ -488,6 +496,30 @@ class GateProgress:
         self.stream.write("\r\x1b[2K  " + text + ("\n" if end else ""))
         self.stream.flush()
         self.open_line = not end
+
+
+def wait_for_builtin(cfg: dict, progress: GateProgress | None = None, sleep=time.sleep) -> None:
+    """With the built-in local model still downloading or loading, wait for it and show how far it is, instead of
+    failing the first question with "wird noch heruntergeladen". Returns once it is ready, or not starting at all
+    (the question then says why). Ctrl-C stops the wait."""
+    if "_network" not in cfg:  # not the built-in model
+        return
+    from . import localmodel
+
+    progress = progress or GateProgress(what="Lokales Modell", machine_lines=False)
+    try:
+        while True:
+            st = localmodel.status(cfg.get("local_builtin") or "")
+            size = int(float(st.get("size_gb") or 0) * 1e9)
+            if st.get("state") == "downloading":
+                progress("download", int(float(st.get("done_gb") or 0) * 1e9), size)
+            elif st.get("state") == "loading":
+                progress("load", size, size)
+            else:
+                return
+            sleep(1)
+    finally:
+        progress.finish()
 
 
 def hard_secrets(gate, prompt: str) -> str:
@@ -3325,6 +3357,8 @@ def main() -> None:
             session = Session(cfg, roots, None)
             messages = [{"role": "system", "content": LOCAL_BRIEF}]
             try:
+                if prompt:
+                    wait_for_builtin(cfg)
                 while prompt:
                     messages.append({"role": "user", "content": prompt})
                     print(sanitize_terminal(session.local_agent(messages)))

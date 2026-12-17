@@ -648,6 +648,27 @@ _gp("download", 300_000_000, 1_200_000_000)
 assert "\r" in _tty.getvalue() and " 25 %" in _tty.getvalue() and "0.3 von 1.2 GB" in _tty.getvalue(), _tty.getvalue()
 _gp.finish()
 assert _tty.getvalue().endswith("\n")
+# `veilo --local "…"` waits for the built-in model with a bar instead of failing with "wird noch heruntergeladen"
+from veilo import localmodel as _lm
+_orig_status = _lm.status
+_states = iter([{"state": "downloading", "done_gb": 0.7, "size_gb": 7.0}, {"state": "downloading", "done_gb": 3.5, "size_gb": 7.0},
+                {"state": "loading", "done_gb": 7.0, "size_gb": 7.0}, {"state": "ready", "done_gb": 7.0, "size_gb": 7.0}])
+_lm.status = lambda repo="": next(_states)
+try:
+    _tty = _Tty()
+    app.wait_for_builtin({"_network": {}}, app.GateProgress(_tty, what="Lokales Modell", machine_lines=False), sleep=lambda _s: None)
+    _out = _tty.getvalue()
+    assert "Lokales Modell wird heruntergeladen" in _out and " 10 %" in _out and " 50 %" in _out, _out
+    assert "Lokales Modell wird geladen …\n" in _out, _out
+    _pipe = StringIO()
+    _states = iter([{"state": "downloading", "done_gb": 0.7, "size_gb": 7.0}, {"state": "downloading", "done_gb": 3.5, "size_gb": 7.0},
+                    {"state": "off"}])
+    app.wait_for_builtin({"_network": {}}, app.GateProgress(_pipe, what="Lokales Modell", machine_lines=False), sleep=lambda _s: None)
+    assert _pipe.getvalue() == "  Lokales Modell wird heruntergeladen (7.0 GB) …\n", _pipe.getvalue()  # once, no bar
+    app.wait_for_builtin({}, sleep=lambda _s: None)  # a network model: nothing to wait for
+finally:
+    _lm.status = _orig_status
+
 with tempfile.TemporaryDirectory() as _hf:
     import huggingface_hub.constants as _hfc
     _orig_cache = _hfc.HF_HUB_CACHE
