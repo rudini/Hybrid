@@ -1582,6 +1582,9 @@ function addTurn(question) {
           if (st.state === "cancelled") {
             msgEl.className = "msg";
             msgEl.textContent = L("Anmeldung abgebrochen.", "Sign-in cancelled.", "Connexion annulée.", "Accesso annullato.");
+          } else if (st.state === "terminal") {
+            msgEl.className = "msg";
+            msgEl.textContent = L(`Die Anmeldung bei ${label} braucht ein Terminal: Schliessen Sie sie im geöffneten Terminal-Fenster ab und fragen Sie dann nochmals.`, `Signing in to ${label} needs a terminal: finish it in the Terminal window that opened, then ask again.`, `La connexion à ${label} nécessite un terminal : terminez-la dans la fenêtre Terminal ouverte, puis reposez la question.`, `L’accesso a ${label} richiede un terminale: lo completi nella finestra Terminale aperta e poi ripeta la domanda.`);
           } else if (st.state === "timeout") {
             msgEl.className = "msg bad";
             msgEl.textContent = L("Zeitüberschreitung bei der Anmeldung. Bitte nochmals versuchen.", "Sign-in timed out. Please try again.", "Délai de connexion dépassé. Veuillez réessayer.", "Tempo scaduto per l’accesso. Riprovi.");
@@ -2909,8 +2912,9 @@ $("cloudlogin").addEventListener("click", () => {
     onEnd: (st) => {
       settingsLoginCancel = null;
       $("cloudlogin").disabled = false; $("cloudcancel").hidden = true;
-      $("cloudauthmsg").className = st.state === "cancelled" ? "msg" : "msg bad";
+      $("cloudauthmsg").className = st.state === "cancelled" || st.state === "terminal" ? "msg" : "msg bad";
       $("cloudauthmsg").textContent = st.state === "cancelled" ? L("Anmeldung abgebrochen.", "Sign-in cancelled.", "Connexion annulée.", "Accesso annullato.")
+        : st.state === "terminal" ? L(`Anmeldung im geöffneten Terminal-Fenster abschliessen.`, `Finish signing in in the Terminal window that opened.`, `Terminez la connexion dans la fenêtre Terminal ouverte.`, `Completi l’accesso nella finestra Terminale aperta.`)
         : st.state === "timeout" ? L("Zeitüberschreitung bei der Anmeldung.", "Sign-in timed out.", "Délai de connexion dépassé.", "Tempo scaduto per l’accesso.")
         : L("Anmeldung fehlgeschlagen", "Sign-in failed", "Échec de la connexion", "Accesso non riuscito") + (st.detail ? `: ${srv(st.detail)}` : ".");
     },

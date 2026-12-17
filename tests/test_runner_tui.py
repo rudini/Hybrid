@@ -5,6 +5,7 @@ import os
 import stat
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 from pathlib import Path
@@ -593,6 +594,76 @@ try:
 finally:
     app.CLOUD_LOGIN_CMD.clear()
     app.CLOUD_LOGIN_CMD.update(orig_login_cmds)
+
+# opencode: the provider of a provider/model setting goes to `opencode auth login`, which refuses to run
+# without a terminal otherwise; a login that still needs a terminal is opened in Terminal.app
+assert app.cloud_login_command("opencode", "anthropic/claude-sonnet") == ["opencode", "auth", "login", "--provider", "anthropic"]
+assert app.cloud_login_command("opencode", "") == ["opencode", "auth", "login"]
+assert app.cloud_login_command("opencode", "bad;rm -rf/x") == ["opencode", "auth", "login"]
+assert app.cloud_login_command("claude", "anthropic/x") == ["claude", "auth", "login"]
+orig_login_cmds = dict(app.CLOUD_LOGIN_CMD)
+orig_open_term = app.open_in_terminal
+opened: list[list[str]] = []
+try:
+    app.open_in_terminal = lambda cmd: opened.append(cmd) or True
+    app.CLOUD_LOGIN_CMD["opencode"] = ["sh", "-c", "echo 'Pass an integration ID or name when running without an interactive terminal'; exit 1", "x"]
+    mgr = app.CloudLoginManager(timeout=10.0)
+    mgr.start("opencode", "openai/gpt-5")
+    for _ in range(40):
+        st = mgr.status("opencode")
+        if st["state"] != "running":
+            break
+        time.sleep(0.05)
+    assert st["state"] == "terminal", st
+    assert opened and opened[0][-2:] == ["--provider", "openai"], opened
+    app.open_in_terminal = lambda cmd: False  # no Terminal (not macOS): the CLI's own message is shown
+    mgr.start("opencode")
+    for _ in range(40):
+        st = mgr.status("opencode")
+        if st["state"] != "running":
+            break
+        time.sleep(0.05)
+    assert st["state"] == "error" and "interactive terminal" in st["detail"], st
+finally:
+    app.open_in_terminal = orig_open_term
+    app.CLOUD_LOGIN_CMD.clear()
+    app.CLOUD_LOGIN_CMD.update(orig_login_cmds)
+
+# A local model that cannot call tools (Ollama: "does not support tools") is asked again without tools
+import http.server as _hs
+_tool_reqs: list[dict] = []
+class _NoToolsHandler(_hs.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        _tool_reqs.append(body)
+        if "tools" in body:
+            out = json.dumps({"error": {"message": "registry.ollama.ai/library/gemma3:1b does not support tools",
+                                        "type": "invalid_request_error"}}).encode()
+            self.send_response(400)
+        else:
+            out = json.dumps({"choices": [{"message": {"role": "assistant", "content": "Hallo"}}]}).encode()
+            self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+    def log_message(self, *a):
+        pass
+_srv = _hs.HTTPServer(("127.0.0.1", 0), _NoToolsHandler)
+threading.Thread(target=_srv.serve_forever, daemon=True).start()
+try:
+    _cfg = {"local_url": f"http://127.0.0.1:{_srv.server_port}/v1", "local_model": "gemma3:1b"}
+    _msgs = [{"role": "system", "content": "sys"}, {"role": "user", "content": "Hallo?"}]
+    assert app.local_chat(_cfg, _msgs)["content"] == "Hallo"
+    assert "tools" in _tool_reqs[0] and "tools" not in _tool_reqs[1], _tool_reqs
+    assert "does not support tools" in _tool_reqs[1]["messages"][0]["content"]
+    assert _msgs[0]["content"] == "sys"  # the caller's history is left as it was
+    _tool_reqs.clear()
+    assert app.local_chat(_cfg, _msgs)["content"] == "Hallo"
+    assert len(_tool_reqs) == 1 and "tools" not in _tool_reqs[0], _tool_reqs  # remembered: no second failing call
+finally:
+    _srv.shutdown()
+    app._NO_TOOLS_MODELS.clear()
 
 # Reactive auth_required event when cloud CLI exits non-zero with auth stderr
 with tempfile.TemporaryDirectory() as wd_auth:

@@ -64,6 +64,40 @@ _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)
 _HTTPS_URL_RE = re.compile(r"https://[^\s\"'<>)\]]+")
 
 
+_PROVIDER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def cloud_login_command(cloud: str, model: str = "") -> list[str]:
+    """The login command for `cloud`. `opencode auth login` refuses to run without a terminal unless it is
+    told the provider ("Pass an integration ID or name when running without an interactive terminal"):
+    pass the provider of an opencode model given as provider/model."""
+    cmd = list(CLOUD_LOGIN_CMD.get(cloud, [cloud]))
+    if cloud == "opencode" and "/" in (model or ""):
+        provider = model.split("/", 1)[0].strip()
+        if _PROVIDER_RE.match(provider):
+            cmd += ["--provider", provider]
+    return cmd
+
+
+def open_in_terminal(cmd: list[str]) -> bool:
+    """Open Terminal.app (macOS) running `cmd`, for a login that needs an interactive terminal."""
+    if sys.platform != "darwin" or not shutil.which("osascript"):
+        return False
+    line = shlex.join(cmd).replace("\\", "\\\\").replace('"', '\\"')
+    try:
+        r = subprocess.run(
+            ["osascript", "-e", 'tell application "Terminal"', "-e", "activate",
+             "-e", f'do script "{line}"', "-e", "end tell"],
+            capture_output=True, timeout=15, stdin=subprocess.DEVNULL, env=_clean_env(),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0
+
+
+_NEEDS_TTY_RE = re.compile(r"interactive terminal|not a tty|no tty|requires a tty|stdin is not a terminal", re.IGNORECASE)
+
+
 def is_auth_error(text: str) -> bool:
     """Return True when CLI error output indicates missing or expired login/authentication."""
     return bool(_AUTH_ERR_RE.search(text or ""))
@@ -115,6 +149,7 @@ class CloudLoginManager:
         self._cancelled: bool = False
         self._timed_out: bool = False
         self._gen: int = 0
+        self._cmd: list[str] = []
 
     def _snapshot(self, target_cloud: str = "") -> dict:
         if target_cloud and self._state != "running" and self._cloud != target_cloud:
@@ -127,7 +162,7 @@ class CloudLoginManager:
                 "login_cmd": " ".join(cmd),
             }
         cloud = self._cloud or target_cloud
-        cmd = CLOUD_LOGIN_CMD.get(cloud, [cloud]) if cloud else []
+        cmd = (self._cmd if self._cloud == cloud and self._cmd else CLOUD_LOGIN_CMD.get(cloud, [cloud])) if cloud else []
         return {
             "state": self._state,
             "cloud": cloud,
@@ -136,10 +171,10 @@ class CloudLoginManager:
             "login_cmd": " ".join(cmd),
         }
 
-    def start(self, cloud: str) -> dict:
-        cmd = CLOUD_LOGIN_CMD.get(cloud)
-        if not cmd:
+    def start(self, cloud: str, model: str = "") -> dict:
+        if cloud not in CLOUD_LOGIN_CMD:
             raise ValueError(f"Unbekannte Online-KI: {cloud}")
+        cmd = cloud_login_command(cloud, model)
         if not shutil.which(cmd[0]):
             raise ValueError(f"`{cmd[0]}` ist nicht installiert oder nicht im PATH.")
         old_proc: subprocess.Popen | None = None
@@ -154,6 +189,7 @@ class CloudLoginManager:
                 self._timer = None
             self._proc = None
             self._cloud = cloud
+            self._cmd = cmd
             self._state = "starting"
             self._url = ""
             self._detail = ""
@@ -239,6 +275,11 @@ class CloudLoginManager:
         code = proc.wait()
         detail = "\n".join(lines[-3:])[:300]
         with self._lock:
+            own_cmd = list(self._cmd) if self._proc is proc and not (self._cancelled or self._timed_out) else []
+        # the CLI wants to ask questions (provider, method, API key): let the user answer them in Terminal
+        in_terminal = (code != 0 and bool(own_cmd) and bool(_NEEDS_TTY_RE.search("\n".join(lines)))
+                       and open_in_terminal(own_cmd))
+        with self._lock:
             if self._proc is not proc:
                 return
             if self._timer is not None:
@@ -254,6 +295,9 @@ class CloudLoginManager:
             elif code == 0:
                 self._state = "ok"
                 self._detail = ""
+            elif in_terminal:
+                self._state = "terminal"
+                self._detail = " ".join(self._cmd)
             else:
                 self._state = "error"
                 self._detail = detail or f"Beendet mit Code {code}"
@@ -1302,7 +1346,52 @@ def _parse_sse_stream(resp, on_delta, cancel_event: threading.Event | None) -> d
     return msg
 
 
+_NO_TOOLS_RE = re.compile(
+    r"does not support tools|tools? (?:are|is) not supported|(?:tool[ _-]?(?:use|calling|calls|choice)) (?:is |are )?not supported",
+    re.IGNORECASE,
+)
+_NO_TOOLS_MODELS: set[tuple[str, str]] = set()  # (url, model) pairs whose server rejected the tools field
+_NO_TOOLS_NOTE = (
+    "Note: the local model currently selected cannot call tools, so no files can be listed, searched or read "
+    "in this conversation. Answer from the conversation alone. If the user asks about their files, tell them "
+    "plainly that the selected local model does not support tools and that a model with tool support must be "
+    "chosen in Settings."
+)
+
+
+class LocalToolsUnsupported(RuntimeError):
+    """The local model server refused the request because the model cannot call tools."""
+
+
 def local_chat(
+    cfg: dict,
+    messages: list[dict],
+    *,
+    cancel_event: threading.Event | None = None,
+    on_conn=None,
+    with_tools: bool = True,
+    on_delta=None,
+) -> dict:
+    """Call the local OpenAI-compatible chat endpoint; falls back to a call without tools for a model
+    that cannot call them (e.g. Ollama's gemma3:1b: "does not support tools")."""
+    key = (str(cfg.get("local_url", "")), str(cfg.get("local_model", "")))
+    if with_tools and key not in _NO_TOOLS_MODELS:
+        try:
+            return _local_chat_once(cfg, messages, cancel_event=cancel_event, on_conn=on_conn,
+                                    with_tools=True, on_delta=on_delta)
+        except LocalToolsUnsupported:
+            _NO_TOOLS_MODELS.add(key)
+    if with_tools:  # the model cannot call tools: tell it so, so it does not pretend to have read files
+        messages = [m for m in messages if m.get("role") != "tool" and not m.get("tool_calls")]
+        if messages and messages[0].get("role") == "system" and isinstance(messages[0].get("content"), str):
+            messages[0] = {**messages[0], "content": messages[0]["content"] + "\n\n" + _NO_TOOLS_NOTE}
+        else:
+            messages.insert(0, {"role": "system", "content": _NO_TOOLS_NOTE})
+    return _local_chat_once(cfg, messages, cancel_event=cancel_event, on_conn=on_conn,
+                            with_tools=False, on_delta=on_delta)
+
+
+def _local_chat_once(
     cfg: dict,
     messages: list[dict],
     *,
@@ -1351,7 +1440,10 @@ def local_chat(
         resp = conn.getresponse()
         if resp.status >= 400:
             raw = resp.read()
-            raise RuntimeError(f"local model HTTP {resp.status}: {raw.decode('utf-8', 'replace')[:200]}")
+            text = raw.decode("utf-8", "replace")
+            if with_tools and resp.status in (400, 422, 500) and _NO_TOOLS_RE.search(text):
+                raise LocalToolsUnsupported(f"local model HTTP {resp.status}: {text[:200]}")
+            raise RuntimeError(f"local model HTTP {resp.status}: {text[:200]}")
         ctype = (resp.getheader("Content-Type") or "").lower()
         if on_delta is not None and "text/event-stream" in ctype:
             return _parse_sse_stream(resp, on_delta, cancel_event)

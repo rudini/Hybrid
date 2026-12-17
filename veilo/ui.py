@@ -643,7 +643,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 if cloud not in CLOUDS:
                     return self._json({"error": f"Unbekannte Online-KI: {cloud}"}, 400)
                 try:
-                    return self._json(login_mgr.start(cloud))
+                    return self._json(login_mgr.start(cloud, str(cfg.get("cloud_model") or "") if cloud == cfg.get("cloud") else ""))
                 except (ValueError, OSError) as exc:
                     return self._json({"error": str(exc)}, 400)
             if path == "/auth/cancel":
