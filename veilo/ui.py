@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import app, core, history, i18n
+from . import app, core, history, i18n, version
 from .runner import SessionRunner
 
 PAGE = Path(__file__).with_name("ui.html").read_text("utf-8")
@@ -583,7 +583,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
             lang = i18n.normalize_lang(cfg.get("language"))
             body = (PAGE.replace("__TOKEN__", token).replace("__NONCE__", nonce)
                     .replace("__CLOUD__", html.escape(cfg["cloud"]))
-                    .replace("__LANG__", lang)).encode()
+                    .replace("__LANG__", lang).replace("__VERSION__", html.escape(version()))).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Security-Policy", f"default-src 'none'; script-src 'nonce-{nonce}'; "

@@ -2,7 +2,11 @@
 import tempfile
 from pathlib import Path
 
+import importlib.metadata
 import os
+
+import veilo
+from veilo import version
 
 from veilo.core import ENV_KEY, Pseudonyms, column_spans, company_imprint, counts, encoded_spans, public_contact, split_long, check_local_url, load_config, matches, read_env, regex_spans, resolve, write_env
 from veilo.gate import clean, keep_local, local_reason
@@ -421,5 +425,22 @@ with tempfile.TemporaryDirectory() as d:
     assert read_env(h / ".config/veilo/.env") == {ENV_KEY: "k1"}
     (h / ".hybrid").mkdir()
     assert migrate(h) == [] and (h / ".hybrid").is_dir(), "never merged into an existing ~/.veilo"
+
+# version: the installed package first, then pyproject.toml beside the source, else "?"
+_meta, _file = importlib.metadata.version, veilo.__file__
+try:
+    importlib.metadata.version = lambda name: "9.8.7"
+    assert version() == "9.8.7"
+    def _missing(name):
+        raise importlib.metadata.PackageNotFoundError(name)
+    importlib.metadata.version = _missing
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "veilo").mkdir()
+        veilo.__file__ = str(Path(d) / "veilo" / "__init__.py")
+        assert version() == "?"
+        (Path(d) / "pyproject.toml").write_text('[project]\nname = "veilo"\nversion = "1.2.3"\n')
+        assert version() == "1.2.3"
+finally:
+    importlib.metadata.version, veilo.__file__ = _meta, _file
 
 print("ok")

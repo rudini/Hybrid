@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import os
 
-from veilo import app, core, history, i18n, ui
+from veilo import app, core, history, i18n, ui, version
 from veilo.core import Pseudonyms
 
 assert ui.allowed("127.0.0.1:5000", 5000, "tok", "tok")
@@ -73,6 +73,7 @@ with tempfile.TemporaryDirectory() as wd:
     with urllib.request.urlopen(box["url"]) as r:
         page = r.read().decode()
         assert tok in page and "__NONCE__" not in page and "nonce-" in r.headers["Content-Security-Policy"]
+        assert f'<div class="version">Veilo {version()}</div>' in page and "__VERSION__" not in page
     try:
         post("/ask", {"prompt": "x"}, t="wrong")
         raise AssertionError("wrong token accepted")

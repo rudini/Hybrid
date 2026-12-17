@@ -175,6 +175,7 @@
   .status button.row { border: 0; background: transparent; padding: 0; text-align: left; font-size: inherit; font-weight: var(--w-ui); color: var(--text); }
   body.private .status .cloudrow { color: var(--safe); }
   .status .cloudrow { flex-wrap: wrap; }
+  .status .version { color: var(--muted); font-variant-numeric: tabular-nums; opacity: .8; }
   .status .cloudrow.authbad { color: var(--warn); }
   .status .cloudrow button { border: 0; background: transparent; padding: 0; text-align: left; font-size: inherit; font-weight: var(--w-ui); color: var(--warn); text-decoration: underline; }
   body.private #cloudauth { display: none; }
@@ -601,6 +602,7 @@
     <div id="rulesrow" class="warnrow" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7.5 7 9 4-1.5 7-5 7-9V6z"/></svg><span id="rulestxt"></span></div>
     <div id="codexrow" class="warnrow" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2 20h20zM12 10v4M12 17v.5"/></svg><span id="codextxt"></span></div>
     <div class="cloudrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6-1.5A4.5 4.5 0 0 1 17.5 18z"/></svg><span class="cloudname"></span><span id="cloudoff" hidden>Online-KI aus (Nur lokal)</span><button type="button" id="cloudauth" hidden></button></div>
+    <div class="version">Veilo __VERSION__</div>
   </div>
 </aside>
 <div class="modelwait" id="modelwait" hidden><div>

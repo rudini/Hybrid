@@ -7,7 +7,6 @@ or `/lang de|en|fr|it`; all user-facing text comes from veilo/i18n.py.
 from __future__ import annotations
 
 import html
-import importlib.metadata
 import json
 import os
 import queue
@@ -37,7 +36,7 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
-from . import app, core, history, i18n, ui
+from . import app, core, history, i18n, ui, version
 from .runner import MARK_END, MARK_START, SessionRunner, parse_marked
 
 MARK_STYLE = Style(color="#FFF3A1", bgcolor="#3A3410", bold=True)
@@ -203,10 +202,7 @@ def _typeahead(raw: bytes) -> str:
 
 
 def _version() -> str:
-    try:
-        return importlib.metadata.version("veilo")
-    except importlib.metadata.PackageNotFoundError:
-        return "0.1.0"
+    return version()
 
 
 def _safe(text: object) -> str:
