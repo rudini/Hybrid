@@ -1,0 +1,249 @@
+name: Gemini review
+
+# Gemini via OpenRouter, an outside reviewer (taken over from rudini/dwello), reviews each pull request's diff after
+# the tests and posts one review comment: once per pull request, drafts skipped, by hand for any pull request; again
+# when app code changed after the last review, not for tests, docs, the website or texts.
+# Needs the repository secret OPENROUTER_API_KEY.
+# Sets the commit status «Outside review» on the pull request's head to success once it has a Gemini review; a
+# ruleset of main that requires it keeps a pull request from merging before its review. Without a review (provider
+# error, rate limit, no usable answer) it sets failure with a «No review» comment: re-running this workflow or the
+# owner releases the pull request. A pull request from a fork gets no review at all (its text is the author's, the
+# key is the repository's): the status is failed and only the owner releases it.
+# A workflow_run workflow runs from main: a change to this file takes effect once it is merged.
+on:
+  pull_request:
+    types: [ready_for_review]
+  workflow_run:
+    workflows: [tests]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  # the commit status «Outside review», which a ruleset of main can require
+  statuses: write
+
+jobs:
+  review:
+    name: Gemini review
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion != 'cancelled' && (github.event.workflow_run.pull_requests[0] ||
+        (github.event.workflow_run.event == 'workflow_dispatch' &&
+          github.event.workflow_run.head_branch != github.event.repository.default_branch)))
+    concurrency:
+      # one run per pull request at a time, so a second trigger sees the first one's review
+      # by branch, the one key every trigger knows, so a CI run started by hand and one of the pull request share it
+      group: gemini-review-${{ github.event.pull_request.head.ref || github.event.workflow_run.head_branch || inputs.pr }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || inputs.pr }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      MODEL: google/gemini-4-neon
+      # OpenRouter's `reasoning.effort`, set explicitly: Neon's default is high
+      REASONING_EFFORT: medium
+      MAX_DIFF_BYTES: 400000
+      # the changed files whole, so the model sees what the diff leaves out (findings the rest of the file disproves)
+      MAX_FILES_BYTES: 200000
+    steps:
+      - name: Review the diff
+        shell: bash
+        run: |
+          # the Gemini reviews of the pull request, oldest first, as «id commit»
+          reviews() {
+            gh api --paginate "repos/$GH_REPO/pulls/$PR/reviews" --jq '.[] |
+              select(.user.login == "github-actions[bot]" and ((.body // "") | contains("<!-- gemini-review -->"))) |
+              "\(.id) \(.commit_id)"'
+          }
+          # the pull request has a Gemini review
+          reviewed() { [ -n "$(reviews)" ]; }
+          # app code of the pull request changed between the commit of the last review and the head; app code is anything
+          # outside tests/ (with the e2e features and steps), eval/, docs/, site/ (the website), *.md and .claude/. Files
+          # that came in by a merge of main are not the pull request's. A commit that cannot be compared (history
+          # rewritten) counts as changed.
+          app_changed_since() {
+            local files own app
+            files=$(gh api --paginate "repos/$GH_REPO/compare/$1...$2" --jq '.files[].filename') || return 0
+            own=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/files" --jq '.[].filename') || return 0
+            # read to the end, never `grep -q`: its early exit breaks the pipe under pipefail
+            app=$(printf '%s\n' "$files" | grep -Fxf <(printf '%s\n' "$own") | grep -v '^$' | grep -vE '^(tests/|eval/|docs/|site/|\.claude/)|\.md$' || true)
+            [ -n "$app" ]
+          }
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # the head the review belongs to, or, before one is read, the pull request's head now; a new push needs it again
+          status() {
+            gh api "repos/$GH_REPO/statuses/${sha:-$(gh api "repos/$GH_REPO/pulls/$PR" --jq .head.sha)}" -f state="$1" \
+              -f context="Outside review" -f description="$2" -f target_url="$run_url" > /dev/null
+          }
+
+          if [ -z "$PR" ]; then
+            # tests started by hand on a pull request's branch carry no pull request: find it by its branch
+            PR=$(gh api -X GET "repos/$GH_REPO/pulls" -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" --jq '.[0].number // empty')
+            if [ -z "$PR" ]; then
+              echo "No open pull request for $BRANCH."
+              exit 0
+            fi
+          fi
+          if [ "$(gh api "repos/$GH_REPO/pulls/$PR" --jq .draft)" = true ]; then
+            echo "Draft, reviewed once it is ready for review."
+            exit 0
+          fi
+          # a fork's pull request is not sent to the paid model: its text is the author's, and the key is the repository's;
+          # «Outside review» stays failed, only the owner releases it
+          if [ "$(gh api "repos/$GH_REPO/pulls/$PR" --jq .head.repo.full_name)" != "$GH_REPO" ]; then
+            echo "Pull request from a fork: no outside review."
+            status failure "Pull request from a fork: no outside review, the product owner releases it."
+            exit 0
+          fi
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && reviewed; then
+            head=$(gh api "repos/$GH_REPO/pulls/$PR" --jq .head.sha)
+            # the status below belongs to the head that was checked, not to one pushed meanwhile
+            sha=$head
+            last=$(reviews | tail -n1 | cut -d' ' -f2)
+            if [ "$last" = "$head" ] || ! app_changed_since "$last" "$head"; then
+              echo "Already reviewed by Gemini."
+              status success "Gemini reviewed this pull request."
+              exit 0
+            fi
+            echo "App code changed since the review of $last: reviewing $head."
+            # the earlier review belongs to an older head; green again only with the new review
+            status pending "Gemini reviews the new head."
+          fi
+
+          fail() {
+            trap - ERR
+            echo "::error::$1"
+            gh api "repos/$GH_REPO/issues/$PR/comments" -f body="<!-- gemini-review-failed -->
+          No review: $1 ([run]($run_url))
+
+          «Outside review» stays failed. To release it, re-run this workflow once the cause is gone, or the owner releases this pull request explicitly." > /dev/null || true
+            # never success without a review
+            status failure "No review: see the comment." || true
+            exit 1
+          }
+          trap 'fail "the workflow failed on line $LINENO."' ERR
+          [ -n "$OPENROUTER_API_KEY" ] || fail "the repository secret OPENROUTER_API_KEY is missing."
+
+          gh api "repos/$GH_REPO/pulls/$PR" --jq '"# " + .title + "\n\n" + (.body // "")' > pr.md
+          # the review belongs to the commit whose diff was read, not to one pushed while Gemini thinks
+          sha=$(gh api "repos/$GH_REPO/pulls/$PR" --jq .head.sha)
+          # per file, because GitHub refuses the whole diff of a large pull request; a lock file (uv.lock,
+          # package-lock.json) only named as changed, after the cut: generated, it would fill the limit, and left out
+          # silently it read as not updated
+          gh api --paginate "repos/$GH_REPO/pulls/$PR/files" > files.json
+          jq -r '.[] | select(.filename | test("(\\.lock|package-lock\\.json)$") | not) |
+            "diff --git a/\(.filename) b/\(.filename)\n\(.patch // "(no diff shown: binary or too large)")"' files.json > full.diff
+          head -c "$MAX_DIFF_BYTES" full.diff > diff.txt
+          note=""
+          if [ "$(wc -c < full.diff)" -gt "$MAX_DIFF_BYTES" ]; then
+            note="The diff is longer than $MAX_DIFF_BYTES bytes; only its first $MAX_DIFF_BYTES bytes were reviewed."
+            echo "(the diff is cut off here: the files after this point exist but are not shown, do not report them missing)" >> diff.txt
+          fi
+          jq -r '.[] | select(.filename | test("(\\.lock|package-lock\\.json)$")) |
+            "diff --git a/\(.filename) b/\(.filename)\n(lock file changed; its content is left out)"' files.json >> diff.txt
+          # the repository's rules: the threat model (what must never reach the cloud) and the acceptance-test rules
+          : > rules.md
+          for rule in THREAT-MODEL.md tests/e2e/CLAUDE.md; do
+            if gh api "repos/$GH_REPO/contents/$rule?ref=$sha" -H 'Accept: application/vnd.github.raw' > one.txt 2> /dev/null; then
+              { printf '=== %s\n' "$rule"; cat one.txt; printf '\n'; } >> rules.md
+            fi
+          done
+          : > files.txt
+          budget=$MAX_FILES_BYTES
+          gh api --paginate "repos/$GH_REPO/pulls/$PR/files" \
+            --jq '.[] | select(.status != "removed") | select(.filename | test("(\\.lock|package-lock\\.json)$") | not) | .filename' |
+            while read -r file; do
+              encoded=$(jq -rn --arg p "$file" '$p | split("/") | map(@uri) | join("/")')
+              gh api "repos/$GH_REPO/contents/$encoded?ref=$sha" -H 'Accept: application/vnd.github.raw' > one.txt 2> /dev/null || continue
+              grep -qI . one.txt || continue # binary or empty
+              size=$(wc -c < one.txt)
+              if [ "$size" -gt "$budget" ]; then
+                printf '=== %s (left out: over the size limit)\n\n' "$file" >> files.txt
+                continue
+              fi
+              { printf '=== %s\n' "$file"; cat one.txt; printf '\n'; } >> files.txt
+              budget=$((budget - size))
+            done
+
+          cat > system.md <<'PROMPT'
+          You are a senior code reviewer for the repository whose conventions follow. Review only the changes in the
+          diff. Report real problems: bugs, wrong behaviour, security issues, missing or wrong tests, broken
+          conventions from the repository rules. No praise, no style nits a formatter would fix, no restating the diff.
+          Answer in English Markdown:
+          - one line with the verdict: "No issues found" or "Changes recommended";
+          - then each finding as a list item: **High/Medium/Low**, `path:line` (line in the new file), what is wrong,
+            the concrete failure it causes and the fix. Most severe first, at most 10.
+          The changed files follow the diff whole, as they are at the head commit: before reporting, check a finding
+          against them (other branches, callers and guards in the same file), and report only what the diff changes.
+          Compare the pull request's description with the diff: report as a finding each change the description does
+          not name, e.g. a new dependency, a new network call or a change to what is sent to the cloud.
+          This is a privacy tool: anything that could let file contents, names or secrets reach the cloud, a log or
+          another process unredacted is at least Medium.
+          If you are not sure a finding holds, leave it out. You have no tools and cannot open the repository: review
+          the text below as it is and answer at once.
+
+          Repository rules:
+          PROMPT
+          cat rules.md >> system.md
+
+          jq -n --arg model "$MODEL" --arg effort "$REASONING_EFFORT" --rawfile system system.md --rawfile pr pr.md --rawfile diff diff.txt --rawfile files files.txt '{
+            model: $model, max_tokens: 32000, reasoning: {effort: $effort, exclude: true}, temperature: 0.2, stream: true,
+            messages: [
+              {role: "system", content: $system},
+              {role: "user", content: ("Pull request:\n" + $pr + "\n\nDiff:\n```diff\n" + $diff + "\n```\n\nChanged files at the head commit:\n" + $files)}
+            ]}' > request.json
+          # a second try, a minute later, when the request fails (e.g. a rate limit), the answer is an error, empty or a
+          # made-up tool call instead of a review; two tries of 8 minutes stay within the job's 25, with time left to
+          # comment «No review»
+          for attempt in 1 2; do
+            [ "$attempt" = 1 ] || sleep 60
+            # streamed: the model thinks for minutes before it answers, and a silent connection may be cut
+            if ! curl -sS -N --fail-with-body --max-time 480 https://openrouter.ai/api/v1/chat/completions \
+              -H "Authorization: Bearer $OPENROUTER_API_KEY" -H 'Content-Type: application/json' \
+              -d @request.json > response.txt; then
+              problem="OpenRouter refused the request: $(tail -c 300 response.txt | tr '\n' ' ')"
+              continue
+            fi
+            sed -n 's/^data: {/{/p' response.txt > chunks.jsonl
+            # an error after the stream started, e.g. a rate limit of the provider, comes as a chunk with `error`
+            problem=$(jq -rs 'map(.error.message // empty) | first // empty' chunks.jsonl)
+            if [ -n "$problem" ]; then
+              problem="OpenRouter answered with an error: $problem"
+              continue
+            fi
+            jq -rj '.choices[0].delta.content // empty' chunks.jsonl > review.md
+            if [ -s review.md ] && ! grep -qE '<tool_call>|<invoke' review.md; then
+              problem=""
+              break
+            fi
+            [ -s review.md ] || cp response.txt review.md
+            problem="Gemini answered without a review: $(tail -c 300 review.md | tr '\n' ' ')"
+          done
+          [ -z "$problem" ] || fail "$problem (two tries)"
+          if jq -e 'select(.choices[0].finish_reason == "length")' chunks.jsonl > /dev/null; then
+            note="${note:+$note }The answer hit the token limit and may be cut off."
+          fi
+
+          # what the review cost, from the usage of the last chunk
+          cost=$(jq -rs 'map(.usage // empty) | last // empty |
+            "Cost: \(.cost // "unknown") USD (\(.prompt_tokens) prompt, \(.completion_tokens) completion tokens)."' chunks.jsonl)
+          {
+            echo "<!-- gemini-review -->"
+            echo "### Gemini review ($MODEL, reasoning $REASONING_EFFORT)"
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo "_Started by hand._"; fi
+            if [ -n "$note" ]; then echo "_${note}_"; fi
+            if [ -n "$cost" ]; then echo "_${cost}_"; fi
+            echo
+            cat review.md
+          } > body.md
+          gh api "repos/$GH_REPO/pulls/$PR/reviews" -f event=COMMENT -f commit_id="$sha" -F body=@body.md > /dev/null
+          status success "Gemini reviewed this pull request."
