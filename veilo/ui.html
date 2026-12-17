@@ -1442,6 +1442,8 @@ function addTurn(question) {
     for (const b of el.querySelectorAll("[data-tab]")) { b.setAttribute("aria-selected", String(b.dataset.tab === name)); b.tabIndex = b.dataset.tab === name ? 0 : -1; }
     for (const p of el.querySelectorAll("[data-panel]")) p.hidden = p.dataset.panel !== name;
   };
+  const q0 = el.querySelector("h2.folded");  // a question that fits its four lines needs no button
+  if (q0 && q0.scrollHeight <= q0.clientHeight) { q0.classList.remove("folded"); el.querySelector(".qmore").remove(); }
   el.querySelector(".qmore")?.addEventListener("click", (e) => {  // unfold the pasted question, fold it back
     const q = el.querySelector("h2"), open = q.classList.toggle("folded") === false;
     e.currentTarget.setAttribute("aria-expanded", String(open));
