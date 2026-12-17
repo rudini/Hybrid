@@ -1077,6 +1077,24 @@ def _unreadable_reason(name: str, exc: Exception) -> str:
     return str(exc) or kind
 
 
+PRELOAD_ID = "preload_"  # tool-call ids of attachments Veilo read for the local model (Session.preload_files)
+
+
+def _preloaded_paths(messages: list[dict]) -> set[str]:
+    """Attachments whose content preload_files already put into this conversation (read without an error)."""
+    ok = {m.get("tool_call_id") for m in messages
+          if m.get("role") == "tool" and not str(m.get("content", "")).startswith("error:")}
+    out = set()
+    for m in messages:
+        for call in m.get("tool_calls") or ():
+            if str(call.get("id", "")).startswith(PRELOAD_ID) and call.get("id") in ok:
+                try:
+                    out.add(json.loads(call["function"]["arguments"])["path"])
+                except (KeyError, TypeError, ValueError):
+                    pass
+    return out
+
+
 def _image_message(images: list[tuple[str, str]]) -> dict:
     """The images a tool call attached, as one user message (chat APIs take images only there)."""
     blocks: list[dict] = [{
@@ -2304,14 +2322,20 @@ class Session:
     # Mac), and four files of READ_CHARS each would fill it before the model wrote a word
     PRELOAD_CHARS = READ_CHARS
 
-    def preload_files(self, messages: list[dict], names: list[str]) -> list[str]:
+    def preload_files(self, messages: list[dict], names: list[str]) -> tuple[list[str], list[str], list[str]]:
         """The attachments of a local-only question, read before the model's first step as if it had called read_file
         itself: a small local model otherwise often answers without opening them. Appends the calls and their
-        results to messages; returns one line per attachment that could not be read, for the user."""
+        results to messages. An attachment already read this way earlier in the conversation is not read again
+        (the upload folder keeps every attachment of the conversation), and at most MAX_PRELOAD_FILES are read.
+        Returns (problems: one line per attachment that could not be read, for the user; read: the attachments
+        whose content is in messages now; rest: those left for the model to read itself)."""
+        earlier = _preloaded_paths(messages)
+        todo = [n for n in names if n not in earlier]
+        fresh, rest = todo[:self.MAX_PRELOAD_FILES], todo[self.MAX_PRELOAD_FILES:]
+        read = [n for n in names if n in earlier]
         calls, results, problems, images = [], [], [], []
-        names = names[:self.MAX_PRELOAD_FILES]
-        share = self.PRELOAD_CHARS // max(1, len(names))
-        for i, name in enumerate(names):
+        share = self.PRELOAD_CHARS // max(1, len(fresh))
+        for i, name in enumerate(fresh):
             try:
                 result = self._local_tool("read_file", {"path": name}, images=images)
             except Exception as exc:
@@ -2322,22 +2346,24 @@ class Session:
             else:
                 if result.startswith("error:"):
                     problems.append(f"Anhang nicht lesbar: {name}: {result.removeprefix('error:').strip()}")
-                elif len(result) > share and not is_archive(Path(name)) and not is_image(Path(name)):
-                    # read_file starts at offset 0, so the first `share` characters are the file's own
-                    result = (result[:share] + f"\n[more text follows: call read_file with path={json.dumps(name, ensure_ascii=False)} "
-                              f"and offset={share}]")
-            call_id = f"preload_{i}"
+                else:
+                    read.append(name)
+                    if len(result) > share and not is_archive(Path(name)) and not is_image(Path(name)):
+                        # read_file starts at offset 0, so the first `share` characters are the file's own
+                        result = (result[:share] + f"\n[more text follows: call read_file with path={json.dumps(name, ensure_ascii=False)} "
+                                  f"and offset={share}]")
+            # unique within the conversation: its messages are kept and sent again with every later turn
+            call_id = f"{PRELOAD_ID}{len(messages)}_{i}"
             calls.append({"id": call_id, "type": "function",
                           "function": {"name": "read_file", "arguments": json.dumps({"path": name}, ensure_ascii=False)}})
             results.append({"role": "tool", "tool_call_id": call_id, "content": result})
-        if not calls:
-            return problems
-        messages.append({"role": "assistant", "content": "", "tool_calls": calls})
-        messages.extend(results)
-        if images:
-            messages.append(_image_message(images))
-            _prune_old_images(messages)
-        return problems
+        if calls:
+            messages.append({"role": "assistant", "content": "", "tool_calls": calls})
+            messages.extend(results)
+            if images:
+                messages.append(_image_message(images))
+                _prune_old_images(messages)
+        return problems, read, rest
 
     def local_agent(self, messages: list[dict], *, on_delta=None) -> str:
         # shortcut: no context compaction for text; older image payloads are pruned to MAX_ACTIVE_IMAGES.

@@ -359,15 +359,20 @@ class SessionRunner:
                 if attached and hasattr(session, "preload_files"):
                     # The cloud's note ("Es geht nur um …, list_files zeigt sie") confuses a small local model: it
                     # answers that it may read no other files and opens none. It gets the names and the contents.
-                    names = ", ".join(attached)
-                    local_prompt = (f"{display_prompt}\n\n(Angehängt: {names}. Der Inhalt ist unten bereits gelesen; "
-                                    "beantworte die Frage anhand dieser Datei(en).)")
-                    working_msgs = [*base_msgs, {"role": "user", "content": local_prompt}]
-                    problems = session.preload_files(working_msgs, list(attached))
-                    if problems and len(problems) >= len(attached):  # nothing to answer from: say why, plainly
+                    working_msgs = [*base_msgs, {"role": "user", "content": display_prompt}]
+                    problems, read, rest = session.preload_files(working_msgs, list(attached))
+                    if problems and not read and not rest:  # nothing to answer from: say why, plainly
                         for line in problems:
                             q.put({"type": "error", "msg": line})
                         return
+                    note = []
+                    if read:
+                        note.append(f"Angehängt: {', '.join(read)}. Der Inhalt ist in diesem Gespräch bereits gelesen; "
+                                    "beantworte die Frage anhand davon.")
+                    if rest:
+                        note.append(f"Noch nicht gelesen: {', '.join(rest)}. Lies diese Anhänge bei Bedarf mit read_file.")
+                    # the question comes before the reads that answer it, so its text is set once they are done
+                    working_msgs[len(base_msgs)]["content"] = f"{display_prompt}\n\n({' '.join(note)})"
                     for line in problems:  # the others were read: the model answers from them and says what is missing
                         app.say(line)
                 else:

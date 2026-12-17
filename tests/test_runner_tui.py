@@ -215,13 +215,28 @@ try:
             assert msgs[3]["role"] == "tool" and "Kündigungsfrist 3 Monate" in msgs[3]["content"], msgs
             assert session.roots == [root]  # the attachment folder was this turn's only
 
+            # A second attachment in the same conversation: the upload folder still holds the first one, which is
+            # not read again (its text is already in the conversation), and every tool-call id stays unique
+            (up / "nachtrag.txt").write_text("Nachtrag: Miete CHF 1'800")
+            q_att2 = sr.start_turn("und der Nachtrag?", "conv-att", local=True, override_roots=[up],
+                                   override_msg="Nur Anhang", attached=["nachtrag.txt", "vertrag.txt"])
+            while q_att2.get() is not None:
+                pass
+            msgs2 = seen_local[-1]
+            reads = [json.loads(c["function"]["arguments"])["path"] for m in msgs2 for c in m.get("tool_calls") or ()]
+            assert reads == ["vertrag.txt", "nachtrag.txt"], reads
+            ids = [c["id"] for m in msgs2 for c in m.get("tool_calls") or ()]
+            assert len(ids) == len(set(ids)), ids
+            assert "nachtrag.txt" in msgs2[-3]["content"] and "vertrag.txt" in msgs2[-3]["content"], msgs2[-3]
+            (up / "nachtrag.txt").unlink()
+
             # Two long attachments share one read's worth of text: a 2B model with 16k tokens must still have room
             (up / "a.txt").write_text("A" * 15000)
             (up / "b.txt").write_text("B" * 15000)
             pre = [{"role": "user", "content": "?"}]
             session.roots = [up]
             try:
-                assert session.preload_files(pre, ["a.txt", "b.txt"]) == []
+                assert session.preload_files(pre, ["a.txt", "b.txt"]) == ([], ["a.txt", "b.txt"], [])
             finally:
                 session.roots = [root]
             half = app.READ_CHARS // 2
@@ -248,6 +263,20 @@ try:
             assert len(errs) == 2 and all(m.startswith("Anhang nicht lesbar: ") for m in errs), ev_bad
             assert "gesperrt.pdf" in errs[0] and "leer.pdf" in errs[1], errs
             assert len(seen_local) == calls_before, "the model must not answer without the file"
+
+            # More attachments than are read ahead: the question names the rest for the model to read itself, and
+            # four unreadable ones do not stop the turn while a fifth is still unread
+            for n in "abcd":
+                (up / f"{n}.pdf").write_bytes(b"kaputt")
+            (up / "e.txt").write_text("Fünfter Anhang")
+            q_many = sr.start_turn("Alle?", "conv-att3", local=True, override_roots=[up], override_msg="Nur Anhang",
+                                   attached=["a.pdf", "b.pdf", "c.pdf", "d.pdf", "e.txt"])
+            ev_many = []
+            while (e := q_many.get()) is not None:
+                ev_many.append(e)
+            assert not any(e["type"] == "error" for e in ev_many), ev_many
+            q_text = seen_local[-1][1]["content"]
+            assert "Noch nicht gelesen: e.txt" in q_text and "Angehängt:" not in q_text, q_text
 
             # reset_session isolates pseudonyms cleanly
             sr.reset_session()
