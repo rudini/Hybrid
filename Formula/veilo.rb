@@ -9,13 +9,13 @@ class Veilo < Formula
 
   desc "Ask about your files: a local model reads them, the cloud only sees placeholders"
   homepage "https://rudini.github.io/Hybrid/"
-  url "https://github.com/rudini/Hybrid/archive/refs/tags/v0.4.0.tar.gz"
-  sha256 "3a3504a358dcf72a02036eaae72d90dd78d1ffdd8fce3c870ca3f1db1fe1870c"
+  url "https://github.com/rudini/Hybrid/archive/refs/tags/v0.4.1.tar.gz"
+  sha256 "aecf677ef8a7d0da3e51f376a41816350c7f66ceb6b6df902d03d40f6b16666f"
   license "Apache-2.0"
 
   bottle do
-    root_url "https://github.com/rudini/Hybrid/releases/download/v0.4.0"
-    sha256 arm64_sequoia: "579b53518005093e91c541487ec1bd1cfac1e0dd79339e83e9d4ccc57f256117"
+    root_url "https://github.com/rudini/Hybrid/releases/download/v0.4.1"
+    sha256 arm64_sequoia: "2190d7b94e3824429c4eadc4631aa5f2b427a953df334b5838ef8ba507db49da"
   end
 
   # The built-in local model (MLX) needs Apple Silicon and macOS 13+.
