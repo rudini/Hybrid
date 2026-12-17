@@ -313,6 +313,11 @@
   .turn { margin-bottom: var(--s-8); scroll-margin-top: var(--s-6); }
   .turn + .turn { padding-top: var(--s-7); border-top: 1px solid var(--line); }
   .turn h2 { margin-bottom: var(--s-4); font-size: var(--t-xl); line-height: 1.25; letter-spacing: -.022em; overflow-wrap: anywhere; }
+  /* a pasted document is no headline: reading size, its line breaks kept, folded to a few lines */
+  .turn h2.long { max-width: 68ch; font-size: var(--t-read); font-weight: var(--w-ui); line-height: 1.6; letter-spacing: 0; white-space: pre-line; }
+  .turn h2.long:has(+ .qmore) { margin-bottom: var(--s-1); }
+  .turn h2.long.folded { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  .qmore { margin-bottom: var(--s-4); border: 0; background: transparent; padding: 0; color: var(--muted); font-size: var(--t-xs); font-weight: var(--w-ui); text-decoration: underline; }
   .tabs { display: flex; gap: var(--s-5); margin-bottom: var(--s-5); border-bottom: 1px solid var(--line); }
   .tabs button { display: inline-flex; align-items: center; gap: var(--s-2); margin-bottom: -1px; padding: 0 0 var(--s-2); border: 0;
                  border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-size: var(--t-s); font-weight: var(--w-ui);
@@ -544,7 +549,7 @@
     .hero { min-height: calc(100vh - 64px); }
     body:not(.home) .dock { left: 0; padding: var(--s-4) var(--s-3) var(--s-2); }
     body:not(.home) .disclose { display: none; }
-    .turn h2 { font-size: var(--t-l); }
+    .turn h2:not(.long) { font-size: var(--t-l); }
     .pbody { padding-left: var(--s-4); }
     .demo, .dlg .set, .dlg .pair { grid-template-columns: minmax(0, 1fr); }
     .dlg .set > :not(h3) { grid-column: 1; }
@@ -1413,7 +1418,8 @@ function addTurn(question) {
   const n = $("thread").children.length + 1;
   const el = document.createElement("article");
   el.className = "turn"; el.id = "turn-" + n; el.setAttribute("aria-labelledby", el.id + "-q");
-  el.innerHTML = `<h2 id="${el.id}-q">${esc(question)}</h2>
+  const long = question.length > 160 || question.includes("\n");
+  el.innerHTML = `<h2 id="${el.id}-q"${long ? ' class="long folded"' : ""}>${esc(question)}</h2>${long ? `<button class="qmore" type="button" aria-expanded="false" aria-controls="${el.id}-q">${L("Ganze Frage anzeigen", "Show whole question", "Afficher toute la question", "Mostra tutta la domanda")}</button>` : ""}
     <div class="tabs" role="tablist" aria-label="${L("Ansicht dieser Antwort", "View of this answer", "Vue de cette réponse", "Vista di questa risposta")}">
       <button role="tab" type="button" data-tab="answer" aria-controls="${el.id}-answer" aria-selected="true">${ICON.answer}${L("Antwort", "Answer", "Réponse", "Risposta")}</button>
       <button role="tab" type="button" data-tab="sources" aria-controls="${el.id}-sources" aria-selected="false" tabindex="-1">${ICON.sources}${L("Quellen", "Sources", "Sources", "Fonti")} <span class="count">0</span></button>
@@ -1437,6 +1443,14 @@ function addTurn(question) {
     for (const b of el.querySelectorAll("[data-tab]")) { b.setAttribute("aria-selected", String(b.dataset.tab === name)); b.tabIndex = b.dataset.tab === name ? 0 : -1; }
     for (const p of el.querySelectorAll("[data-panel]")) p.hidden = p.dataset.panel !== name;
   };
+  const q0 = el.querySelector("h2.folded");  // a question that fits its four lines needs no button
+  if (q0 && q0.scrollHeight <= q0.clientHeight) { q0.classList.remove("folded"); el.querySelector(".qmore").remove(); }
+  el.querySelector(".qmore")?.addEventListener("click", (e) => {  // unfold the pasted question, fold it back
+    const q = el.querySelector("h2"), open = q.classList.toggle("folded") === false;
+    e.currentTarget.setAttribute("aria-expanded", String(open));
+    e.currentTarget.textContent = open ? L("Frage einklappen", "Fold question", "Replier la question", "Comprimi la domanda")
+                                       : L("Ganze Frage anzeigen", "Show whole question", "Afficher toute la question", "Mostra tutta la domanda");
+  });
   el.querySelector(".tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
   el.querySelector(".tabs").addEventListener("keydown", (e) => {  // ARIA tabs: arrows move between the enabled tabs
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
