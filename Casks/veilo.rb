@@ -5,8 +5,8 @@
 #   brew install --cask rudini/hybrid/veilo
 # version and sha256 are filled in by .github/workflows/bottle.yml for each release tag.
 cask "veilo" do
-  version "0.4.2"
-  sha256 "9e8d4a1e8e76e43e8ff0ec5bc92766c38bf6d6cf1d1de9a32931409ec0f4dcf9"
+  version "0.4.3"
+  sha256 "4815bacde89f547c05a2e3656d3c43cb60c7141cbb6688237e327e3fb24a8a1a"
 
   url "https://github.com/rudini/Hybrid/releases/download/v#{version}/Veilo-#{version}.zip"
   name "Veilo"
