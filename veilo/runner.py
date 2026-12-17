@@ -461,7 +461,7 @@ class SessionRunner:
             elif code:
                 err_text = ("".join(stderr_chunks) + "\n" + strip_marked("".join(text_chunks))).strip()
                 cloud = self.cfg["cloud"]
-                login_cmd = " ".join(app.CLOUD_LOGIN_CMD.get(cloud, [cloud]))
+                login_cmd = " ".join(app.cloud_login_command(cloud, str(self.cfg.get("cloud_model") or "")))
                 if app.is_auth_error(err_text):
                     q.put({
                         "type": "error",

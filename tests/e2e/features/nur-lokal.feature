@@ -26,6 +26,14 @@ Funktionalität: Nur lokal
     Und hat die Online-KI nichts erhalten
 
   @web @desktop @tui
+  Szenario: Kann das lokale Modell keine Werkzeuge aufrufen, antwortet es trotzdem
+    Angenommen das lokale Modell kann keine Werkzeuge aufrufen
+    Wenn der Treuhänder auf «Nur lokal» umschaltet
+    Und der Treuhänder fragt "Wie viele Ferientage hat Urs Tanner?"
+    Dann enthält die Antwort "Lokale Antwort zu: Wie viele Ferientage hat Urs Tanner?"
+    Und hat die Online-KI nichts erhalten
+
+  @web @desktop @tui
   Szenario: Zurück im Hybrid-Modus fragt Veilo wieder die Online-KI
     Wenn der Treuhänder auf «Nur lokal» umschaltet
     Und der Treuhänder wieder auf «Cloud mit Schutz» umschaltet

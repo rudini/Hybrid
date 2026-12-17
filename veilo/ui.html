@@ -194,7 +194,8 @@
   .modelwait > div { display: grid; gap: var(--s-4); width: min(460px, 100%); padding: var(--s-6); border-radius: var(--r-l); background: var(--panel); box-shadow: var(--e-2); }
   .modelwait h2 { margin: 0; font-size: var(--t-l); }
   .modelwait p { margin: 0; }
-  .modelwait progress { width: 100%; height: 8px; accent-color: var(--safe); }
+  .modelwait progress, #builtin-bar { width: 100%; height: 8px; accent-color: var(--safe); }
+  #builtin-bar[hidden] { display: none; }
   .hero { min-height: 100vh; max-width: var(--measure); margin: 0 auto; padding: var(--s-7) 0 12vh;
           display: flex; flex-direction: column; justify-content: center; }
   /* flush left: the buddy, the question, the instrument */
@@ -699,6 +700,7 @@
       <div class="stack" id="builtinbox" hidden>
         <label class="field"><span id="builtin-label">Modell</span><select name="local_builtin"></select></label>
         <p class="msg" id="builtin-state" role="status"></p>
+        <progress id="builtin-bar" max="1" hidden></progress>
         <p class="fine" id="builtin-note"></p>
       </div>
       <div class="stack" id="netfields">
@@ -1582,6 +1584,9 @@ function addTurn(question) {
           if (st.state === "cancelled") {
             msgEl.className = "msg";
             msgEl.textContent = L("Anmeldung abgebrochen.", "Sign-in cancelled.", "Connexion annulée.", "Accesso annullato.");
+          } else if (st.state === "terminal") {
+            msgEl.className = "msg";
+            msgEl.textContent = L(`Die Anmeldung bei ${label} braucht ein Terminal: Schliessen Sie sie im geöffneten Terminal-Fenster ab und fragen Sie dann nochmals.`, `Signing in to ${label} needs a terminal: finish it in the Terminal window that opened, then ask again.`, `La connexion à ${label} nécessite un terminal : terminez-la dans la fenêtre Terminal ouverte, puis reposez la question.`, `L’accesso a ${label} richiede un terminale: lo completi nella finestra Terminale aperta e poi ripeta la domanda.`);
           } else if (st.state === "timeout") {
             msgEl.className = "msg bad";
             msgEl.textContent = L("Zeitüberschreitung bei der Anmeldung. Bitte nochmals versuchen.", "Sign-in timed out. Please try again.", "Délai de connexion dépassé. Veuillez réessayer.", "Tempo scaduto per l’accesso. Riprovi.");
@@ -2554,6 +2559,10 @@ async function showBuiltin() {
     pickEl.value = models.findIndex((m) => m.repo === r.repo) > 0 ? r.repo : "";
     $("builtin-state").className = "msg" + (r.state === "ready" ? " ok" : r.state === "unsupported" || r.state === "none" ? " bad" : "");
     $("builtin-state").textContent = builtinText(r);
+    const bar = $("builtin-bar");  // download: how far; loading into memory: busy, without a value
+    bar.hidden = r.state !== "downloading" && r.state !== "loading";
+    if (r.state === "downloading") bar.value = r.size_gb ? r.done_gb / r.size_gb : 0; else bar.removeAttribute("value");
+    bar.setAttribute("aria-label", builtinText(r));
     $("builtin-note").textContent = r.model ? L(
       `Braucht rund ${r.need_gb} GB Arbeitsspeicher (Modell ${r.size_gb} GB, Kontext ${Math.round(r.ctx / 1024)}k Token). Empfohlen ist das grösste Modell, das auf diesen Mac passt; ein kleineres antwortet schneller, liest aber weniger genau. Veilo beendet das Modell mit der App. Ihre Dateien bleiben auf diesem Mac.`,
       `Needs about ${r.need_gb} GB of memory (model ${r.size_gb} GB, context ${Math.round(r.ctx / 1024)}k tokens). Recommended is the largest model that fits this Mac; a smaller one answers faster but reads less accurately. Veilo stops the model with the app. Your files stay on this Mac.`,
@@ -2909,8 +2918,9 @@ $("cloudlogin").addEventListener("click", () => {
     onEnd: (st) => {
       settingsLoginCancel = null;
       $("cloudlogin").disabled = false; $("cloudcancel").hidden = true;
-      $("cloudauthmsg").className = st.state === "cancelled" ? "msg" : "msg bad";
+      $("cloudauthmsg").className = st.state === "cancelled" || st.state === "terminal" ? "msg" : "msg bad";
       $("cloudauthmsg").textContent = st.state === "cancelled" ? L("Anmeldung abgebrochen.", "Sign-in cancelled.", "Connexion annulée.", "Accesso annullato.")
+        : st.state === "terminal" ? L(`Anmeldung im geöffneten Terminal-Fenster abschliessen.`, `Finish signing in in the Terminal window that opened.`, `Terminez la connexion dans la fenêtre Terminal ouverte.`, `Completi l’accesso nella finestra Terminale aperta.`)
         : st.state === "timeout" ? L("Zeitüberschreitung bei der Anmeldung.", "Sign-in timed out.", "Délai de connexion dépassé.", "Tempo scaduto per l’accesso.")
         : L("Anmeldung fehlgeschlagen", "Sign-in failed", "Échec de la connexion", "Accesso non riuscito") + (st.detail ? `: ${srv(st.detail)}` : ".");
     },

@@ -33,6 +33,29 @@ OVERLAP_TOKENS = 200
 HOME = Path.home() / ".veilo"  # mode 700: socket and audit log are for this user only
 SOCK = HOME / "gate.sock"
 IDLE_SECONDS = 3600
+# What transformers fetches at REVISION (config, code, tokenizer, model.safetensors): the measure of the first download
+DOWNLOAD_BYTES = 1_203_735_744
+
+
+def download_progress() -> tuple[int, bool]:
+    """(bytes of the model in the Hugging Face cache, whether the download is complete)."""
+    try:
+        from huggingface_hub.constants import HF_HUB_CACHE
+    except ImportError:
+        return 0, False
+    base = Path(HF_HUB_CACHE) / ("models--" + REPO.replace("/", "--"))
+    done, pending = 0, False
+    try:
+        for f in (base / "blobs").iterdir():
+            try:
+                done += f.stat().st_size
+            except OSError:
+                continue
+            pending = pending or f.name.endswith(".incomplete")
+    except OSError:
+        return 0, False
+    complete = not pending and (base / "snapshots" / REVISION / "model.safetensors").exists()
+    return done, complete
 
 
 def _request(payload: dict) -> dict:
@@ -79,9 +102,12 @@ def stop() -> bool:
 class Gate:
     """Client. Fixed patterns run here; the model runs in the resident process."""
 
-    def __init__(self, on_start=lambda: None) -> None:
+    def __init__(self, on_start=lambda: None, on_progress=None) -> None:
+        """on_progress(phase, done, total) while the model process starts: phase "download" (bytes so far of
+        `total`) on the first start, then "load" while the model is read into memory."""
         self._lock = threading.Lock()
         self._on_start = on_start
+        self._on_progress = on_progress
         self._ensure_started(notify=True)
 
     def _ensure_started(self, *, notify: bool = False) -> None:
@@ -104,10 +130,21 @@ class Gate:
                 proc = subprocess.Popen([sys.executable, "-m", "veilo.gate"], stdin=subprocess.DEVNULL,
                                         stdout=log, stderr=log, start_new_session=True, env=env)
             deadline = time.time() + 900  # first start downloads 1.2 GB
+            report = self._on_progress if notify else None
+            last_done = -1
             while not _alive():
                 exited = proc.poll() is not None
                 if time.time() > deadline or (exited and not (proc.returncode == 0 and _starting())):
                     raise RuntimeError(f"Privacy Gate did not start, see {HOME / 'gate.log'}")
+                if report is not None:
+                    done, complete = download_progress()
+                    if done != last_done:
+                        deadline = max(deadline, time.time() + 300)  # a slow line that still moves is no hang
+                    last_done = done
+                    try:
+                        report("load" if complete else "download", min(done, DOWNLOAD_BYTES), DOWNLOAD_BYTES)
+                    except Exception:  # showing progress must never stop the gate from starting
+                        report = None
                 time.sleep(0.3)
 
     def scan(self, text: str) -> tuple[list[Span], bool]:

@@ -2,7 +2,8 @@
 
 It behaves like a small agent so the real tool loop runs: a file named in the task ("Start with: …") or in the
 question is read first with the `read_file` tool, then the answer quotes what it read. `.e2e/local.json` can change it:
-{"reply": "text ({question} is the question)", "status": 500, "models": [...]}. Every request is appended to
+{"reply": "text ({question} is the question)", "status": 500, "models": [...], "no_tools": true}; with no_tools it
+refuses any request that offers tools, as Ollama does for a model like gemma3:1b. Every request is appended to
 `.e2e/local-seen.jsonl`, so a scenario can check what the local model was given.
 """
 from __future__ import annotations
@@ -75,6 +76,10 @@ def start(e2e: Path) -> str:
             o = override()
             if o.get("status"):
                 return self._send(int(o["status"]), json.dumps({"error": "Stand-in: Fehler"}).encode())
+            if o.get("no_tools") and payload.get("tools"):
+                err = {"error": {"message": f"registry.ollama.ai/library/{payload.get('model')} does not support tools",
+                                 "type": "invalid_request_error", "param": None, "code": None}}
+                return self._send(400, json.dumps(err).encode())
             msg = answer(payload.get("messages") or [], bool(payload.get("tools")), o)
             if payload.get("stream"):
                 delta = {k: v for k, v in msg.items() if k != "role"}

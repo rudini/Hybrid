@@ -64,6 +64,40 @@ _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)
 _HTTPS_URL_RE = re.compile(r"https://[^\s\"'<>)\]]+")
 
 
+_PROVIDER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def cloud_login_command(cloud: str, model: str = "") -> list[str]:
+    """The login command for `cloud`. `opencode auth login` refuses to run without a terminal unless it is
+    told the provider ("Pass an integration ID or name when running without an interactive terminal"):
+    pass the provider of an opencode model given as provider/model."""
+    cmd = list(CLOUD_LOGIN_CMD.get(cloud, [cloud]))
+    if cloud == "opencode" and "/" in (model or ""):
+        provider = model.split("/", 1)[0].strip()
+        if _PROVIDER_RE.match(provider):
+            cmd += ["--provider", provider]
+    return cmd
+
+
+def open_in_terminal(cmd: list[str]) -> bool:
+    """Open Terminal.app (macOS) running `cmd`, for a login that needs an interactive terminal."""
+    if sys.platform != "darwin" or not shutil.which("osascript"):
+        return False
+    line = shlex.join(cmd).replace("\\", "\\\\").replace('"', '\\"')
+    try:
+        r = subprocess.run(
+            ["osascript", "-e", 'tell application "Terminal"', "-e", "activate",
+             "-e", f'do script "{line}"', "-e", "end tell"],
+            capture_output=True, timeout=15, stdin=subprocess.DEVNULL, env=_clean_env(),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0
+
+
+_NEEDS_TTY_RE = re.compile(r"interactive terminal|not a tty|no tty|requires a tty|stdin is not a terminal", re.IGNORECASE)
+
+
 def is_auth_error(text: str) -> bool:
     """Return True when CLI error output indicates missing or expired login/authentication."""
     return bool(_AUTH_ERR_RE.search(text or ""))
@@ -115,6 +149,7 @@ class CloudLoginManager:
         self._cancelled: bool = False
         self._timed_out: bool = False
         self._gen: int = 0
+        self._cmd: list[str] = []
 
     def _snapshot(self, target_cloud: str = "") -> dict:
         if target_cloud and self._state != "running" and self._cloud != target_cloud:
@@ -127,7 +162,7 @@ class CloudLoginManager:
                 "login_cmd": " ".join(cmd),
             }
         cloud = self._cloud or target_cloud
-        cmd = CLOUD_LOGIN_CMD.get(cloud, [cloud]) if cloud else []
+        cmd = (self._cmd if self._cloud == cloud and self._cmd else CLOUD_LOGIN_CMD.get(cloud, [cloud])) if cloud else []
         return {
             "state": self._state,
             "cloud": cloud,
@@ -136,10 +171,10 @@ class CloudLoginManager:
             "login_cmd": " ".join(cmd),
         }
 
-    def start(self, cloud: str) -> dict:
-        cmd = CLOUD_LOGIN_CMD.get(cloud)
-        if not cmd:
+    def start(self, cloud: str, model: str = "") -> dict:
+        if cloud not in CLOUD_LOGIN_CMD:
             raise ValueError(f"Unbekannte Online-KI: {cloud}")
+        cmd = cloud_login_command(cloud, model)
         if not shutil.which(cmd[0]):
             raise ValueError(f"`{cmd[0]}` ist nicht installiert oder nicht im PATH.")
         old_proc: subprocess.Popen | None = None
@@ -154,6 +189,7 @@ class CloudLoginManager:
                 self._timer = None
             self._proc = None
             self._cloud = cloud
+            self._cmd = cmd
             self._state = "starting"
             self._url = ""
             self._detail = ""
@@ -239,6 +275,11 @@ class CloudLoginManager:
         code = proc.wait()
         detail = "\n".join(lines[-3:])[:300]
         with self._lock:
+            own_cmd = list(self._cmd) if self._proc is proc and not (self._cancelled or self._timed_out) else []
+        # the CLI wants to ask questions (provider, method, API key): let the user answer them in Terminal
+        in_terminal = (code != 0 and bool(own_cmd) and bool(_NEEDS_TTY_RE.search("\n".join(lines)))
+                       and open_in_terminal(own_cmd))
+        with self._lock:
             if self._proc is not proc:
                 return
             if self._timer is not None:
@@ -254,6 +295,9 @@ class CloudLoginManager:
             elif code == 0:
                 self._state = "ok"
                 self._detail = ""
+            elif in_terminal:
+                self._state = "terminal"
+                self._detail = " ".join(self._cmd)
             else:
                 self._state = "error"
                 self._detail = detail or f"Beendet mit Code {code}"
@@ -392,6 +436,90 @@ def say(msg: str) -> None:
         print(f"  {sanitize_terminal(msg)}", file=sys.stderr, flush=True)
     if say_hook:
         say_hook(msg)
+
+
+class GateProgress:
+    """Shows how far a model download has come (the Privacy Gate's, or the built-in local model's). In a terminal:
+    a bar redrawn in place. Otherwise, with machine_lines (the Mac app reads stderr): `veilo progress: <percent>
+    <done_gb> <total_gb>` or `veilo progress: load` lines, one per change, which the app draws as its own bar;
+    without, one plain line when the download starts and one when loading starts."""
+
+    WIDTH = 24
+
+    def __init__(self, stream=None, what: str = "Prüfmodell", machine_lines: bool = True) -> None:
+        self.stream = stream or sys.stderr
+        self.tty = bool(getattr(self.stream, "isatty", lambda: False)())
+        self.what = what
+        self.machine_lines = machine_lines
+        self.last: tuple | None = None
+        self.open_line = False
+
+    def __call__(self, phase: str, done: int, total: int) -> None:
+        if say_quiet:
+            return
+        if phase == "load":
+            key: tuple = ("load",)
+        elif done <= 0:  # nothing downloaded yet: a cached model still being read, or the download not begun
+            return
+        else:
+            key = ("download", min(100, done * 100 // max(total, 1)))
+        if key == self.last:
+            return
+        started = self.last is None or self.last[0] != key[0]
+        self.last = key
+        if phase == "load":
+            if self.tty:
+                self._line(f"{self.what} wird geladen …", end=True)
+            elif self.machine_lines:
+                print("veilo progress: load", file=self.stream, flush=True)
+            else:
+                print(f"  {self.what} wird geladen …", file=self.stream, flush=True)
+            return
+        pct, done_gb, total_gb = key[1], done / 1e9, total / 1e9
+        if self.tty:
+            fill = self.WIDTH * pct // 100
+            bar = "█" * fill + "░" * (self.WIDTH - fill)
+            self._line(f"{self.what} wird heruntergeladen  {bar} {pct:3d} %  ({done_gb:.1f} von {total_gb:.1f} GB)")
+        elif self.machine_lines:
+            print(f"veilo progress: {pct} {done_gb:.2f} {total_gb:.2f}", file=self.stream, flush=True)
+        elif started:
+            print(f"  {self.what} wird heruntergeladen ({total_gb:.1f} GB) …", file=self.stream, flush=True)
+
+    def finish(self) -> None:
+        """End a bar left open, so the next line does not start inside it."""
+        if self.open_line:
+            self.stream.write("\n")
+            self.stream.flush()
+            self.open_line = False
+
+    def _line(self, text: str, end: bool = False) -> None:
+        self.stream.write("\r\x1b[2K  " + text + ("\n" if end else ""))
+        self.stream.flush()
+        self.open_line = not end
+
+
+def wait_for_builtin(cfg: dict, progress: GateProgress | None = None, sleep=time.sleep) -> None:
+    """With the built-in local model still downloading or loading, wait for it and show how far it is, instead of
+    failing the first question with "wird noch heruntergeladen". Returns once it is ready, or not starting at all
+    (the question then says why). Ctrl-C stops the wait."""
+    if "_network" not in cfg:  # not the built-in model
+        return
+    from . import localmodel
+
+    progress = progress or GateProgress(what="Lokales Modell", machine_lines=False)
+    try:
+        while True:
+            st = localmodel.status(cfg.get("local_builtin") or "")
+            size = int(float(st.get("size_gb") or 0) * 1e9)
+            if st.get("state") == "downloading":
+                progress("download", int(float(st.get("done_gb") or 0) * 1e9), size)
+            elif st.get("state") == "loading":
+                progress("load", size, size)
+            else:
+                return
+            sleep(1)
+    finally:
+        progress.finish()
 
 
 def hard_secrets(gate, prompt: str) -> str:
@@ -1302,7 +1430,52 @@ def _parse_sse_stream(resp, on_delta, cancel_event: threading.Event | None) -> d
     return msg
 
 
+_NO_TOOLS_RE = re.compile(
+    r"does not support tools|tools? (?:are|is) not supported|(?:tool[ _-]?(?:use|calling|calls|choice)) (?:is |are )?not supported",
+    re.IGNORECASE,
+)
+_NO_TOOLS_MODELS: set[tuple[str, str]] = set()  # (url, model) pairs whose server rejected the tools field
+_NO_TOOLS_NOTE = (
+    "Note: the local model currently selected cannot call tools, so no files can be listed, searched or read "
+    "in this conversation. Answer from the conversation alone. If the user asks about their files, tell them "
+    "plainly that the selected local model does not support tools and that a model with tool support must be "
+    "chosen in Settings."
+)
+
+
+class LocalToolsUnsupported(RuntimeError):
+    """The local model server refused the request because the model cannot call tools."""
+
+
 def local_chat(
+    cfg: dict,
+    messages: list[dict],
+    *,
+    cancel_event: threading.Event | None = None,
+    on_conn=None,
+    with_tools: bool = True,
+    on_delta=None,
+) -> dict:
+    """Call the local OpenAI-compatible chat endpoint; falls back to a call without tools for a model
+    that cannot call them (e.g. Ollama's gemma3:1b: "does not support tools")."""
+    key = (str(cfg.get("local_url", "")), str(cfg.get("local_model", "")))
+    if with_tools and key not in _NO_TOOLS_MODELS:
+        try:
+            return _local_chat_once(cfg, messages, cancel_event=cancel_event, on_conn=on_conn,
+                                    with_tools=True, on_delta=on_delta)
+        except LocalToolsUnsupported:
+            _NO_TOOLS_MODELS.add(key)
+    if with_tools:  # the model cannot call tools: tell it so, so it does not pretend to have read files
+        messages = [m for m in messages if m.get("role") != "tool" and not m.get("tool_calls")]
+        if messages and messages[0].get("role") == "system" and isinstance(messages[0].get("content"), str):
+            messages[0] = {**messages[0], "content": messages[0]["content"] + "\n\n" + _NO_TOOLS_NOTE}
+        else:
+            messages.insert(0, {"role": "system", "content": _NO_TOOLS_NOTE})
+    return _local_chat_once(cfg, messages, cancel_event=cancel_event, on_conn=on_conn,
+                            with_tools=False, on_delta=on_delta)
+
+
+def _local_chat_once(
     cfg: dict,
     messages: list[dict],
     *,
@@ -1351,7 +1524,10 @@ def local_chat(
         resp = conn.getresponse()
         if resp.status >= 400:
             raw = resp.read()
-            raise RuntimeError(f"local model HTTP {resp.status}: {raw.decode('utf-8', 'replace')[:200]}")
+            text = raw.decode("utf-8", "replace")
+            if with_tools and resp.status in (400, 422, 500) and _NO_TOOLS_RE.search(text):
+                raise LocalToolsUnsupported(f"local model HTTP {resp.status}: {text[:200]}")
+            raise RuntimeError(f"local model HTTP {resp.status}: {text[:200]}")
         ctype = (resp.getheader("Content-Type") or "").lower()
         if on_delta is not None and "text/event-stream" in ctype:
             return _parse_sse_stream(resp, on_delta, cancel_event)
@@ -3181,6 +3357,8 @@ def main() -> None:
             session = Session(cfg, roots, None)
             messages = [{"role": "system", "content": LOCAL_BRIEF}]
             try:
+                if prompt:
+                    wait_for_builtin(cfg)
                 while prompt:
                     messages.append({"role": "user", "content": prompt})
                     print(sanitize_terminal(session.local_agent(messages)))
@@ -3191,12 +3369,16 @@ def main() -> None:
                 pass
             return
 
+        progress = GateProgress()
         try:
             gate = gate_mod.Gate(on_start=lambda: say(
-                "Privacy Gate startet … (beim ersten Start einmaliger Download von ca. 1.2 GB, das dauert einige Minuten)"))
+                "Privacy Gate startet … (beim ersten Start einmaliger Download von ca. 1.2 GB, das dauert einige Minuten)"),
+                on_progress=progress)
         except RuntimeError:  # not the raw English text: the app shows this line to people without a terminal
             raise SystemExit("Das Privacy Gate konnte nicht gestartet werden. Ohne die Prüfung sendet Veilo nichts. "
                              f"Details: {gate_mod.HOME / 'gate.log'}") from None
+        finally:
+            progress.finish()
         session = Session(cfg, roots, gate)
         os.environ["VEILO_TOKEN"] = secrets.token_urlsafe(32)
         url = serve(session, os.environ["VEILO_TOKEN"])

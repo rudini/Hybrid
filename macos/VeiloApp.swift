@@ -481,6 +481,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             }
         }
 
+        if backendURL == nil, line.hasPrefix("veilo progress: ") {
+            let parts = line.dropFirst("veilo progress: ".count).split(separator: " ").map(String.init)
+            if parts.first == "load" {
+                self.updateLoadingProgress(percent: nil, text: L("Prüfmodell wird geladen …", "Loading the checking model …", "Chargement du modèle de contrôle…", "Caricamento del modello di controllo…"))
+            } else if parts.count == 3, let pct = Int(parts[0]), let done = Double(parts[1]), let total = Double(parts[2]) {
+                let p = max(0, min(100, pct))
+                let d = String(format: "%.1f", done), t = String(format: "%.1f", total)
+                self.updateLoadingProgress(percent: p, text: L("Prüfmodell wird heruntergeladen … \(p) % (\(d) von \(t) GB)",
+                                                              "Downloading the checking model … \(p) % (\(d) of \(t) GB)",
+                                                              "Téléchargement du modèle de contrôle… \(p) % (\(d) sur \(t) GB)",
+                                                              "Download del modello di controllo… \(p) % (\(d) di \(t) GB)"))
+            }
+            return
+        }
+
         if backendURL == nil {
             self.updateLoadingStatus(line)
         }
@@ -522,6 +537,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                  margin-right: 8px; animation: pulse 1.2s ease-in-out infinite; vertical-align: middle; }
           .status { color: var(--muted); font-size: 15px; }
           .hint { color: var(--muted); font-size: 13px; margin-top: 14px; visibility: hidden; opacity: 0; animation: show .6s 8s forwards; }
+          .bar { width: 280px; height: 6px; margin: 16px auto 0; border-radius: 3px; overflow: hidden;
+                 background: color-mix(in srgb, var(--muted) 25%, transparent); }
+          .bar[hidden] { display: none; }
+          .fill { height: 100%; width: 0; border-radius: 3px; background: var(--safe); transition: width .4s ease; }
+          .bar.busy .fill { width: 30%; animation: slide 1.4s ease-in-out infinite; }
+          @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+          @media (prefers-reduced-motion: reduce) { .bar.busy .fill { animation: none; width: 100%; opacity: .5; } .fill { transition: none; } }
           @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
           @keyframes show { to { visibility: visible; opacity: 1; } }
         </style></head><body>
@@ -534,6 +556,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             </svg>
             <div class="brand">Veilo</div>
             <div class="status"><span class="dot"></span><span id="st">\(safe)</span></div>
+            <div class="bar" id="bar" role="progressbar" aria-label="\(L("Prüfmodell", "Checking model", "Modèle de contrôle", "Modello di controllo"))" aria-valuemin="0" aria-valuemax="100" hidden><div class="fill" id="fill"></div></div>
             <div class="hint">\(L("Beim ersten Start lädt Veilo das Prüfmodell (ca. 1.2 GB) herunter. Das kann einige Minuten dauern und passiert nur einmal.",
                                   "On first start Veilo downloads the checking model (about 1.2 GB). This can take a few minutes and happens only once.",
                                   "Au premier démarrage, Veilo télécharge le modèle de contrôle (environ 1.2 GB). Cela peut prendre quelques minutes et n’a lieu qu’une seule fois.",
@@ -542,6 +565,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         </body></html>
         """
         webView.loadHTMLString(html, baseURL: nil)
+    }
+
+    /// A percentage draws the bar to that point; nil shows it as busy (the model is being read into memory).
+    private func updateLoadingProgress(percent: Int?, text: String) {
+        let pct = percent.map(String.init) ?? "null"
+        let js = """
+        (function () {
+          var st = document.getElementById('st'), bar = document.getElementById('bar'), fill = document.getElementById('fill');
+          if (!st || !bar || !fill) return;
+          var p = \(pct);
+          st.textContent = \(jsonString(text));
+          bar.hidden = false;
+          bar.classList.toggle('busy', p === null);
+          if (p === null) { bar.removeAttribute('aria-valuenow'); fill.style.width = ''; }
+          else { bar.setAttribute('aria-valuenow', String(p)); fill.style.width = p + '%'; }
+        })();
+        """
+        webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
     private func updateLoadingStatus(_ status: String) {
