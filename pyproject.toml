@@ -1,6 +1,6 @@
 [project]
 name = "veilo"
-version = "0.4.2"
+version = "0.4.3"
 description = "Cloud agent plans, a local model reads private files, a local privacy gate decides what leaves the Mac."
 requires-python = ">=3.12,<3.13"
 license = "Apache-2.0"
