@@ -781,6 +781,13 @@ with tempfile.TemporaryDirectory() as wd_m:
             ps = t_m._build_prompt_session()
             tb_text = "".join(frag[1] for frag in ps.bottom_toolbar().formatted_text) if hasattr(ps.bottom_toolbar(), "formatted_text") else str(ps.bottom_toolbar())
             assert "claude (claude-sonnet-4-6)" in tb_text, tb_text
+            # the built-in model still downloading or loading: its progress shows in the toolbar
+            t_m.builtin_progress = {"state": "downloading", "done_gb": 2.1, "size_gb": 7.0}
+            tb_dl = "".join(frag[1] for frag in ps.bottom_toolbar().formatted_text)
+            assert "███░░░░░░░ lädt 30 %" in tb_dl, tb_dl
+            t_m.builtin_progress = {"state": "loading", "done_gb": 7.0, "size_gb": 7.0}
+            assert "wird geladen" in "".join(frag[1] for frag in ps.bottom_toolbar().formatted_text)
+            t_m.builtin_progress = None
         out_m = core.sanitize_terminal(buf_m.getvalue())
         assert "◆ Claude (claude-sonnet-4-6)" in out_m, out_m
         assert "claude (claude-sonnet-4-6, Standard)" in out_m, out_m

@@ -1788,6 +1788,14 @@ class TuiApp:
             cloud_m = _safe(self._active_cloud_model())
             cloud_tag = f"{cloud} ({cloud_m})" if cloud_m else cloud
             local_m = _safe((self.cfg.get("local_label") or self.cfg.get("local_model", "")))
+            prog = ""  # the built-in model is still downloading or loading: kept whole when the toolbar is shortened
+            if bst := getattr(self, "builtin_progress", None):
+                if bst["state"] == "downloading":
+                    pct = int(100 * min(1.0, bst.get("done_gb", 0) / (bst.get("size_gb") or 1)))
+                    fill = pct // 10
+                    prog = " " + "█" * fill + "░" * (10 - fill) + " " + self.t("tb_builtin_dl", pct=pct)
+                else:
+                    prog = " " + self.t("tb_builtin_load")
             local_tag = f"{local_m}@{short_remote}" if short_remote else local_m
             folders_txt = self.t("tb_folders", n=len(self.session.roots))
             strict_plain = f" · {self.t('tb_strict')}" if self.cfg.get("strict_privacy") else ""
@@ -1799,7 +1807,7 @@ class TuiApp:
             # Fit to terminal width (accounting for wide emoji like 🔒) so the toolbar never wraps on 80-col terminals.
             def _plain_len(c_tag: str, l_tag: str, k_txt: str) -> int:
                 tail = f"   |   {k_txt}" if k_txt else ""
-                s = f"  {mode_lbl}   {c_tag} · {l_tag} · {folders_txt} · Gate: ●{strict_plain}{fl_plain}{tail}"
+                s = f"  {mode_lbl}   {c_tag} · {l_tag}{prog} · {folders_txt} · Gate: ●{strict_plain}{fl_plain}{tail}"
                 return len(s) + s.count("🔒")
 
             if _plain_len(cloud_tag, local_tag, keys_txt) > cols and len(local_m) > 24:
@@ -1822,6 +1830,8 @@ class TuiApp:
                 local_html = f"{html.escape(lm_part)}<style fg='#FFE84D'>@{html.escape(rm_part)}</style>"
             else:
                 local_html = html.escape(local_tag)
+            if prog:
+                local_html += f"<style fg='#FFE84D'>{html.escape(prog)}</style>"
             tail_html = f"<style fg='#8B8D98'>   |   {html.escape(keys_txt)}</style>" if keys_txt else ""
             return HTML(
                 f" {mode}  <style fg='#8B8D98'>{html.escape(cloud_tag)} · {local_html} · {html.escape(folders_txt)} · </style>"
@@ -1860,7 +1870,32 @@ class TuiApp:
                 _fix_toolbar_filter(child)
 
         _fix_toolbar_filter(ps.layout.container)
+        self._watch_builtin(ps)
         return ps
+
+    def _watch_builtin(self, ps) -> None:
+        """While the built-in model downloads or loads, keep its progress in the toolbar up to date."""
+        if "_network" not in self.cfg:  # not the built-in model
+            return
+        from . import localmodel
+
+        def watch() -> None:
+            while "_network" in self.cfg:
+                try:
+                    st = localmodel.status(self.cfg.get("local_builtin") or "")
+                except Exception:
+                    st = {}
+                busy = st.get("state") in ("downloading", "loading")
+                self.builtin_progress = st if busy else None
+                try:
+                    ps.app.invalidate()
+                except Exception:
+                    pass
+                if not busy:
+                    return
+                time.sleep(2)
+
+        threading.Thread(target=watch, daemon=True).start()
 
     def _is_slash_command(self, line: str) -> bool:
         """Treat `/cmd ...` as a command, but allow prompts starting with file paths like `/Users/...`."""
