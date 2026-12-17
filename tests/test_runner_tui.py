@@ -681,17 +681,37 @@ finally:
     app.CLOUD_LOGIN_CMD.update(orig_login_cmds)
 
 # opencode: the provider of a provider/model setting goes to `opencode auth login`, which refuses to run
-# without a terminal otherwise; a login that still needs a terminal is opened in Terminal.app
+# without a terminal otherwise: v1 takes it as --provider, v2 (2.x) as its positional target
+app._OPENCODE_TARGET_STYLE[app.shutil.which("opencode") or ""] = "flag"
 assert app.cloud_login_command("opencode", "anthropic/claude-sonnet") == ["opencode", "auth", "login", "--provider", "anthropic"]
+app._OPENCODE_TARGET_STYLE[app.shutil.which("opencode") or ""] = "positional"
+assert app.cloud_login_command("opencode", "anthropic/claude-sonnet") == ["opencode", "auth", "login", "anthropic"]
 assert app.cloud_login_command("opencode", "") == ["opencode", "auth", "login"]
 assert app.cloud_login_command("opencode", "bad;rm -rf/x") == ["opencode", "auth", "login"]
 assert app.cloud_login_command("claude", "anthropic/x") == ["claude", "auth", "login"]
+app._OPENCODE_TARGET_STYLE.clear()
+with tempfile.TemporaryDirectory() as _ocd:  # the style is read from `opencode auth login --help`
+    _oc = Path(_ocd) / "opencode"
+    _old_path = os.environ["PATH"]
+    os.environ["PATH"] = f"{_ocd}:{_old_path}"
+    try:
+        _oc.write_text("#!/bin/sh\necho 'USAGE\n  opencode auth login [flags] [<target>]\n  target string    Integration ID, name'\n")
+        _oc.chmod(0o755)
+        assert app.cloud_login_command("opencode", "openai/gpt-5") == ["opencode", "auth", "login", "openai"]
+        app._OPENCODE_TARGET_STYLE.clear()
+        _oc.write_text("#!/bin/sh\necho '  -p, --provider    provider id or name to log in to'\n")
+        assert app.cloud_login_command("opencode", "openai/gpt-5") == ["opencode", "auth", "login", "--provider", "openai"]
+    finally:
+        os.environ["PATH"] = _old_path
+        app._OPENCODE_TARGET_STYLE.clear()
+# a login that still needs a terminal (no provider: «Standardmodell») is opened in Terminal.app
 orig_login_cmds = dict(app.CLOUD_LOGIN_CMD)
 orig_open_term = app.open_in_terminal
 opened: list[list[str]] = []
 try:
-    app.open_in_terminal = lambda cmd: opened.append(cmd) or True
+    app.open_in_terminal = lambda cmd: opened.append(cmd) or ""
     app.CLOUD_LOGIN_CMD["opencode"] = ["sh", "-c", "echo 'Pass an integration ID or name when running without an interactive terminal'; exit 1", "x"]
+    app._OPENCODE_TARGET_STYLE[app.shutil.which("opencode") or ""] = "positional"
     mgr = app.CloudLoginManager(timeout=10.0)
     mgr.start("opencode", "openai/gpt-5")
     for _ in range(40):
@@ -700,17 +720,31 @@ try:
             break
         time.sleep(0.05)
     assert st["state"] == "terminal", st
-    assert opened and opened[0][-2:] == ["--provider", "openai"], opened
-    app.open_in_terminal = lambda cmd: False  # no Terminal (not macOS): the CLI's own message is shown
+    assert opened and opened[0][-1] == "openai", opened
+    app.open_in_terminal = lambda cmd: "nur auf dem Mac"  # no Terminal: say what to type instead
     mgr.start("opencode")
     for _ in range(40):
         st = mgr.status("opencode")
         if st["state"] != "running":
             break
         time.sleep(0.05)
-    assert st["state"] == "error" and "interactive terminal" in st["detail"], st
+    assert st["state"] == "error" and "keines öffnen (nur auf dem Mac)" in st["detail"] and "Bitte im Terminal ausführen: sh -c" in st["detail"], st
+    # on a Mac, Terminal opens a .command file (no AppleScript, so no permission to control Terminal is needed)
+    with tempfile.TemporaryDirectory() as _home:
+        _calls: list = []
+        _orig_run, _orig_platform, _orig_home = app.subprocess.run, app.sys.platform, app.gate_mod.HOME
+        app.subprocess.run = lambda argv, **kw: _calls.append(argv) or app.subprocess.CompletedProcess(argv, 0, "", "")
+        app.sys.platform, app.gate_mod.HOME = "darwin", Path(_home)
+        try:
+            assert orig_open_term(["opencode", "auth", "login"]) == ""
+        finally:
+            app.subprocess.run, app.sys.platform, app.gate_mod.HOME = _orig_run, _orig_platform, _orig_home
+        _script = Path(_home) / "login.command"
+        assert _calls == [["open", "-a", "Terminal", str(_script)]], _calls
+        assert "\nopencode auth login\n" in _script.read_text() and _script.stat().st_mode & 0o777 == 0o700
 finally:
     app.open_in_terminal = orig_open_term
+    app._OPENCODE_TARGET_STYLE.clear()
     app.CLOUD_LOGIN_CMD.clear()
     app.CLOUD_LOGIN_CMD.update(orig_login_cmds)
 
