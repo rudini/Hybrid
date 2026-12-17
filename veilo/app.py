@@ -67,32 +67,52 @@ _HTTPS_URL_RE = re.compile(r"https://[^\s\"'<>)\]]+")
 _PROVIDER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
+_OPENCODE_TARGET_STYLE: dict[str, str] = {}  # opencode binary -> "flag" (v1) or "positional" (v2)
+
+
+def _opencode_target_style() -> str:
+    """How this opencode takes the provider to log in to: v1 `auth login --provider X`, v2 `auth login X` (its
+    help names a positional «target»: an integration ID or name). Asked once per binary; unknown counts as v2."""
+    path = shutil.which("opencode") or ""
+    if path not in _OPENCODE_TARGET_STYLE:
+        try:
+            r = subprocess.run(["opencode", "auth", "login", "--help"], capture_output=True, text=True, timeout=10,
+                               stdin=subprocess.DEVNULL, cwd=tempfile.gettempdir(), env=_clean_env())
+            out = r.stdout + r.stderr
+        except (OSError, subprocess.TimeoutExpired):
+            out = ""
+        _OPENCODE_TARGET_STYLE[path] = "flag" if "--provider" in out else "positional"
+    return _OPENCODE_TARGET_STYLE[path]
+
+
 def cloud_login_command(cloud: str, model: str = "") -> list[str]:
     """The login command for `cloud`. `opencode auth login` refuses to run without a terminal unless it is
     told the provider ("Pass an integration ID or name when running without an interactive terminal"):
-    pass the provider of an opencode model given as provider/model."""
+    pass the provider of an opencode model given as provider/model, the way this opencode version takes it."""
     cmd = list(CLOUD_LOGIN_CMD.get(cloud, [cloud]))
     if cloud == "opencode" and "/" in (model or ""):
         provider = model.split("/", 1)[0].strip()
         if _PROVIDER_RE.match(provider):
-            cmd += ["--provider", provider]
+            cmd += ["--provider", provider] if _opencode_target_style() == "flag" else [provider]
     return cmd
 
 
-def open_in_terminal(cmd: list[str]) -> bool:
-    """Open Terminal.app (macOS) running `cmd`, for a login that needs an interactive terminal."""
-    if sys.platform != "darwin" or not shutil.which("osascript"):
-        return False
-    line = shlex.join(cmd).replace("\\", "\\\\").replace('"', '\\"')
+def open_in_terminal(cmd: list[str]) -> str:
+    """Open Terminal.app (macOS) running `cmd`, for a login that asks questions (provider, method, API key).
+    Through a .command file opened with `open`: unlike AppleScript, that needs no permission to control Terminal.
+    Returns "" when Terminal opened, else why not."""
+    if sys.platform != "darwin":
+        return "nur auf dem Mac"
+    script = gate_mod.HOME / "login.command"
     try:
-        r = subprocess.run(
-            ["osascript", "-e", 'tell application "Terminal"', "-e", "activate",
-             "-e", f'do script "{line}"', "-e", "end tell"],
-            capture_output=True, timeout=15, stdin=subprocess.DEVNULL, env=_clean_env(),
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return r.returncode == 0
+        _write_private_file(script, "#!/bin/bash\ncd ~\n" + shlex.join(cmd) + "\necho\n"
+                            "read -r -p 'Fertig. Sie können dieses Fenster schliessen und in Veilo nochmals fragen. ' _\n")
+        os.chmod(script, 0o700)
+        r = subprocess.run(["open", "-a", "Terminal", str(script)], capture_output=True, text=True, timeout=15,
+                           stdin=subprocess.DEVNULL, env=_clean_env())
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return str(exc)
+    return "" if r.returncode == 0 else (r.stderr.strip() or f"open endete mit Code {r.returncode}")[:200]
 
 
 _NEEDS_TTY_RE = re.compile(r"interactive terminal|not a tty|no tty|requires a tty|stdin is not a terminal", re.IGNORECASE)
@@ -277,8 +297,10 @@ class CloudLoginManager:
         with self._lock:
             own_cmd = list(self._cmd) if self._proc is proc and not (self._cancelled or self._timed_out) else []
         # the CLI wants to ask questions (provider, method, API key): let the user answer them in Terminal
-        in_terminal = (code != 0 and bool(own_cmd) and bool(_NEEDS_TTY_RE.search("\n".join(lines)))
-                       and open_in_terminal(own_cmd))
+        in_terminal, term_err = False, ""
+        if code != 0 and own_cmd and _NEEDS_TTY_RE.search("\n".join(lines)):
+            term_err = open_in_terminal(own_cmd)
+            in_terminal = not term_err
         with self._lock:
             if self._proc is not proc:
                 return
@@ -298,6 +320,10 @@ class CloudLoginManager:
             elif in_terminal:
                 self._state = "terminal"
                 self._detail = " ".join(self._cmd)
+            elif term_err:  # say what to type, not only what the CLI said
+                self._state = "error"
+                self._detail = (f"Die Anmeldung braucht ein Terminal, und Veilo konnte keines öffnen ({term_err}). "
+                                f"Bitte im Terminal ausführen: {shlex.join(self._cmd)}")
             else:
                 self._state = "error"
                 self._detail = detail or f"Beendet mit Code {code}"
