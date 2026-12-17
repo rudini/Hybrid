@@ -809,6 +809,12 @@ const SRV = [
   [/^lokales Modell sucht: (.*)$/, "Local model searches: $1", "Le modèle local cherche : $1", "Il modello locale cerca: $1"],
   [/^lokales Modell unterstützt keine Bilder.*$/, "The local model does not support images (choose a vision model)",
     "Le modèle local ne prend pas en charge les images (choisissez un modèle capable de vision)", "Il modello locale non supporta le immagini (scelga un modello con visione)"],
+  [/^Anhang nicht lesbar: (.*)$/, (_, rest) => "Attachment could not be read: " + srv(rest),
+    (_, rest) => "Pièce jointe illisible : " + srv(rest), (_, rest) => "Allegato non leggibile: " + srv(rest)],
+  [/^(.+): PDF ist passwortgeschützt; bitte ohne Passwort speichern und erneut anhängen$/, "$1: the PDF is password-protected; save it without a password and attach it again",
+    "$1 : le PDF est protégé par mot de passe ; enregistrez-le sans mot de passe et joignez-le à nouveau", "$1: il PDF è protetto da password; lo salvi senza password e lo alleghi di nuovo"],
+  [/^(.+): Datei ist beschädigt oder hat nicht das Format, das ihre Endung angibt$/, "$1: the file is damaged or not in the format its extension suggests",
+    "$1 : le fichier est endommagé ou n’a pas le format indiqué par son extension", "$1: il file è danneggiato o non ha il formato indicato dalla sua estensione"],
   [/^Hinweis: (.*)$/, (_, rest) => "Note: " + srv(rest), (_, rest) => "Remarque : " + srv(rest), (_, rest) => "Nota: " + srv(rest)],  // the reason behind it has its own rule below
   [/^Tool-Fehler \((\w+)\): (.*)$/, (_, kind, rest) => `Tool error (${kind}): ${srv(rest)}`,
     (_, kind, rest) => `Erreur d’outil (${kind}) : ${srv(rest)}`, (_, kind, rest) => `Errore dello strumento (${kind}): ${srv(rest)}`],

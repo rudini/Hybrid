@@ -839,6 +839,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 # state["roots"]: while another turn still runs, session.roots is that turn's list (its attachments included)
                 override_roots=[mine] if only_uploads else [*runner.state.get("roots", session.roots), mine] if mine.is_dir() else None,
                 override_msg="Nur die angehängten Dateien sind für diese Frage sichtbar" if only_uploads else None,
+                attached=sorted(f.name for f in mine.iterdir() if f.is_file()) if only_uploads else None,
             )
             if q is None:
                 return self.send_error(409, "a question is still running")

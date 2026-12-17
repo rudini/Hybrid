@@ -194,6 +194,91 @@ try:
                 ev_stop.append(e)
             assert any(e["type"] == "stopped" for e in ev_stop), ev_stop
 
+            # Local-only question about an attachment: the file is read before the model's first step (a small
+            # model otherwise answered "Ich kann keine anderen Dateien lesen" and opened nothing), and the cloud's
+            # note ("Lies keine anderen Dateien") is replaced by the attachment's name.
+            from pypdf import PdfWriter
+            up = Path(tempfile.mkdtemp()).resolve()
+            (up / "vertrag.txt").write_text("Mietvertrag: Kündigungsfrist 3 Monate")
+            seen_local = []
+            session.local_agent = lambda msgs: seen_local.append([dict(m) for m in msgs]) or "Frist: 3 Monate"
+            q_att = sr.start_turn("ist der vertrag korrekt?\n\n(Es geht nur um die Datei, die ich hochgeladen habe. "
+                                  "list_files mit dem Muster * zeigt sie. Lies keine anderen Dateien.)", "conv-att",
+                                  local=True, override_roots=[up], override_msg="Nur Anhang", attached=["vertrag.txt"])
+            ev_att = []
+            while (e := q_att.get()) is not None:
+                ev_att.append(e)
+            assert not any(e["type"] == "error" for e in ev_att), ev_att
+            msgs = seen_local[-1]
+            question = msgs[1]["content"]
+            assert "vertrag.txt" in question and "Lies keine anderen Dateien" not in question, question
+            assert msgs[2]["tool_calls"][0]["function"]["name"] == "read_file", msgs
+            assert msgs[3]["role"] == "tool" and "Kündigungsfrist 3 Monate" in msgs[3]["content"], msgs
+            assert session.roots == [root]  # the attachment folder was this turn's only
+
+            # A second attachment in the same conversation: the upload folder still holds the first one, which is
+            # not read again (its text is already in the conversation), and every tool-call id stays unique
+            (up / "nachtrag.txt").write_text("Nachtrag: Miete CHF 1'800")
+            q_att2 = sr.start_turn("und der Nachtrag?", "conv-att", local=True, override_roots=[up],
+                                   override_msg="Nur Anhang", attached=["nachtrag.txt", "vertrag.txt"])
+            while q_att2.get() is not None:
+                pass
+            msgs2 = seen_local[-1]
+            reads = [json.loads(c["function"]["arguments"])["path"] for m in msgs2 for c in m.get("tool_calls") or ()]
+            assert reads == ["vertrag.txt", "nachtrag.txt"], reads
+            ids = [c["id"] for m in msgs2 for c in m.get("tool_calls") or ()]
+            assert len(ids) == len(set(ids)), ids
+            assert "nachtrag.txt" in msgs2[-3]["content"] and "vertrag.txt" in msgs2[-3]["content"], msgs2[-3]
+            (up / "nachtrag.txt").unlink()
+
+            # Two long attachments share one read's worth of text: a 2B model with 16k tokens must still have room
+            (up / "a.txt").write_text("A" * 15000)
+            (up / "b.txt").write_text("B" * 15000)
+            pre = [{"role": "user", "content": "?"}]
+            session.roots = [up]
+            try:
+                assert session.preload_files(pre, ["a.txt", "b.txt"]) == ([], ["a.txt", "b.txt"], [])
+            finally:
+                session.roots = [root]
+            half = app.READ_CHARS // 2
+            for tool_msg, name in zip(pre[2:], ("a.txt", "b.txt")):
+                body = tool_msg["content"]
+                assert body.count(name[0].upper()) == half and f'path="{name}" and offset={half}' in body, body[-120:]
+            (up / "a.txt").unlink()
+            (up / "b.txt").unlink()
+
+            # An attachment that cannot be read: a plain error for the user, the model is not asked at all
+            w = PdfWriter()
+            w.add_blank_page(100, 100)
+            w.encrypt("geheim")
+            with (up / "gesperrt.pdf").open("wb") as f:
+                w.write(f)
+            (up / "leer.pdf").write_bytes(b"kein pdf")
+            calls_before = len(seen_local)
+            q_bad = sr.start_turn("Was steht drin?", "conv-att2", local=True, override_roots=[up],
+                                  override_msg="Nur Anhang", attached=["gesperrt.pdf", "leer.pdf"])
+            ev_bad = []
+            while (e := q_bad.get()) is not None:
+                ev_bad.append(e)
+            errs = [e["msg"] for e in ev_bad if e["type"] == "error"]
+            assert len(errs) == 2 and all(m.startswith("Anhang nicht lesbar: ") for m in errs), ev_bad
+            assert "gesperrt.pdf" in errs[0] and "leer.pdf" in errs[1], errs
+            assert len(seen_local) == calls_before, "the model must not answer without the file"
+
+            # More attachments than are read ahead: the question names the rest for the model to read itself, and
+            # four unreadable ones do not stop the turn while a fifth is still unread
+            for n in "abcd":
+                (up / f"{n}.pdf").write_bytes(b"kaputt")
+            (up / "e.txt").write_text("Fünfter Anhang")
+            q_many = sr.start_turn("Alle?", "conv-att3", local=True, override_roots=[up], override_msg="Nur Anhang",
+                                   attached=["a.pdf", "b.pdf", "c.pdf", "d.pdf", "e.txt"])
+            ev_many = []
+            while (e := q_many.get()) is not None:
+                ev_many.append(e)
+            assert not any(e["type"] == "error" for e in ev_many), ev_many
+            q_text = seen_local[-1][1]["content"]
+            assert "Noch nicht gelesen: e.txt" in q_text and "Angehängt:" not in q_text, q_text
+
             # reset_session isolates pseudonyms cleanly
             sr.reset_session()
             assert session.pseudo.value_of == {} and session.sent == set()
