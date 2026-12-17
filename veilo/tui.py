@@ -15,6 +15,7 @@ import re
 import select
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -775,10 +776,19 @@ class TuiApp:
 
         resume_status()
         esc: _EscWatcher | None = None
+        # Ctrl-C while the turn runs only sets a flag, read below between waits. As a KeyboardInterrupt it could land
+        # inside queue.get while that holds its lock, and Python then also raises "RuntimeError: release unlocked lock",
+        # which ended the TUI instead of the turn.
+        ctrl_c = threading.Event()
+        own_sigint = threading.current_thread() is threading.main_thread()  # only the main thread may set it
+        prev_sigint = signal.signal(signal.SIGINT, lambda *_: ctrl_c.set()) if own_sigint else None
         try:
             with _EscWatcher() as esc:
                 while True:
                     try:
+                        if ctrl_c.is_set():
+                            ctrl_c.clear()
+                            raise KeyboardInterrupt
                         if esc.pressed_esc():
                             if not stopped:
                                 stopped = True
@@ -950,6 +960,8 @@ class TuiApp:
                     elif kind == "audit":
                         self.last_audit = ev.get("entries") or []
         finally:
+            if own_sigint:
+                signal.signal(signal.SIGINT, prev_sigint if prev_sigint is not None else signal.default_int_handler)
             pause_status()
             flush_live()
             self.typeahead = _typeahead(bytes(esc.typed)) if esc is not None else ""
