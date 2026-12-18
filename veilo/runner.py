@@ -496,9 +496,10 @@ class SessionRunner:
                         ),
                     })
                 else:
-                    detail = next((l.strip() for l in reversed(sanitize_terminal(err_text).splitlines()) if l.strip()), "")
+                    clean_err = sanitize_terminal(err_text)  # before matching: colour codes break \b in the quota check
+                    detail = next((l.strip() for l in reversed(clean_err.splitlines()) if l.strip()), "")
                     suffix = f": {detail[:200]}" if detail else ""
-                    q.put({"type": "error", "quota": app.is_quota_error(err_text), "msg": f"{cloud} beendet mit Code {code}{suffix}"})
+                    q.put({"type": "error", "quota": app.is_quota_error(clean_err), "msg": f"{cloud} beendet mit Code {code}{suffix}"})
             else:
                 c["first"] = False
                 answer = "".join(text_chunks)

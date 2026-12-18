@@ -886,7 +886,7 @@ with tempfile.TemporaryDirectory() as wd_q:
     orig_wh = tui.shutil.which
     try:
         app.cloud_command = lambda *a, **kw: [
-            "sh", "-c", "printf '\\033[91mError: \\033[0mFree usage limit reached. Subscribe to keep going\\n' >&2; exit 1"]
+            "sh", "-c", "printf '\\033[91mError: \\033[0mFree usage \\033[1mlimit\\033[0m reached \\033[91m429\\033[0m. Subscribe to keep going\\n' >&2; exit 1"]
         tui.shutil.which = lambda _: "/usr/bin/true"
         s_q = app.Session({"always_local": [], "upload_anyway": []}, [r_main], FakeGate())
         cfg_q = {
@@ -899,7 +899,7 @@ with tempfile.TemporaryDirectory() as wd_q:
             t_q.run_turn("hi")
         out_q = buf_q.getvalue()
         assert "Kontingent der Online-KI ist aufgebraucht" in out_q, out_q
-        assert "Free usage limit reached" in out_q and "\x1b" not in out_q and "[91m" not in out_q, out_q
+        assert "Free usage limit reached 429" in out_q and "\x1b" not in out_q and "[91m" not in out_q, out_q
     finally:
         app.cloud_command = orig_cc
         tui.shutil.which = orig_wh
