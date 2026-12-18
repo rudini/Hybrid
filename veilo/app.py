@@ -3022,6 +3022,40 @@ def stop(proc: subprocess.Popen) -> None:
                 pass
 
 
+_OPENCODE_RUN_STYLE: dict[str, str] = {}  # opencode binary -> "v1" (`run --dir`) or "v2" (no --dir: cwd is the dir)
+
+
+def _opencode_run_style() -> str:
+    """v1 `opencode run` takes --dir; v2 (@opencode/cli) has no --dir and prints its help on it instead of
+    running: it works in its own cwd and starts its server there with --standalone. Asked once per binary."""
+    path = shutil.which("opencode") or ""
+    if path not in _OPENCODE_RUN_STYLE:
+        try:
+            r = subprocess.run(["opencode", "run", "--help"], capture_output=True, text=True, timeout=15,
+                               stdin=subprocess.DEVNULL, cwd=tempfile.gettempdir(), env=_clean_env())
+            out = r.stdout + r.stderr
+        except (OSError, subprocess.TimeoutExpired):
+            out = ""
+        # an unreadable help keeps the v1 form this code always used
+        _OPENCODE_RUN_STYLE[path] = "v1" if "--dir" in out or not out.strip() else "v2"
+    return _OPENCODE_RUN_STYLE[path]
+
+
+def _adapt_opencode(cmd: list[str], cwd: str) -> tuple[list[str], str]:
+    """For OpenCode v2: drop `--dir X` and run in X instead, on a private server started there (--standalone),
+    so it reads the opencode.json veilo wrote in X (v2 migrates its v1 `mcp` and `permission` keys) and not
+    the user's background service; --archived keeps veilo's sessions out of the user's session list."""
+    if not cmd or Path(cmd[0]).name != "opencode" or len(cmd) < 2 or cmd[1] != "run" or "--dir" not in cmd:
+        return cmd, cwd
+    if _opencode_run_style() != "v2":
+        return cmd, cwd
+    i = cmd.index("--dir")
+    if i + 1 >= len(cmd):
+        return cmd, cwd
+    oc_dir = cmd[i + 1]
+    return cmd[:2] + ["--standalone", "--archived"] + cmd[2:i] + cmd[i + 2:], oc_dir
+
+
 def _split_stdin_prompt(cmd: list[str]) -> tuple[list[str], str | None]:
     """Move the trailing `-- <prompt>` of a cloud command to stdin, keeping prompts out of argv / `ps aux` (#14).
     claude -p and opencode run read the whole of stdin as the message when no message argument is given,
@@ -3044,6 +3078,7 @@ def run_cloud(cmd: list[str], cwd: str, restore, out=_stdout, on_tool=None, on_s
     capture_err = say_quiet or (on_stderr is not None)
     stderr_target = subprocess.PIPE if capture_err else None
     keep_keys = ("VEILO_TOKEN",) if cmd and Path(cmd[0]).name in ("codex", "opencode") else ()
+    cmd, cwd = _adapt_opencode(cmd, cwd)
     exec_cmd, stdin_prompt = _split_stdin_prompt(cmd)
     proc = subprocess.Popen(
         exec_cmd, cwd=cwd,
