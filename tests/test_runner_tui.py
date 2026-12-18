@@ -1228,9 +1228,47 @@ with tempfile.TemporaryDirectory() as td_reg:
     _oc_key = app.shutil.which("opencode") or ""
     app._OPENCODE_RUN_STYLE[_oc_key] = "v2"
     v2_cmd, v2_cwd = app._adapt_opencode(exec_oc, str(reg_root))
-    assert "--dir" not in v2_cmd and v2_cmd[:4] == ["opencode", "run", "--standalone", "--archived"], v2_cmd
+    assert "--dir" not in v2_cmd and v2_cmd[:6] == ["opencode", "run", "--standalone", "--archived", "--format", "json"], v2_cmd
     assert v2_cwd == str(reg_root / "oc-sid-o") and "-c" not in v2_cmd, (v2_cmd, v2_cwd)
-    assert v2_cmd[4:6] == ["-s", "ses_sid-o"], v2_cmd
+    # the first turn lets OpenCode make the session (an invented id gets "Free usage limit reached");
+    # its JSON events give the id, kept in the folder, and later turns continue it with -s
+    assert "-s" not in v2_cmd, v2_cmd
+
+    class _OcProc:
+        def __init__(self, lines):
+            self.stdout = lines
+        def wait(self):
+            return 1
+    _sid = "ses_d75f40428ffeb4SYJyxpXq8s7a"
+    _oc_lines = [
+        json.dumps({"type": "step_start", "sessionID": _sid, "part": {"type": "step-start"}}) + "\n",
+        json.dumps({"type": "tool_use", "sessionID": _sid, "part": {"type": "tool", "tool": "veilo_read_file",
+                                                                     "state": {"status": "completed", "input": {"path": "a.txt"}}}}) + "\n",
+        json.dumps({"type": "tool_use", "sessionID": _sid, "part": {"type": "tool", "tool": "websearch",
+                                                                     "state": {"input": {"query": "AHV"}}}}) + "\n",
+        "kein json\n",
+        json.dumps({"type": "text", "sessionID": _sid, "part": {"type": "text", "text": "Teil eins"}}) + "\n",
+        json.dumps({"type": "text", "sessionID": _sid, "part": {"type": "text", "text": "Teil zwei"}}) + "\n",
+        json.dumps({"type": "error", "sessionID": _sid, "error": {"type": "provider.free-limit", "status": 429,
+                                                                   "message": "Free usage limit reached."}}) + "\n",
+    ]
+    _oc_text, _oc_tools, _oc_err = [], [], []
+    _rc = app._stream_opencode(_OcProc(_oc_lines), Path(v2_cwd), lambda t, final=False: _oc_text.append(t),
+                               lambda n, a: _oc_tools.append((n, a)), on_stderr=_oc_err.append)
+    assert _rc == 1 and "".join(_oc_text) == "Teil eins\n\nTeil zwei", (_rc, _oc_text)
+    assert _oc_tools == [("mcp__veilo__read_file", {"path": "a.txt"}), ("WebSearch", {"query": "AHV"})], _oc_tools
+    assert app.is_quota_error("".join(_oc_err)), _oc_err
+    assert (Path(v2_cwd) / "session-id").read_text() == _sid
+    assert stat.S_IMODE((Path(v2_cwd) / "session-id").stat().st_mode) == 0o600
+    v2_next, _ = app._adapt_opencode(exec_oc, str(reg_root))
+    assert v2_next[2:6] == ["--standalone", "-s", _sid, "--format"] and "--archived" not in v2_next, v2_next
+    _new = "ses_d75f00000ffeAAAAAAAAAAAAAA"  # OpenCode answered -s with another session: follow it
+    app._stream_opencode(_OcProc([json.dumps({"type": "step_start", "sessionID": _new}) + "\n"]), Path(v2_cwd),
+                         lambda t, final=False: None, None)
+    assert (Path(v2_cwd) / "session-id").read_text() == _new
+    (Path(v2_cwd) / "session-id").write_text("ses_../../x")  # a damaged file starts a new session
+    assert "-s" not in app._adapt_opencode(exec_oc, str(reg_root))[0]
+    (Path(v2_cwd) / "session-id").unlink()
     v2_dash, _ = app._adapt_opencode(cmd_oc_dash[:-1] + ["-c"], str(reg_root))
     assert v2_dash[-2:] == ["--", "-c"] and v2_dash.count("-c") == 1, v2_dash
     app._OPENCODE_RUN_STYLE[_oc_key] = "v1"
