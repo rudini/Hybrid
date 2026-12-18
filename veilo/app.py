@@ -3031,7 +3031,7 @@ def _opencode_run_style() -> str:
     path = shutil.which("opencode") or ""
     if path not in _OPENCODE_RUN_STYLE:
         try:
-            r = subprocess.run(["opencode", "run", "--help"], capture_output=True, text=True, timeout=15,
+            r = subprocess.run(["opencode", "run", "--help"], capture_output=True, text=True, timeout=15, check=False,
                                stdin=subprocess.DEVNULL, cwd=tempfile.gettempdir(), env=_clean_env())
             out = r.stdout + r.stderr
         except (OSError, subprocess.TimeoutExpired):
