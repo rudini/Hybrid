@@ -3052,7 +3052,9 @@ def _opencode_run_style() -> str:
 def _adapt_opencode(cmd: list[str], cwd: str) -> tuple[list[str], str]:
     """For OpenCode v2: drop `--dir X` and run in X instead, on a private server started there (--standalone),
     so it reads the opencode.json veilo wrote in X (v2 migrates its v1 `mcp` and `permission` keys) and not
-    the user's background service; --archived keeps veilo's sessions out of the user's session list."""
+    the user's background service; --archived keeps veilo's sessions out of the user's session list.
+    JSON events (--format json) carry the session id OpenCode made: _stream_opencode keeps it in X/session-id,
+    and later turns continue it with -s. An id veilo makes up itself gets "Free usage limit reached"."""
     if not cmd or Path(cmd[0]).name != "opencode" or len(cmd) < 2 or cmd[1] != "run" or "--dir" not in cmd:
         return cmd, cwd
     if _opencode_run_style() != "v2":
@@ -3061,12 +3063,19 @@ def _adapt_opencode(cmd: list[str], cwd: str) -> tuple[list[str], str]:
     if i + 1 >= len(cmd):
         return cmd, cwd
     oc_dir = cmd[i + 1]
-    # v2 `-c` skips archived sessions and starts a new one; `-s` creates the session first, then continues it
+    # v2 `-c` skips archived sessions and starts a new one: continue by the saved id instead
     rest = cmd[2:i] + cmd[i + 2:]
     end = rest.index("--") if "--" in rest else len(rest)  # the prompt after `--` stays as it is, even "-c"
     rest = [a for a in rest[:end] if a != "-c"] + rest[end:]
-    sid = "ses_" + Path(oc_dir).name.removeprefix("oc-")
-    return cmd[:2] + ["--standalone", "--archived", "-s", sid] + rest, oc_dir
+    try:
+        sid = (Path(oc_dir) / "session-id").read_text(encoding="utf-8").strip()
+    except OSError:
+        sid = ""
+    session = ["-s", sid] if _OPENCODE_SID_RE.fullmatch(sid) else ["--archived"]
+    return cmd[:2] + ["--standalone", *session, "--format", "json"] + rest, oc_dir
+
+
+_OPENCODE_SID_RE = re.compile(r"ses_[0-9A-Za-z]{10,40}")
 
 
 def _split_stdin_prompt(cmd: list[str]) -> tuple[list[str], str | None]:
@@ -3258,6 +3267,8 @@ def _stream(proc, cmd, cwd, restore, out, on_tool, on_model=None, on_stderr=None
         return _stream_agy(proc, Path(cwd), emit, on_tool, on_model=on_model, on_stderr=on_stderr)
     elif cmd[0] == "codex" and "--json" in cmd:
         return _stream_codex(proc, Path(cwd), emit, on_tool, on_model=on_model, on_stderr=on_stderr)
+    elif Path(cmd[0]).name == "opencode" and "--format" in cmd:
+        return _stream_opencode(proc, Path(cwd), emit, on_tool, on_stderr=on_stderr)
     else:
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
         while chunk := os.read(proc.stdout.fileno(), 4096):
@@ -3350,6 +3361,46 @@ def _stream_codex(proc, workdir: Path, emit, on_tool, on_model=None, on_stderr=N
                 say(err_msg[:300])
                 if on_stderr:
                     on_stderr(err_msg + "\n")
+    emit("", final=True)
+    return proc.wait()
+
+
+def _stream_opencode(proc, workdir: Path, emit, on_tool, on_stderr=None) -> int:
+    """Parse `opencode run --format json` (v2) JSONL: keep the session id OpenCode made in workdir/session-id,
+    stream text parts, report veilo tool calls and web searches, pass errors on (they are not on stderr)."""
+    sid_file = workdir / "session-id"
+    wrote = False
+    for line in proc.stdout:
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        sid = ev.get("sessionID")
+        if isinstance(sid, str) and _OPENCODE_SID_RE.fullmatch(sid) and not sid_file.exists():
+            _write_private_file(sid_file, sid)
+        part = ev.get("part") if isinstance(ev.get("part"), dict) else {}
+        etype = ev.get("type")
+        if etype == "text" and isinstance(part.get("text"), str) and part["text"]:
+            if wrote:
+                emit("\n\n")
+            emit(part["text"])
+            wrote = True
+        elif etype == "tool_use" and on_tool:
+            tool = str(part.get("tool") or "")
+            state = part.get("state") if isinstance(part.get("state"), dict) else {}
+            args = state.get("input") if isinstance(state.get("input"), dict) else {}
+            if tool.startswith("veilo_"):
+                on_tool(f"mcp__veilo__{tool.removeprefix('veilo_')}", args)
+            elif tool == "websearch":
+                on_tool("WebSearch", {"query": str(args.get("query") or "")})
+        elif etype == "error":
+            err = ev.get("error")
+            msg = str((err.get("message") if isinstance(err, dict) else err) or "Fehler")
+            say(msg[:300])
+            if on_stderr:
+                on_stderr("Error: " + msg + "\n")
     emit("", final=True)
     return proc.wait()
 
