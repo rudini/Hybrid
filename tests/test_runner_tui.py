@@ -1202,7 +1202,10 @@ with tempfile.TemporaryDirectory() as td_reg:
     app._OPENCODE_RUN_STYLE[_oc_key] = "v2"
     v2_cmd, v2_cwd = app._adapt_opencode(exec_oc, str(reg_root))
     assert "--dir" not in v2_cmd and v2_cmd[:4] == ["opencode", "run", "--standalone", "--archived"], v2_cmd
-    assert v2_cwd == str(reg_root / "oc-sid-o") and "-c" in v2_cmd, (v2_cmd, v2_cwd)
+    assert v2_cwd == str(reg_root / "oc-sid-o") and "-c" not in v2_cmd, (v2_cmd, v2_cwd)
+    assert v2_cmd[4:6] == ["-s", "ses_sid-o"], v2_cmd
+    v2_dash, _ = app._adapt_opencode(cmd_oc_dash[:-1] + ["-c"], str(reg_root))
+    assert v2_dash[-2:] == ["--", "-c"] and v2_dash.count("-c") == 1, v2_dash
     app._OPENCODE_RUN_STYLE[_oc_key] = "v1"
     assert app._adapt_opencode(exec_oc, str(reg_root)) == (exec_oc, str(reg_root))
     assert app._adapt_opencode(["claude", "-p"], "/x") == (["claude", "-p"], "/x")
