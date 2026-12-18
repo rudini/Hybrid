@@ -1196,6 +1196,31 @@ with tempfile.TemporaryDirectory() as td_reg:
     )
     exec_oc, stdin_oc = app._split_stdin_prompt(cmd_oc_dash)
     assert stdin_oc == "--bare" and "--bare" not in exec_oc and "--" not in exec_oc, (exec_oc, stdin_oc)
+    # OpenCode v2 (@opencode/cli) has no `run --dir` and prints its help on it: run in that dir instead,
+    # on a private server; v1 keeps --dir. The style is read from `opencode run --help`.
+    _oc_key = app.shutil.which("opencode") or ""
+    app._OPENCODE_RUN_STYLE[_oc_key] = "v2"
+    v2_cmd, v2_cwd = app._adapt_opencode(exec_oc, str(reg_root))
+    assert "--dir" not in v2_cmd and v2_cmd[:4] == ["opencode", "run", "--standalone", "--archived"], v2_cmd
+    assert v2_cwd == str(reg_root / "oc-sid-o") and "-c" in v2_cmd, (v2_cmd, v2_cwd)
+    app._OPENCODE_RUN_STYLE[_oc_key] = "v1"
+    assert app._adapt_opencode(exec_oc, str(reg_root)) == (exec_oc, str(reg_root))
+    assert app._adapt_opencode(["claude", "-p"], "/x") == (["claude", "-p"], "/x")
+    app._OPENCODE_RUN_STYLE.pop(_oc_key, None)
+    with tempfile.TemporaryDirectory() as _ocd2:
+        _oc2 = Path(_ocd2) / "opencode"
+        _old_path2 = os.environ.get("PATH", "")
+        os.environ["PATH"] = f"{_ocd2}:{_old_path2}"
+        try:
+            _oc2.write_text("#!/bin/sh\necho 'USAGE\n  opencode run [flags] [<message...>]\nFLAGS\n  --worktree, -w'\n")
+            _oc2.chmod(0o755)
+            assert app._opencode_run_style() == "v2"
+            app._OPENCODE_RUN_STYLE.clear()
+            _oc2.write_text("#!/bin/sh\necho '      --dir          directory to run in'\n")
+            assert app._opencode_run_style() == "v1"
+        finally:
+            os.environ["PATH"] = _old_path2
+            app._OPENCODE_RUN_STYLE.clear()
 
     # B3: Gate.scan restarts resident gate once on OSError
     import threading
