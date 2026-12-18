@@ -3053,7 +3053,12 @@ def _adapt_opencode(cmd: list[str], cwd: str) -> tuple[list[str], str]:
     if i + 1 >= len(cmd):
         return cmd, cwd
     oc_dir = cmd[i + 1]
-    return cmd[:2] + ["--standalone", "--archived"] + cmd[2:i] + cmd[i + 2:], oc_dir
+    # v2 `-c` skips archived sessions and starts a new one; `-s` creates the session first, then continues it
+    rest = cmd[2:i] + cmd[i + 2:]
+    end = rest.index("--") if "--" in rest else len(rest)  # the prompt after `--` stays as it is, even "-c"
+    rest = [a for a in rest[:end] if a != "-c"] + rest[end:]
+    sid = "ses_" + Path(oc_dir).name.removeprefix("oc-")
+    return cmd[:2] + ["--standalone", "--archived", "-s", sid] + rest, oc_dir
 
 
 def _split_stdin_prompt(cmd: list[str]) -> tuple[list[str], str | None]:
