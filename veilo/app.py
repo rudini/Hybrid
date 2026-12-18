@@ -3369,6 +3369,7 @@ def _stream_opencode(proc, workdir: Path, emit, on_tool, on_stderr=None) -> int:
     """Parse `opencode run --format json` (v2) JSONL: keep the session id OpenCode made in workdir/session-id,
     stream text parts, report veilo tool calls and web searches, pass errors on (they are not on stderr)."""
     sid_file = workdir / "session-id"
+    saved = sid_file.read_text(encoding="utf-8").strip() if sid_file.exists() else ""
     wrote = False
     for line in proc.stdout:
         try:
@@ -3378,8 +3379,9 @@ def _stream_opencode(proc, workdir: Path, emit, on_tool, on_stderr=None) -> int:
         if not isinstance(ev, dict):
             continue
         sid = ev.get("sessionID")
-        if isinstance(sid, str) and _OPENCODE_SID_RE.fullmatch(sid) and not sid_file.exists():
+        if isinstance(sid, str) and _OPENCODE_SID_RE.fullmatch(sid) and sid != saved:  # also when -s got a new one
             _write_private_file(sid_file, sid)
+            saved = sid
         part = ev.get("part") if isinstance(ev.get("part"), dict) else {}
         etype = ev.get("type")
         if etype == "text" and isinstance(part.get("text"), str) and part["text"]:

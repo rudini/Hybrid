@@ -1262,6 +1262,10 @@ with tempfile.TemporaryDirectory() as td_reg:
     assert stat.S_IMODE((Path(v2_cwd) / "session-id").stat().st_mode) == 0o600
     v2_next, _ = app._adapt_opencode(exec_oc, str(reg_root))
     assert v2_next[2:6] == ["--standalone", "-s", _sid, "--format"] and "--archived" not in v2_next, v2_next
+    _new = "ses_d75f00000ffeAAAAAAAAAAAAAA"  # OpenCode answered -s with another session: follow it
+    app._stream_opencode(_OcProc([json.dumps({"type": "step_start", "sessionID": _new}) + "\n"]), Path(v2_cwd),
+                         lambda t, final=False: None, None)
+    assert (Path(v2_cwd) / "session-id").read_text() == _new
     (Path(v2_cwd) / "session-id").write_text("ses_../../x")  # a damaged file starts a new session
     assert "-s" not in app._adapt_opencode(exec_oc, str(reg_root))[0]
     (Path(v2_cwd) / "session-id").unlink()
