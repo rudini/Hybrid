@@ -142,6 +142,9 @@ def run_e2e() -> None:
         fake_cloud_script.write_text(
             "import sys\n"
             "prompt = sys.argv[1]\n"
+            "if 'LIMITTEST' in prompt:\n"
+            "    sys.stderr.write('\\x1b[91mError: \\x1b[0mFree usage limit reached. Subscribe to keep going\\n')\n"
+            "    sys.exit(1)\n"
             "out = (\n"
             "    'Antwort für [PERSON_1] ([EMAIL_1]).\\n\\n'\n"
             "    'Quelle: [Doku](https://example.com/a*b*c)\\n\\n'\n"
@@ -353,6 +356,17 @@ def run_e2e() -> None:
                 turn2 = page.locator("#thread .turn").nth(1).inner_text()
                 assert "Not sent" in turn2 and "You kept your question back" in turn2, turn2
                 assert session.outbox == []
+                # a used-up quota gets a plain explanation; the raw CLI text stays under the details, without escape codes
+                page.fill("#q", "LIMITTEST")
+                page.click("#send")
+                card3 = page.locator("#thread .turn").nth(2).locator(".review")
+                card3.wait_for(state="visible", timeout=10000)
+                card3.locator("[data-send]").click()
+                page.wait_for_function("() => !document.getElementById('send')?.classList.contains('stop')", timeout=10000)
+                turn3 = page.locator("#thread .turn").nth(2)
+                assert "quota is used up" in turn3.inner_text(), turn3.inner_text()
+                raw = turn3.locator(".alert").text_content()
+                assert "Free usage limit reached" in raw and "\x1b" not in raw and "[91m" not in raw, raw
 
                 assert not page_errors, f"Uncaught page errors: {page_errors}"
                 assert not console_errors, f"Console errors: {console_errors}"

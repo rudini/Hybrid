@@ -920,6 +920,8 @@ class TuiApp:
                         else:
                             if "local model not reachable" in msg:
                                 msg = self.t("local_offline_panel", msg=msg)
+                            elif ev.get("quota"):
+                                msg = self.t("quota_hint") + "\n\n" + msg
                             self.console.print(
                                 Panel(Text(msg), title=f"[bold red]{self.t('error_title')}[/]",
                                       border_style="red", box=box.ROUNDED, expand=False)
