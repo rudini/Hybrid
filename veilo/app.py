@@ -118,6 +118,14 @@ def open_in_terminal(cmd: list[str]) -> str:
 _NEEDS_TTY_RE = re.compile(r"interactive terminal|not a tty|no tty|requires a tty|stdin is not a terminal", re.IGNORECASE)
 
 
+_QUOTA_ERR_RE = re.compile(r"usage limit|rate limit|quota|too many requests|\b429\b", re.IGNORECASE)
+
+
+def is_quota_error(text: str) -> bool:
+    """Return True when CLI error output says the plan, free tier or rate limit is used up."""
+    return bool(_QUOTA_ERR_RE.search(text or ""))
+
+
 def is_auth_error(text: str) -> bool:
     """Return True when CLI error output indicates missing or expired login/authentication."""
     return bool(_AUTH_ERR_RE.search(text or ""))

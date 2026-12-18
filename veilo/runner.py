@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 
 from . import app, history
-from .core import _SHORT, Pseudonyms
+from .core import _SHORT, Pseudonyms, sanitize_terminal
 
 _LABEL_OF = {short: label for label, short in _SHORT.items()}  # "PERSON" -> "private_person"
 
@@ -496,9 +496,10 @@ class SessionRunner:
                         ),
                     })
                 else:
-                    detail = next((l.strip() for l in reversed(err_text.splitlines()) if l.strip()), "")
+                    clean_err = sanitize_terminal(err_text)  # before matching: colour codes break \b in the quota check
+                    detail = next((l.strip() for l in reversed(clean_err.splitlines()) if l.strip()), "")
                     suffix = f": {detail[:200]}" if detail else ""
-                    q.put({"type": "error", "msg": f"{cloud} beendet mit Code {code}{suffix}"})
+                    q.put({"type": "error", "quota": app.is_quota_error(clean_err), "msg": f"{cloud} beendet mit Code {code}{suffix}"})
             else:
                 c["first"] = False
                 answer = "".join(text_chunks)

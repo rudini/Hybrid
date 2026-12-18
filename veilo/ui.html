@@ -2087,7 +2087,8 @@ async function ask(question, note = "") {
         else if (/local model not reachable/.test(ev.msg || "")) t.fail(ev.msg);
         else {
           const m = ev.msg || "";
-          const plainly = /^\S+ beendet mit Code -?\d+/.test(m) ? L("Die Online-KI hat die Anfrage mit einem Fehler abgebrochen.", "The cloud AI stopped with an error.", "L’IA en ligne a interrompu la requête avec une erreur.", "L’IA online ha interrotto la richiesta con un errore.")
+          const plainly = ev.quota ? L("Das Kontingent der Online-KI ist aufgebraucht (z. B. das Gratis-Limit). Melden Sie sich an, wählen Sie in den Einstellungen ein anderes Modell oder fragen Sie später nochmals.", "The cloud AI's quota is used up (e.g. the free limit). Sign in, choose another model in Settings or ask again later.", "Le quota de l’IA en ligne est épuisé (p. ex. la limite gratuite). Connectez-vous, choisissez un autre modèle dans les Réglages ou réessayez plus tard.", "La quota dell’IA online è esaurita (ad es. il limite gratuito). Acceda, scelga un altro modello nelle Impostazioni o riprovi più tardi.")
+            : /^\S+ beendet mit Code -?\d+/.test(m) ? L("Die Online-KI hat die Anfrage mit einem Fehler abgebrochen.", "The cloud AI stopped with an error.", "L’IA en ligne a interrompu la requête avec une erreur.", "L’IA online ha interrotto la richiesta con un errore.")
             : /^RuntimeError: local model HTTP/.test(m) ? L("Das lokale Modell hat einen Fehler gemeldet.", "The local model reported an error.", "Le modèle local a signalé une erreur.", "Il modello locale ha segnalato un errore.")
             : /^[A-Za-z]+Error: /.test(m) ? L("Unerwarteter Fehler.", "Unexpected error.", "Erreur inattendue.", "Errore imprevisto.") : "";
           if (plainly) t.alert(L("Das hat nicht geklappt", "That did not work", "Cela n’a pas fonctionné", "Non ha funzionato"), plainly, srv(m), true);
@@ -2952,6 +2953,8 @@ $("cloudcancel").addEventListener("click", () => { if (settingsLoginCancel) sett
 
 applyLang(LANG);
 loadInfo().then(() => { checkLocal(); checkCloudAuth(); });
+// back from the Terminal login window: drop a stale "not signed in" badge
+window.addEventListener("focus", () => { if (!document.querySelector(".status .cloudrow.authbad")) return; checkCloudAuth(); });
 
 const allEyes = () => document.querySelectorAll("svg.eyes");
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;

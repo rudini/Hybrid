@@ -877,6 +877,33 @@ with tempfile.TemporaryDirectory() as wd_auth:
         app.cloud_auth_status = orig_st
         tui.shutil.which = orig_wh
 
+# A used-up quota (opencode's free limit) gets a plain hint, not only the raw CLI text, and no escape codes
+assert app.is_quota_error("Error: Free usage limit reached. Free models work in OpenCode")
+assert app.is_quota_error("429 Too Many Requests")
+assert not app.is_quota_error("ECONNREFUSED: Unable to connect.")
+with tempfile.TemporaryDirectory() as wd_q:
+    orig_cc = app.cloud_command
+    orig_wh = tui.shutil.which
+    try:
+        app.cloud_command = lambda *a, **kw: [
+            "sh", "-c", "printf '\\033[91mError: \\033[0mFree usage \\033[1mlimit\\033[0m reached \\033[91m429\\033[0m. Subscribe to keep going\\n' >&2; exit 1"]
+        tui.shutil.which = lambda _: "/usr/bin/true"
+        s_q = app.Session({"always_local": [], "upload_anyway": []}, [r_main], FakeGate())
+        cfg_q = {
+            "cloud": "codex", "cloud_model": "", "local_url": "http://127.0.0.1:1/v1", "local_model": "m",
+            "local_api_key": "", "allow_insecure_http": False, "always_local": [], "upload_anyway": [], "allowed_folders": [],
+        }
+        buf_q = StringIO()
+        t_q = tui.TuiApp(cfg_q, s_q, FakeGate(), "http://127.0.0.1:9/mcp", wd_q, console=Console(file=buf_q, force_terminal=False, width=200))
+        with t_q.runner:
+            t_q.run_turn("hi")
+        out_q = buf_q.getvalue()
+        assert "Kontingent der Online-KI ist aufgebraucht" in out_q, out_q
+        assert "Free usage limit reached 429" in out_q and "\x1b" not in out_q and "[91m" not in out_q, out_q
+    finally:
+        app.cloud_command = orig_cc
+        tui.shutil.which = orig_wh
+
 # ---------------------------------------------------------------------------
 # 8. Live Cloud Model Detection + Display in /status, Header & Bottom Toolbar
 # ---------------------------------------------------------------------------
