@@ -1,7 +1,11 @@
 # Veilo Reel – Post-Texte
 
 Dateien: `veilo-reel.mp4` (1080×1920, 24 s, mit Sound), `veilo-reel-ohne-ton.mp4` (für Plattform-Musik),
-`veilo-reel-cover.png` (Titelbild). Neu rendern: `node render.cjs out.mp4` und `python3 sound.py ton.wav`.
+`veilo-reel-cover.png` (Titelbild).
+LinkedIn: `veilo-linkedin-quadrat.mp4` (1080×1080, 24 s, mit Sound, Texte in Sie-Form) und `veilo-linkedin-cover.png`.
+
+Neu rendern: `node render.cjs out.mp4`, quadratisch `REEL=reel-square.html node render.cjs out.mp4`,
+Ton `python3 sound.py ton.wav`, dann mit ffmpeg zusammenführen.
 
 ## Instagram / TikTok
 

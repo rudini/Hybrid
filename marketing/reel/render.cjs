@@ -1,13 +1,16 @@
 // Renders reel.html frame by frame and pipes PNGs into ffmpeg.
-// Usage: node render.js out.mp4 [fps]      |  node render.js --stills dir t1 t2 ...
+// Usage: node render.cjs out.mp4 [fps]  |  node render.cjs --stills dir t1 t2 ...
+// Other page: REEL=reel-square.html node render.cjs out.mp4  (size is taken from the page's <body>)
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
 const path = require('path');
 (async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 });
-  await page.goto('file://' + path.resolve(__dirname, 'reel.html') + '?capture');
+  await page.goto('file://' + path.resolve(__dirname, process.env.REEL || 'reel.html') + '?capture');
   await page.evaluate(() => document.fonts.ready);
+  const [w, h] = await page.evaluate(() => [document.body.offsetWidth, document.body.offsetHeight]);
+  await page.setViewportSize({ width: w, height: h });
   if (process.argv[2] === '--stills') {
     const dir = process.argv[3];
     for (const t of process.argv.slice(4)) {

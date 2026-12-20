@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<title>Veilo Reel (quadratisch, LinkedIn)</title>
+<style>
+  @font-face { font-family: "InterR"; src: local("Inter Display"), local("Inter"); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1080px; height: 1080px; overflow: hidden; background: #0B0C0E; }
+  body { font-family: "Inter Display", "Inter", system-ui, sans-serif; color: #F2F3F5; -webkit-font-smoothing: antialiased; }
+  #stage { position: absolute; inset: 0; overflow: hidden; }
+  .abs { position: absolute; }
+  .layer { position: absolute; inset: 0; }
+
+  /* background glows */
+  #glowRed { left: -310px; top: -310px; width: 1700px; height: 1700px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(220,38,38,0.38) 0%, rgba(220,38,38,0) 60%); }
+  #glowGreen { left: -310px; top: -310px; width: 1700px; height: 1700px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(34,160,100,0.30) 0%, rgba(34,160,100,0) 60%); }
+  #grain { background-image: repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0 2px, transparent 2px 4px); }
+
+  /* text */
+  .h { font-weight: 800; letter-spacing: -0.03em; line-height: 1.04; text-align: center; left: 70px; right: 70px; }
+  .sub { font-weight: 500; letter-spacing: -0.01em; line-height: 1.3; text-align: center; left: 90px; right: 90px; color: #B8BEC6; }
+  .red { color: #FF4D4D; }
+  .yel { background: #FFE566; color: #15191E; padding: 0 0.15em; border-radius: 6px; }
+  .grn { color: #4ADE80; }
+
+  /* document */
+  .doc { width: 560px; left: 50px; background: #FAFAF7; color: #15191E; border-radius: 24px; padding: 38px 40px 30px;
+    box-shadow: 0 40px 120px rgba(0,0,0,0.55); }
+  .doc .title { font-weight: 800; font-size: 30px; letter-spacing: -0.02em; display: flex; justify-content: space-between; align-items: center; }
+  .doc .title small { font-size: 18px; font-weight: 600; color: #8A929B; }
+  .doc hr { border: 0; height: 3px; background: #E3E6EA; margin: 18px 0 10px; }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 11px 0; font-size: 23px; border-bottom: 2px dashed #E7E9EC; }
+  .row:last-child { border-bottom: 0; }
+  .row .k { color: #6B7480; font-weight: 500; }
+  .row .v { position: relative; font-weight: 700; font-family: "DejaVu Sans Mono", monospace; font-size: 21px; letter-spacing: -0.02em; }
+  .v .real { position: relative; z-index: 1; }
+  .v .bar { position: absolute; z-index: 2; right: -8px; top: -6px; bottom: -6px; width: 0; background: #0B0C0E; border-radius: 6px;
+    color: #FFE566; font-size: 19px; display: flex; align-items: center; justify-content: center; overflow: hidden; white-space: nowrap; }
+
+  /* chips */
+  .chip { padding: 12px 20px; border-radius: 999px; font-weight: 700; font-size: 22px; font-family: "DejaVu Sans Mono", monospace;
+    white-space: nowrap; transform: translate(-50%, -50%); }
+  .chip.bad { background: #FF4D4D; color: #fff; box-shadow: 0 10px 40px rgba(255,77,77,0.55); }
+  .chip.ok { background: #0B0C0E; color: #FFE566; border: 3px solid #FFE566; box-shadow: 0 10px 40px rgba(255,229,102,0.25); }
+
+  /* cloud */
+  #cloud { left: 690px; top: 470px; width: 340px; height: 212px; transform-origin: 50% 50%; }
+  #cloudLabel { left: 660px; width: 400px; top: 700px; text-align: center; font-size: 22px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; color: #8A929B; }
+
+  /* gate */
+  #gate { left: 641px; width: 8px; top: 360px; height: 560px; border-radius: 8px; background: linear-gradient(180deg, rgba(255,229,102,0), #FFE566, rgba(255,229,102,0)); box-shadow: 0 0 40px #FFE566; }
+  #gateLabel { left: 445px; width: 400px; top: 935px; text-align: center; font-weight: 800; font-size: 22px; letter-spacing: 0.18em; color: #FFE566; text-transform: uppercase; }
+  #macLabel { left: 50px; width: 560px; top: 330px; text-align: center; font-weight: 700; font-size: 22px; letter-spacing: 0.2em; color: #6B7480; text-transform: uppercase; }
+
+  /* answer */
+  .ans { left: 110px; width: 860px; background: #16181C; border: 2px solid #2A2E35; border-radius: 30px; padding: 44px 48px; font-size: 40px; line-height: 1.45; font-weight: 500; }
+  .ans .who { font-size: 24px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: #8A929B; margin-bottom: 18px; }
+  .ph { font-family: "DejaVu Sans Mono", monospace; font-size: 34px; background: #0B0C0E; color: #FFE566; border-radius: 6px; padding: 0 8px; }
+  .hl { white-space: nowrap; background: #FFE566; color: #15191E; border-radius: 6px; padding: 0 8px; font-weight: 700; }
+
+  /* logo */
+  #logo { left: 420px; top: 170px; width: 240px; height: 240px; }
+
+  #flash { background: #fff; }
+  .warn { left: 50%; top: 820px; width: 150px; height: 150px; margin-left: -75px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="abs" id="glowRed"></div>
+  <div class="abs" id="glowGreen"></div>
+  <div class="layer" id="grain"></div>
+
+  <!-- Scene 1: hook -->
+  <div class="abs h" id="s1a" style="top:300px; font-size:120px;">Stopp.</div>
+  <div class="abs h" id="s1b" style="top:480px; font-size:76px;">Bevor Sie das nächste Dokument in die&nbsp;KI&nbsp;laden…</div>
+
+  <!-- cloud (shared) -->
+  <svg class="abs" id="cloud" viewBox="0 0 400 250">
+    <defs>
+      <linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A3F47"/><stop offset="1" stop-color="#22262C"/></linearGradient>
+    </defs>
+    <path id="cloudPath" d="M95 215 C40 215 15 175 25 140 C35 105 70 92 98 98 C105 50 150 20 200 25 C250 30 280 65 285 100 C330 92 380 120 378 165 C376 200 345 215 315 215 Z"
+      fill="url(#cg)" stroke="#5A616B" stroke-width="5"/>
+    <g id="cloudEyes" fill="#F2F3F5">
+      <circle cx="170" cy="140" r="12"/><circle cx="230" cy="140" r="12"/>
+    </g>
+  </svg>
+  <div class="abs" id="cloudLabel">Cloud-Anbieter</div>
+
+  <!-- document (shared) -->
+  <div class="abs doc" id="doc" style="top:400px;">
+    <div class="title">Lohnausweis 2025 <small>PDF</small></div>
+    <hr>
+    <div class="row"><span class="k">Name</span><span class="v" data-ph="[PERSON_1]"><span class="real">Anna Meier</span><span class="bar"></span></span></div>
+    <div class="row"><span class="k">AHV-Nr.</span><span class="v" data-ph="[AHV_1]"><span class="real">756.4821.9035.17</span><span class="bar"></span></span></div>
+    <div class="row"><span class="k">IBAN</span><span class="v" data-ph="[IBAN_1]"><span class="real">CH93 0076 2011 6238</span><span class="bar"></span></span></div>
+    <div class="row"><span class="k">Adresse</span><span class="v" data-ph="[ADRESSE_1]"><span class="real">Seestr. 12, Zürich</span><span class="bar"></span></span></div>
+    <div class="row"><span class="k">Bruttolohn</span><span class="v" data-ph="CHF 98'400"><span class="real">CHF 98'400</span></span></div>
+  </div>
+
+  <!-- chips -->
+  <div class="abs chip bad" id="c1">Anna Meier</div>
+  <div class="abs chip bad" id="c2">756.4821.9035.17</div>
+  <div class="abs chip bad" id="c3">CH93 0076 2011 6238</div>
+  <div class="abs chip bad" id="c4">Seestr. 12, Zürich</div>
+  <div class="abs chip ok" id="k1">[PERSON_1]</div>
+  <div class="abs chip ok" id="k2">[AHV_1]</div>
+  <div class="abs chip ok" id="k3">[IBAN_1]</div>
+  <div class="abs chip ok" id="k4">[ADRESSE_1]</div>
+
+  <!-- Scene 2/3 captions -->
+  <div class="abs h" id="s2" style="top:90px; font-size:62px;">Name. AHV-Nummer. IBAN.<br><span class="red">Alles geht raus.</span></div>
+  <div class="abs h" id="s3a" style="top:90px; font-size:64px;">Auf fremde Server.<br><span class="red">Ausserhalb Ihrer Kontrolle.</span></div>
+  <div class="abs sub" id="s3b" style="top:830px; font-size:38px;">Wer liest mit? Wie lange wird es gespeichert?<br>Sie wissen es nicht.</div>
+
+  <!-- Scene 4 -->
+  <div class="abs h" id="s4a" style="top:70px; font-size:80px;">Mit <span class="yel">Veilo</span></div>
+  <div class="abs sub" id="s4b" style="top:180px; font-size:38px; color:#E6E8EB;">schwärzt Ihr Mac private Werte,<br><b>bevor</b> etwas in die Cloud geht.</div>
+  <div class="abs" id="gate"></div>
+  <div class="abs" id="gateLabel">Privacy Gate · lokal</div>
+  <div class="abs" id="macLabel">Dein Mac</div>
+  <div class="abs sub" id="s4c" style="top:130px; font-size:50px; color:#E6E8EB;">Die KI sieht nur <b class="grn">Platzhalter</b>.</div>
+
+  <!-- Scene 5 -->
+  <div class="abs h" id="s5a" style="top:110px; font-size:64px;">Die KI hilft trotzdem.</div>
+  <div class="abs ans" id="ans" style="top:290px;">
+    <div class="who">Antwort</div>
+    <div id="ansText"><span class="tok" data-a="[PERSON_1]" data-b="Anna Meier"></span> hat 2025 <b>CHF 98'400</b> brutto verdient. Die Auszahlung ging auf <span class="tok" data-a="[IBAN_1]" data-b="CH93 0076 2011 6238"></span>.</div>
+  </div>
+  <div class="abs sub" id="s5b" style="top:800px; font-size:40px; color:#E6E8EB;">Die echten Werte setzt Veilo<br><b>erst auf Ihrem Mac</b> wieder ein.</div>
+
+  <!-- Scene 6 -->
+  <svg class="abs" id="logo" viewBox="64 64 896 896">
+    <defs>
+      <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2A2A30"/><stop offset="100%" stop-color="#0E0E10"/></linearGradient>
+      <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.25"/><stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.05"/></linearGradient>
+    </defs>
+    <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#tile)"/>
+    <rect x="68" y="68" width="888" height="888" rx="196" fill="none" stroke="url(#rim)" stroke-width="8"/>
+    <g transform="translate(159.5, 206.5) scale(23.5)" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="3" width="24" height="16" rx="4.5" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+      <circle cx="11.5" cy="11" r="1.9" fill="#FFFFFF"/><circle cx="18.5" cy="11" r="1.9" fill="#FFFFFF"/>
+      <path d="M7 23.5h16" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+    </g>
+  </svg>
+  <div class="abs h" id="s6a" style="top:440px; font-size:110px;">Veilo</div>
+  <div class="abs sub" id="s6b" style="top:590px; font-size:44px; color:#E6E8EB;">KI für Ihre Unterlagen.<br><span class="yel" style="font-weight:700">Ohne Datenleck.</span></div>
+  <div class="abs sub" id="s6c" style="top:790px; font-size:32px;">Mac-App · Open Source · rudini.github.io/Hybrid</div>
+
+  <div class="layer" id="flash"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const p = (t, a, b) => clamp((t - a) / (b - a));
+const eo = x => 1 - Math.pow(1 - x, 3);           // ease out cubic
+const eio = x => x < .5 ? 4*x*x*x : 1 - Math.pow(-2*x + 2, 3) / 2;
+const back = x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3*Math.pow(x-1,3) + c1*Math.pow(x-1,2); };
+const lerp = (a, b, x) => a + (b - a) * x;
+// visible window with fade in/out
+function win(t, a, b, f = 0.35) { return Math.min(eo(p(t, a, a + f)), 1 - eo(p(t, b - f, b))); }
+function show(el, o, dy = 0, sc = 1) {
+  el.style.opacity = o; el.style.display = o <= 0.001 ? 'none' : '';
+  el.style.transform = (el.classList.contains('chip') ? 'translate(-50%,-50%) ' : '') + `translateY(${dy}px) scale(${sc})`;
+}
+
+const DUR = 24;
+// fill answer tokens
+document.querySelectorAll('.tok').forEach(s => s.innerHTML = `<span class="ph">${s.dataset.a}</span>`);
+const bars = [...document.querySelectorAll('.v .bar')];
+bars.forEach(b => b.textContent = b.parentElement.dataset.ph);
+const chipsBad = ['c1','c2','c3','c4'].map($), chipsOk = ['k1','k2','k3','k4'].map($);
+
+function render(t) {
+  // ---- backgrounds
+  const redI = win(t, 3.0, 10.9, 0.8);
+  $('glowRed').style.opacity = redI * (0.85 + 0.15 * Math.sin(t * 9));
+  $('glowGreen').style.opacity = win(t, 11.2, DUR + 1, 1.2) * 0.9;
+
+  // ---- Scene 1 (0 – 3.0)
+  { const a = win(t, -1, 3.0, 0.25); const s = 1 + 0.04 * Math.sin(t*14) * p(t,0,0.8);
+    show($('s1a'), a, 0, lerp(1.15, 1, eo(p(t,0,0.3))));
+    show($('s1b'), win(t, 0.6, 3.0, 0.3), (1 - eo(p(t, 0.6, 1.0))) * 40); }
+
+  // ---- cloud: scenes 2-5
+  const cloudVis = Math.max(win(t, 2.9, 10.9, 0.4), win(t, 13.6, 16.2, 0.4));
+  const shake = (t > 7 && t < 10.9) ? Math.sin(t*60) * 4 * p(t,7,7.5) : 0;
+  $('cloud').style.opacity = cloudVis; $('cloudLabel').style.opacity = cloudVis;
+  const mid = eio(p(t, 7.3, 7.9)) * (1 - eio(p(t, 10.9, 11.0)));
+  $('cloud').style.transform = `translate(${shake + lerp(0, -320, mid)}px, ${lerp(0, -120, mid)}px) scale(${lerp(1, 1.35, mid)})`;
+  $('cloudLabel').style.transform = `translate(${lerp(0, -320, mid)}px, ${lerp(0, -85, mid)}px)`;
+  const evil = p(t, 6.4, 7.2) * (t < 11 ? 1 : 0);
+  $('cloudPath').setAttribute('stroke', evil > 0.5 ? '#FF4D4D' : '#5A616B');
+  $('cloudEyes').setAttribute('fill', evil > 0.5 ? '#FF4D4D' : '#F2F3F5');
+  // eyes look down at doc
+  $('cloudEyes').setAttribute('transform', `translate(0 ${t < 11 ? 6 * evil : 0})`);
+  $('cloudLabel').style.color = evil > 0.5 ? '#FF4D4D' : '#8A929B';
+
+  // ---- document: scene 2 and scene 4
+  const docA = Math.max(win(t, 3.0, 7.4, 0.4), win(t, 11.1, 16.2, 0.4));
+  const docY = t < 11 ? (1 - eo(p(t, 3.0, 3.6))) * 200 : (1 - eo(p(t, 11.1, 11.7))) * 200;
+  show($('doc'), docA, docY);
+  // black bars sweep in scene 4
+  bars.forEach((b, i) => {
+    const w = b.parentElement.querySelector('.real').offsetWidth + 16;
+    const k = eio(p(t, 12.6 + i * 0.22, 13.0 + i * 0.22)) * (t > 11 ? 1 : 0);
+    b.style.width = (k * Math.max(w, 170)) + 'px';
+  });
+
+  // ---- chips flying (scene 2, red) from doc rows to cloud
+  const docTop = 400, rowsY = [...document.querySelectorAll('.doc .v')].slice(0, 4).map(v => docTop + v.offsetTop + v.offsetHeight / 2);
+  const CX = 860, CY = 580;
+  chipsBad.forEach((c, i) => {
+    const s = 4.4 + i * 0.35, e = s + 1.3;
+    const k = p(t, s, e);
+    const vis = t < 7.6 ? (k > 0 && k < 1 ? 1 : 0) * Math.min(1, (1 - k) * 6) : 0;
+    const x0 = 470, x1 = CX + (i - 1.5) * 30;
+    const y0 = rowsY[i], y1 = CY + (i - 1.5) * 12;
+    const kk = eio(k);
+    c.style.left = lerp(x0, x1, kk) + 'px';
+    c.style.top = (lerp(y0, y1, kk) - Math.sin(kk * Math.PI) * 90) + 'px';
+    show(c, vis, 0, lerp(1, 0.55, kk));
+  });
+  // scene 4: placeholder chips go through gate
+  chipsOk.forEach((c, i) => {
+    const s = 14.0 + i * 0.3, e = s + 1.3;
+    const k = p(t, s, e);
+    const vis = (k > 0 && k < 1 ? 1 : 0) * Math.min(1, (1 - k) * 6);
+    const kk = eio(k);
+    c.style.left = lerp(500, CX + (i - 1.5) * 30, kk) + 'px';
+    c.style.top = (lerp(rowsY[i], CY + (i - 1.5) * 12, kk) - Math.sin(kk * Math.PI) * 80) + 'px';
+    show(c, vis, 0, lerp(1, 0.6, kk));
+  });
+
+  // ---- scene 2 caption
+  show($('s2'), win(t, 3.6, 7.4, 0.35), (1 - eo(p(t, 3.6, 4.0))) * 30);
+
+  // ---- scene 3 (7.4 – 10.9): doc gone, caption
+  show($('s3a'), win(t, 7.5, 10.9, 0.3), (1 - eo(p(t, 7.5, 7.9))) * 30, lerp(1.08, 1, eo(p(t,7.5,8.0))));
+  show($('s3b'), win(t, 8.5, 10.9, 0.35), (1 - eo(p(t, 8.5, 8.9))) * 30);
+
+  // ---- flash transition
+  $('flash').style.opacity = Math.max(0, 1 - p(t, 10.95, 11.35)) * (t > 10.9 ? 1 : 0) * 0.9;
+
+  // ---- scene 4 (11 – 16.2)
+  show($('s4a'), win(t, 11.1, 13.9, 0.3), 0, lerp(1.3, 1, back(p(t, 11.1, 11.5))));
+  show($('s4b'), win(t, 11.5, 13.9, 0.3), (1 - eo(p(t, 11.5, 11.9))) * 30);
+  const gateA = win(t, 12.2, 16.2, 0.4);
+  $('gate').style.opacity = gateA * (0.8 + 0.2 * Math.sin(t*8)); $('gate').style.transform = `scaleY(${eo(p(t,12.2,12.8))})`;
+  $('gateLabel').style.opacity = gateA; $('macLabel').style.opacity = gateA;
+  show($('s4c'), win(t, 14.0, 16.2, 0.3), (1 - eo(p(t, 14.0, 14.4))) * 30);
+
+  // ---- scene 5 (16.2 – 20.2)
+  show($('s5a'), win(t, 16.3, 20.3, 0.3), (1 - eo(p(t, 16.3, 16.7))) * 30);
+  show($('ans'), win(t, 16.5, 20.3, 0.35), (1 - eo(p(t, 16.5, 17.0))) * 60);
+  document.querySelectorAll('.tok').forEach((s, i) => {
+    const on = t > 17.8 + i * 0.45;
+    const want = on ? 'b' : 'a';
+    if (s.dataset.state !== want) {
+      s.dataset.state = want;
+      s.innerHTML = on ? `<span class="hl">${s.dataset.b}</span>` : `<span class="ph">${s.dataset.a}</span>`;
+    }
+  });
+  show($('s5b'), win(t, 18.6, 20.3, 0.3), (1 - eo(p(t, 18.6, 19.0))) * 30);
+
+  // ---- scene 6 (20.3 – 24)
+  show($('logo'), win(t, 20.4, DUR + 1, 0.4), 0, lerp(0.6, 1, back(p(t, 20.4, 21.0))));
+  show($('s6a'), win(t, 20.7, DUR + 1, 0.3), (1 - eo(p(t, 20.7, 21.1))) * 30);
+  show($('s6b'), win(t, 21.1, DUR + 1, 0.3), (1 - eo(p(t, 21.1, 21.5))) * 30);
+  show($('s6c'), win(t, 21.7, DUR + 1, 0.3), (1 - eo(p(t, 21.7, 22.1))) * 30);
+}
+window.render = render; window.DUR = DUR;
+// live preview when opened in a browser
+if (!location.search.includes('capture')) {
+  const t0 = performance.now();
+  const loop = () => { render(((performance.now() - t0) / 1000) % DUR); requestAnimationFrame(loop); };
+  loop();
+} else { render(0); }
+</script>
+</body>
+</html>
