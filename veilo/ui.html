@@ -697,7 +697,7 @@
           <option value="opencode">OpenCode</option><option value="antigravity">Antigravity</option></select></label>
         <label class="field"><span>Modell (optional)</span><select id="cloudpick"></select><input type="text" name="cloud_model" autocomplete="off" spellcheck="false" hidden></label>
       </div>
-      <p class="fine" id="cloudhelp">Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text – ausser Dateien auf Ihrer Ausnahmeliste (siehe «Erweitert»). Sobald Dateiinhalte im Gespräch sind, öffnen Claude und Antigravity keine Webseiten mehr; OpenCode öffnet nie Webseiten; Codex hat keine solche Sperre. Codex, OpenCode und Antigravity sind experimentell. «Standardmodell» überlässt die Wahl dem Dienst; ein eigener Modellname lautet bei OpenCode anbieter/modell. Ein Wechsel von Dienst oder Modell beginnt ein neues Gespräch.</p>
+      <p class="fine" id="cloudhelp">Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text – ausser Dateien auf Ihrer Ausnahmeliste (siehe «Erweitert»). Sobald Dateiinhalte im Gespräch sind, öffnen Claude und Antigravity keine Webseiten mehr; OpenCode öffnet nie Webseiten. Codex und OpenCode suchen ab der nächsten Frage auch nicht mehr im Web; in derselben Antwort kann Codex noch Webseiten öffnen. Codex, OpenCode und Antigravity sind experimentell. «Standardmodell» überlässt die Wahl dem Dienst; ein eigener Modellname lautet bei OpenCode anbieter/modell. Ein Wechsel von Dienst oder Modell beginnt ein neues Gespräch.</p>
       <div class="row" id="cloudauthrow"><button class="btn" type="button" id="cloudlogin">Neu anmelden</button><button class="btn" type="button" id="cloudcancel" hidden>Abbrechen</button><p class="msg" id="cloudauthmsg" role="status"></p></div>
     </div>
     <div class="set" role="group" aria-labelledby="local-legend">
@@ -841,7 +841,7 @@ const I18N = {
     drop: "Datei hier ablegen – sie wird nur auf diesem Mac gespeichert",
     auditNote: "Jeder Eintrag ist ein Text, der an die Online-KI, eine Suchmaschine oder eine Webseite ging – mit Zeichenzahl und Anzahl ersetzter privater Werte. Läuft Ihr lokales Modell auf einem anderen Gerät, steht auch jede Datei darin, die es gelesen hat – auch mit «Nur lokal».",
     recommended: "Claude (empfohlen)", modelOpt: "Modell (optional)",
-    cloudHelp: "Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text – ausser Dateien auf Ihrer Ausnahmeliste (siehe «Erweitert»). Sobald Dateiinhalte im Gespräch sind, öffnen Claude und Antigravity keine Webseiten mehr; OpenCode öffnet nie Webseiten; Codex hat keine solche Sperre. Codex, OpenCode und Antigravity sind experimentell. «Standardmodell» überlässt die Wahl dem Dienst; ein eigener Modellname lautet bei OpenCode anbieter/modell. Ein Wechsel von Dienst oder Modell beginnt ein neues Gespräch.",
+    cloudHelp: "Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text – ausser Dateien auf Ihrer Ausnahmeliste (siehe «Erweitert»). Sobald Dateiinhalte im Gespräch sind, öffnen Claude und Antigravity keine Webseiten mehr; OpenCode öffnet nie Webseiten. Codex und OpenCode suchen ab der nächsten Frage auch nicht mehr im Web; in derselben Antwort kann Codex noch Webseiten öffnen. Codex, OpenCode und Antigravity sind experimentell. «Standardmodell» überlässt die Wahl dem Dienst; ein eigener Modellname lautet bei OpenCode anbieter/modell. Ein Wechsel von Dienst oder Modell beginnt ein neues Gespräch.",
     serverAddr: "Server-Adresse",
     urlHelp: "Zum Beispiel http://localhost:1234/v1 (LM Studio) oder http://localhost:11434/v1 (Ollama). Unverschlüsseltes HTTP nur auf diesem Mac oder über Tailscale.",
     trust: "Ich vertraue diesem Gerät; es darf meine Dateien ungeschwärzt lesen.",
@@ -875,7 +875,7 @@ const I18N = {
     drop: "Drop the file here – it is stored on this Mac only",
     auditNote: "Each entry is a text that went to the cloud AI, a search engine or a web page – with its character count and the number of private values replaced. If your local model runs on another device, every file it read is listed too – also with “Local only”.",
     recommended: "Claude (recommended)", modelOpt: "Model (optional)",
-    cloudHelp: "Claude is made by Anthropic, Codex by OpenAI, Antigravity by Google (Google account or Google AI subscription); OpenCode connects other providers. All of them only get checked text – except files on your exception list (see “Advanced”). Once file contents are in the conversation, Claude and Antigravity open no more web pages; OpenCode never opens web pages; Codex has no such lock. Codex, OpenCode and Antigravity are experimental. “Default model” leaves the choice to the service; your own model name for OpenCode is provider/model. Changing the service or the model starts a new conversation.",
+    cloudHelp: "Claude is made by Anthropic, Codex by OpenAI, Antigravity by Google (Google account or Google AI subscription); OpenCode connects other providers. All of them only get checked text – except files on your exception list (see “Advanced”). Once file contents are in the conversation, Claude and Antigravity open no more web pages; OpenCode never opens web pages. From the next question on, Codex and OpenCode no longer search the web either; within the same answer, Codex can still open web pages. Codex, OpenCode and Antigravity are experimental. “Default model” leaves the choice to the service; your own model name for OpenCode is provider/model. Changing the service or the model starts a new conversation.",
     serverAddr: "Server address",
     urlHelp: "For example http://localhost:1234/v1 (LM Studio) or http://localhost:11434/v1 (Ollama). Unencrypted HTTP only on this Mac or over Tailscale.",
     trust: "I trust this device; it may read my files unredacted.",
@@ -909,7 +909,7 @@ const I18N = {
     drop: "Déposez le fichier ici – il n’est enregistré que sur ce Mac",
     auditNote: "Chaque entrée est un texte parti vers l’IA en ligne, un moteur de recherche ou une page Web – avec le nombre de caractères et le nombre de valeurs privées remplacées. Si votre modèle local tourne sur un autre appareil, chaque fichier qu’il a lu y figure aussi – même en « Local uniquement ».",
     recommended: "Claude (recommandé)", modelOpt: "Modèle (facultatif)",
-    cloudHelp: "Claude est développé par Anthropic, Codex par OpenAI, Antigravity par Google (compte Google ou abonnement Google AI) ; OpenCode relie d’autres fournisseurs. Tous ne reçoivent que du texte contrôlé – sauf les fichiers de votre liste d’exceptions (voir « Avancé »). Dès que des contenus de fichiers sont dans la conversation, Claude et Antigravity n’ouvrent plus de pages Web ; OpenCode n’ouvre jamais de pages Web ; Codex n’a pas ce verrou. Codex, OpenCode et Antigravity sont expérimentaux. « Modèle par défaut » laisse le choix au service ; pour OpenCode, un nom de modèle propre s’écrit fournisseur/modèle. Changer de service ou de modèle commence une nouvelle conversation.",
+    cloudHelp: "Claude est développé par Anthropic, Codex par OpenAI, Antigravity par Google (compte Google ou abonnement Google AI) ; OpenCode relie d’autres fournisseurs. Tous ne reçoivent que du texte contrôlé – sauf les fichiers de votre liste d’exceptions (voir « Avancé »). Dès que des contenus de fichiers sont dans la conversation, Claude et Antigravity n’ouvrent plus de pages Web ; OpenCode n’ouvre jamais de pages Web. Dès la question suivante, Codex et OpenCode ne cherchent plus non plus sur le Web ; dans la même réponse, Codex peut encore ouvrir des pages Web. Codex, OpenCode et Antigravity sont expérimentaux. « Modèle par défaut » laisse le choix au service ; pour OpenCode, un nom de modèle propre s’écrit fournisseur/modèle. Changer de service ou de modèle commence une nouvelle conversation.",
     serverAddr: "Adresse du serveur",
     urlHelp: "Par exemple http://localhost:1234/v1 (LM Studio) ou http://localhost:11434/v1 (Ollama). HTTP non chiffré seulement sur ce Mac ou via Tailscale.",
     trust: "Je fais confiance à cet appareil ; il peut lire mes fichiers non caviardés.",
@@ -943,7 +943,7 @@ const I18N = {
     drop: "Rilasci qui il file – viene salvato solo su questo Mac",
     auditNote: "Ogni voce è un testo andato all’IA online, a un motore di ricerca o a una pagina web – con il numero di caratteri e il numero di valori privati sostituiti. Se il suo modello locale gira su un altro dispositivo, vi figura anche ogni file che ha letto – anche con «Solo locale».",
     recommended: "Claude (consigliato)", modelOpt: "Modello (facoltativo)",
-    cloudHelp: "Claude è di Anthropic, Codex di OpenAI, Antigravity di Google (account Google o abbonamento Google AI); OpenCode collega altri fornitori. Tutti ricevono solo testo controllato – tranne i file del suo elenco eccezioni (vedi «Avanzate»). Non appena nella conversazione ci sono contenuti di file, Claude e Antigravity non aprono più pagine web; OpenCode non apre mai pagine web; Codex non ha questo blocco. Codex, OpenCode e Antigravity sono sperimentali. «Modello predefinito» lascia la scelta al servizio; per OpenCode un nome di modello proprio si scrive fornitore/modello. Cambiare servizio o modello avvia una nuova conversazione.",
+    cloudHelp: "Claude è di Anthropic, Codex di OpenAI, Antigravity di Google (account Google o abbonamento Google AI); OpenCode collega altri fornitori. Tutti ricevono solo testo controllato – tranne i file del suo elenco eccezioni (vedi «Avanzate»). Non appena nella conversazione ci sono contenuti di file, Claude e Antigravity non aprono più pagine web; OpenCode non apre mai pagine web. Dalla domanda successiva Codex e OpenCode non cercano più nemmeno sul web; nella stessa risposta Codex può ancora aprire pagine web. Codex, OpenCode e Antigravity sono sperimentali. «Modello predefinito» lascia la scelta al servizio; per OpenCode un nome di modello proprio si scrive fornitore/modello. Cambiare servizio o modello avvia una nuova conversazione.",
     serverAddr: "Indirizzo del server",
     urlHelp: "Per esempio http://localhost:1234/v1 (LM Studio) o http://localhost:11434/v1 (Ollama). HTTP non cifrato solo su questo Mac o tramite Tailscale.",
     trust: "Mi fido di questo dispositivo; può leggere i miei file non oscurati.",
@@ -1058,9 +1058,9 @@ function applyLang(lang) {
 }
 const showCloud = () => {
   for (const n of document.querySelectorAll(".cloudname")) n.textContent = CLOUD;
-  // Codex is the one service that keeps opening web pages after it saw file contents: say so before, not after
+  // Codex is the one service that can still open web pages in the answer that read a file: say so before, not after
   $("codexrow").hidden = !/^codex/i.test(CLOUD);
-  $("codextxt").textContent = L("Codex hat keine Webseiten-Sperre: Es kann auch nach Dateizugriff Webseiten öffnen", "Codex has no web-page lock: it can still open web pages after file access", "Codex n’a pas de verrou des pages Web : il peut ouvrir des pages Web même après un accès aux fichiers", "Codex non ha il blocco delle pagine web: può aprire pagine web anche dopo l’accesso ai file");
+  $("codextxt").textContent = L("Codex kann nach Dateizugriff in derselben Antwort noch Webseiten öffnen; ab der nächsten Frage ist das Web gesperrt", "After file access, Codex can still open web pages in the same answer; from the next question on, the web is locked", "Après un accès aux fichiers, Codex peut encore ouvrir des pages Web dans la même réponse ; dès la question suivante, le Web est bloqué", "Dopo l’accesso ai file, Codex può ancora aprire pagine web nella stessa risposta; dalla domanda successiva il web è bloccato");
 };
 // something failed where no dialog or turn can show it: visible until the next click, and read out
 const tell = (text) => { $("toast").textContent = text; $("toast").hidden = false; say(text); };
@@ -1905,14 +1905,19 @@ function setRunning(on) {
 }
 
 let current = null, privateMode = false;
+let webOff = false;  // once locked: web search is off too, not only web pages (from /info: it depends on the service and strict mode)
 const ph = (home = document.body.classList.contains("home")) => privateMode ? L("Frage nur an Ihr lokales Modell …", "Ask your local model only …", "Question à votre modèle local uniquement…", "Domanda solo al suo modello locale…")
   : home ? I18N[LANG].placeholder : L("Folgefrage stellen …", "Ask a follow-up …", "Poser une question de suivi…", "Faccia un’altra domanda…");
 // texts that depend on private mode and the web page lock, in the current language
 function syncState() {
   $("disclosetxt").textContent = privateMode ? L("Nur lokal: nichts geht an die Online-KI", "Local only: nothing goes to the cloud AI", "Local uniquement : rien ne part vers l’IA en ligne", "Solo locale: nulla va all’IA online") : I18N[LANG].disclose;
   const w = $("webtool");
-  w.dataset.off = L("Web: nur Suche", "Web: search only", "Web : recherche seulement", "Web: solo ricerca");
+  w.dataset.off = webOff ? L("Web: aus", "Web: off", "Web : désactivé", "Web: disattivato") : L("Web: nur Suche", "Web: search only", "Web : recherche seulement", "Web: solo ricerca");
   w.title = privateMode ? L("Mit «Nur lokal» gibt es keine Websuche", "No web search with “Local only”", "Pas de recherche Web en « Local uniquement »", "Nessuna ricerca web con «Solo locale»")  // the local model has no internet
+    : w.classList.contains("fetchoff") && webOff ? L("In diesem Gespräch kein Web mehr: Dateiinhalte gingen an die Cloud, darum sind Websuche und Webseiten gesperrt. Ein neues Gespräch hebt das auf.",
+                                                     "No more web in this conversation: file contents went to the cloud, so web search and web pages are locked. A new chat lifts this.",
+                                                     "Plus de Web dans cette conversation : des contenus de fichiers sont partis vers le cloud, la recherche et les pages Web sont donc bloquées. Une nouvelle conversation lève ce blocage.",
+                                                     "Niente più web in questa conversazione: contenuti di file sono andati al cloud, quindi ricerca e pagine web sono bloccate. Una nuova conversazione toglie il blocco.")
     : w.classList.contains("fetchoff") ? L("In diesem Gespräch nur Websuche: Dateiinhalte gingen an die Cloud, darum öffnet sie keine Webseiten mehr. Suchbegriffe stehen im Protokoll.",
                                            "Web search only in this conversation: file contents went to the cloud, so it no longer opens web pages. Search terms are in the audit log.",
                                            "Dans cette conversation, recherche Web seulement : des contenus de fichiers sont partis vers le cloud, il n’ouvre donc plus de pages Web. Les termes de recherche figurent dans le journal.",
@@ -2210,8 +2215,9 @@ async function openConversation(id) {
     await leave(data.id || id);
     if (document.body.classList.contains("home")) document.body.append($("dock"));
     document.body.classList.remove("home");
-    // the next cloud question gets the saved turns as context, and the server then allows no web pages: say so now
-    fetchOff((data.turns || []).some((turn) => !turn.local_only));
+    // when the next cloud question gets saved turns as context, the server limits the web: say so now.
+    // The server decides: turns sent to another cloud AI stay here.
+    fetchOff(!!data.fetch_locked);
     // a private conversation continues private; switching to the cloud stays the user's own click
     if (data.local_only && !privateMode) $("privmode").click();
     $("thread").innerHTML = ""; turns.length = 0;
@@ -2247,7 +2253,7 @@ async function newThread() {
   await leave();
   resetView(); loadHistory(); say(I18N[LANG].newChat + ".");
 }
-// after file contents went to the cloud, this conversation may still search but not open web pages
+// after file contents went to the cloud, this conversation may at most search the web, not open pages
 function fetchOff(on) {
   $("webtool").classList.toggle("fetchoff", on);
   syncState();
@@ -2706,6 +2712,7 @@ async function loadInfo() {
     $("folderrow").title = r.folders.map((f) => f.path).join("\n");
     $("firstrun").hidden = connectedFolders.length > 0;
     PUBLIC = r.public_names || [];
+    webOff = r.web_when_locked === "off"; syncState();
     const dev = r.local_host && `«${r.local_host.split(".")[0]}»`;  // rogers-mac-mini.tail….ts.net -> «rogers-mac-mini»
     DEV = dev ? { left: L(`diesen Mac und das Gerät ${dev}`, `this Mac and the device ${dev}`, `ce Mac et l’appareil ${dev}`, `questo Mac e il dispositivo ${dev}`), on: L(`diesem Mac und dem Gerät ${dev}`, `this Mac and the device ${dev}`, `sur ce Mac et l’appareil ${dev}`, `su questo Mac e sul dispositivo ${dev}`), host: dev, full: r.local_host }
               : { left: L("Ihren Mac", "your Mac", "votre Mac", "il suo Mac"), on: L("dem Mac", "your Mac", "sur votre Mac", "sul suo Mac"), host: null, full: null };

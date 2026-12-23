@@ -586,6 +586,11 @@ for cl, off in (("codex", 'web_search="disabled"'), ("opencode", '"websearch": "
     assert off not in _cmd_text(True), cl
     lk.touch()
     assert off in _cmd_text(False), cl
+    assert app.web_when_locked(cfg_l) == "off", cl  # what the UIs say about the lock is what the command does
+for strict_l, web_l, says_l in ((False, "WebSearch", "search"), (True, "", "off")):
+    cfg_l = {**core.DEFAULTS, "cloud": "claude", "strict_privacy": strict_l}
+    cmd_l = app.cloud_command(cfg_l, "q", "http://127.0.0.1:9/mcp", wd_lock, "sess1", False, lk)
+    assert cmd_l[cmd_l.index("--tools") + 1] == web_l and app.web_when_locked(cfg_l) == says_l, cmd_l
 
 # a cloud CLI that is not installed blocks only a switch to it, not every other setting
 with tempfile.TemporaryDirectory() as td_nb:

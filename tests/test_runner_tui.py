@@ -541,6 +541,13 @@ try:
             t_r.fetch_locked = True
             assert t_r.handle_command("/history 1") is True
             assert not s_rot.pseudo.value_of and t_r.fetch_locked is False and t_r.conv_id.startswith("tui-aaaaaaaa")
+            # The web lock shown after resuming is the one the next question gets: only turns of this cloud AI count
+            for cloud, turn_cloud, strict, lock in (("claude", "claude", False, "search"), ("claude", "claude", True, "off"),
+                                                    ("codex", "codex", False, "off"), ("opencode", "opencode", False, "off"),
+                                                    ("codex", "claude", False, ""), ("claude", "codex", False, "")):
+                saved = {"turns": [{"cloud": turn_cloud, "model": ""}, {"cloud": cloud, "model": "", "local_only": True}]}
+                lcfg = {"cloud": cloud, "cloud_model": "", "strict_privacy": strict}
+                assert (app.web_when_locked(lcfg) if tui.history.fetch_locked(saved, lcfg) else "") == lock, (cloud, lock)
             # Resuming a private (local_only) conversation auto-enables Private Mode
             tui.history.save_turn("tui-bbbbbbbb0001", "Geheime Frage", "Geheime Antwort", local_only=True)
             t_r.local_mode = False
@@ -1201,7 +1208,7 @@ with tempfile.TemporaryDirectory() as td_reg:
     try:
         assert t_sp.handle_command("/cloud codex") is True
         assert t_sp.last_audit == []
-        assert "WebFetch-Sperre" in buf_reg.getvalue()
+        assert "erst ab der nächsten Frage" in buf_reg.getvalue()  # what Codex can still do is said before the first question
     finally:
         tui.shutil.which = orig_which
 

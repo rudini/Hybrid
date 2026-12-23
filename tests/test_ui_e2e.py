@@ -438,6 +438,23 @@ def run_e2e() -> None:
                 other.locator("#thread .notice .retry").first.click()
                 other.locator("#thread .turn").nth(1).locator(".review").wait_for(state="visible", timeout=10000)
                 other.close()
+                page.reload()
+                page.wait_for_function("() => document.getElementById('localtxt')?.textContent?.includes('ready')", timeout=10000)
+
+                # 12. A reopened conversation shows the web lock its next question really gets
+                for n, turn_cloud in enumerate(("claude", "codex"), 1):
+                    history.save_turn(f"weblock-0000000{n}", f"Lock {turn_cloud}", "Answer", cloud=turn_cloud)
+                for cloud, strict, opened, lock in (("claude", False, "claude", "search only"), ("claude", False, "codex", ""),
+                                                    ("claude", True, "claude", "off"), ("codex", False, "codex", "off"),
+                                                    ("codex", False, "claude", "")):
+                    cfg.update(cloud=cloud, strict_privacy=strict)
+                    page.evaluate(f"async () => {{ await loadInfo(); await openConversation('weblock-0000000{1 if opened == 'claude' else 2}'); }}")
+                    shown = page.evaluate("() => { const w = document.getElementById('webtool');"
+                                          " return w.classList.contains('fetchoff') ? [w.dataset.off, w.title] : ['', w.title]; }")
+                    assert shown[0] == (f"Web: {lock}" if lock else ""), (cloud, strict, opened, shown)
+                    assert ("web search and web pages are locked" in shown[1]) == (lock == "off"), shown
+                cfg.update(cloud="claude", strict_privacy=False)
+                console_errors[:] = [e for e in console_errors if "409" not in e]  # the reload above met a running question
 
                 assert not page_errors, f"Uncaught page errors: {page_errors}"
                 assert not console_errors, f"Console errors: {console_errors}"

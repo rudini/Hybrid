@@ -1012,7 +1012,7 @@ class TuiApp:
         if remote:
             parts.append(f"[#B45F06]{self.t('footer_remote_local', host=_esc(remote))}[/]")
         if self.fetch_locked:
-            parts.append(f"[dim]{self.t('footer_fetch_locked')}[/]")
+            parts.append(f"[dim]{self.t('footer_web_off' if app.web_when_locked(self.cfg) == 'off' else 'footer_fetch_locked')}[/]")
         if was_stopped:
             parts.append(f"[dim]{self.t('footer_aborted')}[/]")
         parts.append("[dim]· [bold]/privacy[/] · [bold]/outbox[/][/]")
@@ -1163,10 +1163,11 @@ class TuiApp:
                 Text(self.t("status_strict_on") if self.cfg.get("strict_privacy") else self.t("status_strict_off"),
                      style=SAFE if self.cfg.get("strict_privacy") else "dim"),
             )
-            if cloud_name == "codex":
+            if self.fetch_locked:
+                off = app.web_when_locked(self.cfg) == "off"
+                fl_txt, fl_style = self.t("status_web_off" if off else "status_fetchlock_on"), SAFE
+            elif cloud_name == "codex" and not self.cfg.get("strict_privacy"):
                 fl_txt, fl_style = self.t("status_fetchlock_codex"), WARN
-            elif self.fetch_locked:
-                fl_txt, fl_style = self.t("status_fetchlock_on"), SAFE
             else:
                 fl_txt, fl_style = self.t("status_fetchlock_off"), "dim"
             tbl.add_row(Text(self.t("status_fetchlock")), Text(fl_txt, style=fl_style))
@@ -1435,13 +1436,7 @@ class TuiApp:
                 self.runner.reset_session()
                 self.conv_id = data["id"]
                 is_private_conv = bool(data.get("local_only"))
-                has_shareable = any(
-                    not t.get("local_only")
-                    and t.get("cloud") == self.cfg.get("cloud")
-                    and t.get("model", "") == str(self.cfg.get("cloud_model") or "")
-                    for t in data.get("turns", [])
-                )
-                self.fetch_locked = has_shareable and self.cfg.get("cloud") != "codex"
+                self.fetch_locked = history.fetch_locked(data, self.cfg)
                 self.detected_cloud_model = ""
                 self.last_privacy = []
                 self.last_outbox = []
@@ -1812,8 +1807,9 @@ class TuiApp:
             folders_txt = self.t("tb_folders", n=len(self.session.roots))
             strict_plain = f" · {self.t('tb_strict')}" if self.cfg.get("strict_privacy") else ""
             strict_tag = f" · <style fg='#5FD497'>{html.escape(self.t('tb_strict'))}</style>" if self.cfg.get("strict_privacy") else ""
-            fl_plain = " · 🔒 WebFetch" if self.fetch_locked else ""
-            fl_tag = " · <style fg='#FFE84D'>🔒 WebFetch</style>" if self.fetch_locked else ""
+            fl_name = "Web" if app.web_when_locked(self.cfg) == "off" else "WebFetch"
+            fl_plain = f" · 🔒 {fl_name}" if self.fetch_locked else ""
+            fl_tag = f" · <style fg='#FFE84D'>🔒 {fl_name}</style>" if self.fetch_locked else ""
             keys_txt = self.t("tb_keys")
 
             # Fit to terminal width (accounting for wide emoji like 🔒) so the toolbar never wraps on 80-col terminals.

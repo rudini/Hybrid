@@ -437,10 +437,7 @@ class SessionRunner:
                     tok = session.pseudo.register(_LABEL_OF.get(str(short), "other_pii"), str(value))
                     if hasattr(session, "_blocked_tokens"):
                         session._blocked_tokens.add(tok)
-                # Private-mode turns never go to a cloud, and neither does what an earlier turn sent to another cloud.
-                shareable = [t for t in saved.get("turns", [])
-                             if not t.get("local_only") and t.get("cloud") == self.cfg.get("cloud")
-                             and t.get("model", "") == str(self.cfg.get("cloud_model") or "")]
+                shareable = history.shareable_turns(saved, self.cfg)
                 if shareable:
                     c["locked"] = True  # the saved answers may hold file contents: no WebFetch from here on
                     recap = session.redact_recap(
@@ -481,8 +478,7 @@ class SessionRunner:
                 q.put(self._not_installed(cmd[0]))
                 return
             c["locked"] = c.get("locked") or session.fetch_lock.exists()
-            # Codex has no web page lock (app.cloud_command): do not show one
-            q.put({"type": "fetchlock", "on": bool(c["locked"]) and self.cfg.get("cloud") != "codex"})
+            q.put({"type": "fetchlock", "on": bool(c["locked"])})  # from the next question on, for every cloud AI
             if (self.state["stopped"] or code) and c["first"]:
                 # a killed or failed first run may leave a half-made session behind: a retry with
                 # --session-id on the same id fails with "Session ID ... is already in use"

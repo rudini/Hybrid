@@ -1783,7 +1783,7 @@ class Session:
         if self.fetch_lock and not self.fetch_lock.exists():
             self.fetch_lock.parent.mkdir(parents=True, exist_ok=True)
             self.fetch_lock.touch()
-            if self.cfg.get("cloud") != "codex":  # the Codex adapter has no such lock: do not claim one
+            if self.cfg.get("cloud") != "codex":  # Codex can still open pages in this answer: do not claim otherwise
                 say("Webseiten-Abruf für dieses Gespräch gesperrt: Dateiinhalte gingen an die Cloud")
 
     def audit(self, tool: str, paths: list[str], chars_out: int, redacted: int, host: str | None = None) -> None:
@@ -2876,6 +2876,12 @@ def serve(session: Session, token: str) -> str:
             raise RuntimeError(f"MCP server failed to start on 127.0.0.1:{port}")
         time.sleep(0.05)
     return f"http://127.0.0.1:{port}/mcp"
+
+
+def web_when_locked(cfg: dict) -> str:
+    """What cloud_command leaves of the web once file contents are in the conversation: "search" (no web pages) or
+    "off". Codex and OpenCode lose the search too, from the next question on; strict mode turns it off for all."""
+    return "off" if cfg.get("strict_privacy") or cfg.get("cloud") in ("codex", "opencode") else "search"
 
 
 def missing_cloud_cli(cfg: dict) -> str:

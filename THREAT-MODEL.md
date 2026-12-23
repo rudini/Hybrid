@@ -52,7 +52,7 @@ and processes (assumed); the local model may run on another device reached over 
 - N2 Names of well-known large companies, or released `public_names`, that the user types and that go out as typed.
   Reason: intended behaviour. Source: README.
 - N3 A local model on another device reading files unredacted. Reason: the user confirms trust. Source: README, settings.
-- N4 Codex opening web pages after file contents were shared. Reason: known limit of that CLI. Source: README.
+- N4 Codex opening web pages in the same answer after file contents were shared (from the next question on, web is off). Reason: known limit of that CLI. Source: README.
 
 ## Validation
 - V1 A W1/W3 finding names the input (file, prompt or tool call), the principal that controls it, and the code path to

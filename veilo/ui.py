@@ -545,7 +545,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 data = history.load_conversation(conv_id)
                 if data is None:
                     return self.send_error(404)
-                return self._json(data)
+                return self._json(data | {"fetch_locked": history.fetch_locked(data, cfg)})
             if path == "/local/status":  # the built-in model: which one fits this Mac, and how far download and load are
                 from . import localmodel
 
@@ -590,6 +590,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                                    "public_names": list(cfg.get("public_names") or []),
                                    # standing rules the user must see before a file goes out, not after
                                    "strict": bool(cfg.get("strict_privacy")),
+                                   "web_when_locked": app.web_when_locked(cfg),
                                    "upload_anyway": len(cfg.get("upload_anyway") or []),
                                    "save_history": bool(cfg.get("save_history", False))})
             nonce = secrets.token_urlsafe(16)
