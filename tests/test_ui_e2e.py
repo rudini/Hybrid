@@ -111,6 +111,17 @@ def requests_busy(base_url: str) -> bool:
         return True
 
 
+def wait_until_free(base_url: str, seconds: float = 8) -> bool:
+    """True once no turn runs. One free answer counts: the check itself holds the lock for a moment, so a second
+    one right after it could be refused."""
+    end = time.time() + seconds
+    while time.time() < end:
+        if not requests_busy(base_url):
+            return True
+        time.sleep(0.2)
+    return False
+
+
 def run_e2e() -> None:
     llm_srv, local_url = _start_mock_local_llm()
     ui_srv_box: dict = {}
@@ -411,10 +422,7 @@ def run_e2e() -> None:
                 # 10. Reload with the card open: the text is kept back and Veilo is free again
                 assert not session.outbox
                 page.reload()
-                end = time.time() + 8
-                while time.time() < end and requests_busy(base_url):
-                    time.sleep(0.2)
-                assert not requests_busy(base_url), "still busy after the page with the card was reloaded"
+                assert wait_until_free(base_url), "still busy after the page with the card was reloaded"
                 assert not session.outbox, session.outbox
 
                 # the reloaded page asked for a clean start while the old question was still ending: refused (409), as intended
@@ -440,10 +448,7 @@ def run_e2e() -> None:
                 other.close()
                 page.reload()
                 page.wait_for_function("() => document.getElementById('localtxt')?.textContent?.includes('ready')", timeout=10000)
-                end = time.time() + 8  # the closed window's question ends by itself
-                while time.time() < end and requests_busy(base_url):
-                    time.sleep(0.2)
-                assert not requests_busy(base_url), "still busy after the window with the card was closed"
+                assert wait_until_free(base_url), "still busy after the window with the card was closed"
 
                 # 12. A reopened conversation shows the web lock its next question really gets
                 for n, turn_cloud in enumerate(("claude", "codex"), 1):
