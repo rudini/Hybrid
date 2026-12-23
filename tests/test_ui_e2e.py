@@ -440,6 +440,10 @@ def run_e2e() -> None:
                 other.close()
                 page.reload()
                 page.wait_for_function("() => document.getElementById('localtxt')?.textContent?.includes('ready')", timeout=10000)
+                end = time.time() + 8  # the closed window's question ends by itself
+                while time.time() < end and requests_busy(base_url):
+                    time.sleep(0.2)
+                assert not requests_busy(base_url), "still busy after the window with the card was closed"
 
                 # 12. A reopened conversation shows the web lock its next question really gets
                 for n, turn_cloud in enumerate(("claude", "codex"), 1):
@@ -455,6 +459,77 @@ def run_e2e() -> None:
                     assert ("web search and web pages are locked" in shown[1]) == (lock == "off"), shown
                 cfg.update(cloud="claude", strict_privacy=False)
                 console_errors[:] = [e for e in console_errors if "409" not in e]  # the reload above met a running question
+
+                # 13. The whole approval by keyboard: read the real values, type what else to replace, send; focus is never lost
+                page.click("#new")
+                page.wait_for_function("() => !document.querySelector('#thread .turn')", timeout=5000)
+                page.fill("#q", "What does Urs Tanner plan for Projekt Adler?")
+                page.keyboard.press("Enter")
+                card6 = page.locator("#thread .turn .review").first
+                card6.wait_for(state="visible", timeout=10000)
+                focus = lambda: page.evaluate("() => { const a = document.activeElement; return a.id || a.getAttribute('aria-label') || a.className || a.tagName; }")
+
+                def tab_to(selector: str) -> None:
+                    for _ in range(12):
+                        page.keyboard.press("Tab")
+                        if page.evaluate("(s) => document.activeElement.matches(s)", selector):
+                            return
+                    raise AssertionError(f"{selector} not reached by Tab, focus on {focus()}")
+
+                tab_to(".review .vals summary")
+                assert "Urs Tanner" not in card6.inner_text()
+                page.keyboard.press("Enter")
+                assert "[PERSON_1] = Urs Tanner" in card6.locator(".vals").inner_text()
+                tab_to(".review .addrow input")
+                for typed, says in (("Nicht da", "not in the text"), ("PERSON_1", "already replaced")):
+                    page.keyboard.type(typed)
+                    page.keyboard.press("Enter")
+                    assert says in card6.locator(".addmsg").inner_text(), card6.inner_text()
+                    page.keyboard.press("ControlOrMeta+a")
+                page.keyboard.type("projekt  adler")
+                page.keyboard.press("Enter")
+                assert card6.locator(".sent mark.add").inner_text() == "Projekt Adler" and card6.locator(".addmsg").inner_text() == ""
+                assert page.evaluate("() => document.activeElement.matches('.addrow input') && !document.activeElement.value")
+                assert "decided" not in card6.get_attribute("class"), "Enter in the field must not send"
+                page.set_viewport_size({"width": 375, "height": 700})
+                assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"), "the card is too wide"
+                page.screenshot(path=os.environ.get("REVIEW_SHOT") or str(tmp_path / "review-keys.png"))
+                page.set_viewport_size({"width": 1280, "height": 800})
+                tab_to(".review .xchip .chipx")
+                page.keyboard.press("Enter")
+                assert card6.locator("mark.add").count() == 0 and page.evaluate("() => document.activeElement.matches('.addrow input')")
+                page.keyboard.type("Projekt Adler")
+                page.keyboard.press("Enter")
+                tab_to(".review [data-send]")
+                page.keyboard.press("Enter")
+                # on the card, or in the question field once the answer is there; never lost
+                page.wait_for_function("() => document.activeElement.matches('.review.decided, #q')", timeout=5000)
+                page.wait_for_function("() => !document.getElementById('send')?.classList.contains('stop')", timeout=10000)
+                assert "Projekt Adler" not in session.outbox[0]["text"] and "[PII_" in session.outbox[0]["text"], session.outbox
+
+                # 14. Lists that are made anew keep the keyboard focus: folders, saved conversations
+                page.focus("#foldersbtn")
+                page.keyboard.press("Enter")
+                page.wait_for_function("() => document.activeElement.matches('#fgrid button')", timeout=5000)
+                tile = page.evaluate("() => { const b = document.querySelector('#fgrid button.on'); b.focus(); return b.title; }")
+                for pressed in ("false", "true"):
+                    page.evaluate("() => { window.tileBefore = document.activeElement; }")
+                    page.keyboard.press("Enter")
+                    page.wait_for_function("() => !window.tileBefore.isConnected", timeout=5000)
+                    now = page.evaluate("() => [document.activeElement.title, document.activeElement.getAttribute('aria-pressed'), document.activeElement.id]")
+                    assert now[:2] == [tile, pressed], (now, tile, pressed)
+                page.click("#foldersbtn")
+                page.on("dialog", lambda d: d.accept())
+                page.wait_for_function("() => document.querySelectorAll('#history .hrow').length > 2", timeout=5000)
+                left = page.locator("#history .hrow").count()
+                second = page.locator("#history .hrow").nth(1).get_attribute("data-id")
+                page.locator("#history .hdel").first.focus()  # not the open conversation: that one moves on to the question field
+                if page.locator("#history .hrow").first.get_attribute("class") == "hrow active":
+                    page.locator("#history .hdel").nth(1).focus()
+                    second = page.locator("#history .hrow").nth(2).get_attribute("data-id")
+                page.keyboard.press("Enter")
+                page.wait_for_function(f"() => document.querySelectorAll('#history .hrow').length === {left - 1}", timeout=5000)
+                assert page.evaluate("() => [document.activeElement.className.split(' ')[0], document.activeElement.closest('.hrow')?.dataset.id]") == ["hopen", second]
 
                 assert not page_errors, f"Uncaught page errors: {page_errors}"
                 assert not console_errors, f"Console errors: {console_errors}"

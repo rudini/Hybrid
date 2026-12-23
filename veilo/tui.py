@@ -620,7 +620,17 @@ class TuiApp:
 
     def _ask(self, prompt: str) -> str:
         """One line from the user (a method, so tests can answer for them)."""
-        return self.console.input(prompt)
+        # run_turn only notes Ctrl+C in a flag, which nothing reads while this waits for a line: interrupt it here
+        on_main = threading.current_thread() is threading.main_thread()  # only the main thread may set it
+        prev = signal.signal(signal.SIGINT, signal.default_int_handler) if on_main else None
+        try:
+            return self.console.input(prompt)
+        except KeyboardInterrupt:
+            self.console.print()  # the terminal shows ^C: go on in a new line
+            raise
+        finally:
+            if on_main:
+                signal.signal(signal.SIGINT, prev)
 
     @staticmethod
     def _extra_rx(term: str) -> re.Pattern:
@@ -638,14 +648,15 @@ class TuiApp:
             body.append_text(Text.from_markup(self.t("review_more", n=len(text) - len(shown)), style="dim"))
         return body
 
-    def _handle_review(self, ev: dict) -> None:
-        """review_outgoing: show a text before it goes to the cloud; the user sends it, replaces more, or keeps it back."""
+    def _handle_review(self, ev: dict) -> bool:
+        """review_outgoing: show a text before it goes to the cloud; the user sends it, replaces more, or keeps it back.
+        True when Ctrl+C asked to stop the whole turn (the text is kept back then too)."""
         rid, text = str(ev.get("id") or ""), _safe(ev.get("text") or "")
         label = _safe(ev.get("label") or "")
         label = i18n.review_label(label, self.lang)
         values = ev.get("values") or {}
         extra: dict[str, bool] = {}  # term -> also into private_terms
-        full, action, stop_asking = False, "withhold", False
+        full, action, stop_asking, stop_turn = False, "withhold", False, False
         while True:
             parts: list = [Text(self.t("review_sub", label=label, chars=len(text), n=ev.get("replaced") or 0), style="dim"),
                            Text(""), self._review_body(text, extra, full), Text("")]
@@ -668,8 +679,9 @@ class TuiApp:
             while True:
                 try:
                     choice = self._ask(self.t("review_prompt")).strip().lower()
-                except (EOFError, KeyboardInterrupt):
+                except (EOFError, KeyboardInterrupt) as exc:
                     choice = "n"  # no clear yes: it stays here
+                    stop_turn = isinstance(exc, KeyboardInterrupt)
                 if choice in ("s", "a", "n", "e", "v"):
                     break
                 self.console.print(self.t("review_choose"))
@@ -719,6 +731,7 @@ class TuiApp:
                                else self.t("review_sent", label=_esc(label)))
         else:
             self.console.print(self.t("review_withheld", label=_esc(label)))
+        return stop_turn
 
     def run_turn(self, prompt: str) -> None:
         """Execute one turn via SessionRunner and stream tools, local AI, privacy and cloud answer."""
@@ -934,7 +947,8 @@ class TuiApp:
                         flush_live()
                         esc.suspend()  # the user types an answer: echo and Enter as usual
                         try:
-                            self._handle_review(ev)
+                            if self._handle_review(ev):
+                                ctrl_c.set()  # like Ctrl+C at any other moment of the turn
                         finally:
                             esc.resume()
                         resume_status()

@@ -85,6 +85,9 @@ def run_pty_session(script_body: str, interactions: list[tuple[str, str]], extra
     for marker, to_send in interactions:
         ok = wait_for(marker, cursor)
         assert ok, f"Timed out waiting for {marker!r} after pos {cursor}.\nCaptured:\n{strip_ansi(raw_buf)}"
+        if not to_send:  # only a check: what follows it (the next prompt) may be in the buffer already
+            cursor = strip_ansi(raw_buf).index(marker, cursor) + len(marker)
+            continue
         cursor = len(strip_ansi(raw_buf))
         time.sleep(0.08)
         os.write(master, to_send.encode("utf-8"))
@@ -228,6 +231,23 @@ assert not (fake_home / "tui_history").exists(), "tui_history should not persist
 # Verify Privat-Modus worked and BOTH Esc and Ctrl+C cancelled cleanly without killing the TUI
 assert "Lokale Zusammenfassung: Beat Zurbuchen" in clean, clean
 assert "Abbruch angefordert (Esc)" in clean and clean.count("Abgebrochen.") >= 2, clean
+
+# Approve before sending: Ctrl+C at the question keeps the text back and stops the turn, in one press; the TUI goes on
+rv_driver = DRIVER_TEMPLATE.replace('"allowed_folders": [],', '"allowed_folders": [], "review_outgoing": True,').replace(
+    "app.run_cloud = fake_run_cloud", "app.run_cloud = lambda *a, **k: print('CLOUD-RAN')")
+code, raw, clean = run_pty_session(rv_driver, [
+    ("❯", "Was plant Beat Zurbuchen\r"),
+    ("ganzer Text", "\x03"),
+    ("zurückgehalten", ""),
+    ("❯", "Nochmals fragen\r"),
+    ("ganzer Text", "e\r"),
+    ("leer = zurück", "\x03"),  # inside "replace a passage" it only goes back
+    ("ganzer Text", "n\r"),
+    ("zurückgehalten", ""),
+    ("❯", "/quit\r"),
+])
+assert code == 0 and "CLOUD-RAN" not in clean, f"exit {code}\n{clean}"
+assert clean.count("Abbruch angefordert") == 1, clean
 
 # The same terminal in French, then switched to Italian with /lang; /local and Shift+Tab follow in Italian
 fr_driver = DRIVER_TEMPLATE.replace('"allowed_folders": [],', '"allowed_folders": [], "language": "fr",')

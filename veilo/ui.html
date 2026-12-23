@@ -433,10 +433,17 @@
   .review .extras:empty { display: none; }
   .review .xchip { display: inline-flex; align-items: center; gap: var(--s-2); padding: 2px 4px 2px 8px; border-radius: 999px; background: var(--panel); box-shadow: var(--e-1); font-size: var(--t-xs); }
   .review .xchip label { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
+  .review .vals summary { width: fit-content; font-size: var(--t-xs); }
+  .review .vals ul { margin: var(--s-1) 0 0; padding: 0; list-style: none; display: grid; gap: var(--s-1); max-height: 180px; overflow: auto; font-size: var(--t-xs); overflow-wrap: anywhere; }
+  .review .vals .tok { padding: 0 3px; border-radius: 3px; background: var(--text); color: var(--bg); font-family: var(--mono); }
+  .review .addrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); font-size: var(--t-s); }
+  .review .addrow input { flex: 1 1 180px; min-width: 0; }
+  .review .addrow .addmsg { flex-basis: 100%; color: var(--warn); font-size: var(--t-xs); }
+  .review .addrow .addmsg:empty { display: none; }
   .review .act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
   .review .act .check { margin-left: auto; }
   .review.decided { background: var(--panel); }
-  .review.decided :is(.sent, .fine, .extras, .act) { display: none; }
+  .review.decided :is(.sent, .fine, .vals, .addrow, .extras, .act) { display: none; }
 
   .now { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-4); color: var(--muted); font-size: var(--t-s); }
   .now .nowtxt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1771,21 +1778,33 @@ function addTurn(question) {
     const label = srv(ev.label || "");
     box.innerHTML = `<strong id="${hid}">${ICON.shield}<span></span></strong><p class="sub"></p>
       <pre class="sent" tabindex="0" role="region"></pre>
-      <p class="fine"></p><div class="extras"></div>
+      <p class="fine"></p>
+      <details class="vals" hidden><summary></summary><ul tabindex="0"></ul></details>
+      <div class="addrow field"><label for="${hid}-add"></label><input id="${hid}-add" type="text" maxlength="200" autocomplete="off" spellcheck="false" aria-describedby="${hid}-msg"><button class="btn" type="button" data-add></button><span class="addmsg" id="${hid}-msg"></span></div>
+      <div class="extras"></div>
       <div class="act"><button class="btn" type="button" data-mark disabled></button><button class="btn primary" type="button" data-send></button>
         <button class="btn" type="button" data-withhold></button><label class="check"><input type="checkbox" data-stop><span></span></label></div>`;
     box.querySelector("strong span").textContent = L("Freigeben, was an die Online-KI geht?", "Approve what goes to the cloud AI?", "Valider ce qui part vers l’IA en ligne ?", "Approvare ciò che va all’IA online?");
     const chars = (ev.text || "").length;
     box.querySelector(".sub").textContent = `${label} · ${chars.toLocaleString(L("de-CH", "en", "fr-CH", "it-CH"))} ${L("Zeichen", pl(chars, "character", "characters"), pl(chars, "caractère", "caractères"), pl(chars, "carattere", "caratteri"))} · ${ev.replaced || 0} ${L("ersetzt", "replaced", "remplacées", "sostituiti")}`;
-    box.querySelector(".fine").textContent = L("Schwarz = schon ersetzt (Maus darüber zeigt den echten Wert). Alles andere geht so hinaus, wie es dasteht. Markieren Sie im Text, was zusätzlich ersetzt werden soll.",
-      "Black = already replaced (hover shows the real value). Everything else goes out as it stands. Select text that should be replaced as well.",
-      "Noir = déjà remplacé (le survol montre la valeur réelle). Tout le reste part tel quel. Sélectionnez dans le texte ce qui doit aussi être remplacé.",
-      "Nero = già sostituito (passandoci sopra con il mouse si vede il valore reale). Tutto il resto esce così com’è. Selezioni nel testo ciò che va sostituito in aggiunta.");
+    box.querySelector(".fine").textContent = L("Schwarz = schon ersetzt. Alles andere geht so hinaus, wie es dasteht. Was zusätzlich ersetzt werden soll, markieren Sie im Text oder geben es unten ein.",
+      "Black = already replaced. Everything else goes out as it stands. To replace more, select it in the text or type it below.",
+      "Noir = déjà remplacé. Tout le reste part tel quel. Pour remplacer autre chose, sélectionnez-le dans le texte ou saisissez-le ci-dessous.",
+      "Nero = già sostituito. Tutto il resto esce così com’è. Per sostituire altro, lo selezioni nel testo o lo scriva qui sotto.");
     const pre = box.querySelector(".sent"), extrasEl = box.querySelector(".extras");
     pre.setAttribute("aria-label", label);
     const btnMark = box.querySelector("[data-mark]"), btnSend = box.querySelector("[data-send]"), btnHold = box.querySelector("[data-withhold]");
     btnSend.textContent = L("Senden", "Send", "Envoyer", "Invia"); btnHold.textContent = L("Nicht senden", "Don't send", "Ne pas envoyer", "Non inviare");
     box.querySelector(".check span").textContent = L("In diesem Gespräch nicht mehr fragen", "Don't ask again in this conversation", "Ne plus demander dans cette conversation", "Non chiedere più in questa conversazione");
+    // the real values, also for those who cannot hover: the same list the terminal shows
+    const vals = Object.entries(ev.values || {}), valsEl = box.querySelector(".vals");
+    valsEl.hidden = !vals.length;
+    valsEl.querySelector("summary").textContent = L(`Echte Werte anzeigen (${vals.length})`, `Show the real values (${vals.length})`, `Afficher les valeurs réelles (${vals.length})`, `Mostra i valori reali (${vals.length})`);
+    valsEl.querySelector("ul").setAttribute("aria-label", L("Ersetzte Werte", "Replaced values", "Valeurs remplacées", "Valori sostituiti"));
+    valsEl.querySelector("ul").innerHTML = vals.map(([t, v]) => `<li><span class="tok">${esc(t)}</span> = ${esc(v)}</li>`).join("");
+    const addIn = box.querySelector(".addrow input"), addMsg = box.querySelector(".addmsg"), btnAdd = box.querySelector("[data-add]");
+    box.querySelector(".addrow label").textContent = L("Auch ersetzen:", "Also replace:", "Remplacer aussi :", "Sostituisci anche:");
+    btnAdd.textContent = L("Ersetzen", "Replace", "Remplacer", "Sostituisci");
     const extra = new Map();  // term -> "always" checkbox
     let picked = "", onTok = false;
     const markLabel = () => { btnMark.disabled = !picked; btnMark.textContent = onTok ? L("Schon ersetzt", "Already replaced", "Déjà remplacé", "Già sostituito") : picked ? L(`«${picked.length > 30 ? picked.slice(0, 29) + "…" : picked}» ersetzen`, `Replace “${picked.length > 30 ? picked.slice(0, 29) + "…" : picked}”`, `Remplacer « ${picked.length > 30 ? picked.slice(0, 29) + "…" : picked} »`, `Sostituisci «${picked.length > 30 ? picked.slice(0, 29) + "…" : picked}»`) : L("Markierung ersetzen", "Replace selection", "Remplacer la sélection", "Sostituisci la selezione"); };
@@ -1813,7 +1832,7 @@ function addTurn(question) {
         const cb = always.querySelector("input"); cb.checked = extra.get(term); cb.onchange = () => extra.set(term, cb.checked);
         const x = document.createElement("button"); x.type = "button"; x.className = "chipx"; x.textContent = "×";
         x.setAttribute("aria-label", L(`${term} nicht ersetzen`, `Don't replace ${term}`, `Ne pas remplacer ${term}`, `Non sostituire ${term}`));
-        x.onclick = () => { extra.delete(term); paint(); };
+        x.onclick = () => { extra.delete(term); paint(); addIn.focus(); };  // this button is gone now
         chip.append(name, always, x); return chip;
       }));
     };
@@ -1832,12 +1851,32 @@ function addTurn(question) {
       markLabel();
     };
     pre.addEventListener("mouseup", pick); pre.addEventListener("keyup", pick);
+    const addTerm = (term) => {
+      if (!extra.has(term)) extra.set(term, false);
+      paint(); say(L("Wird vor dem Senden zusätzlich ersetzt.", "Will be replaced as well before sending.", "Sera aussi remplacé avant l’envoi.", "Verrà sostituito in aggiunta prima dell’invio."));
+    };
     btnMark.onclick = () => {
       if (!picked || !replaceable(picked)) return;
-      extra.set(picked, false); picked = ""; onTok = false; getSelection()?.removeAllRanges(); markLabel(); paint();
-      say(L("Wird vor dem Senden zusätzlich ersetzt.", "Will be replaced as well before sending.", "Sera aussi remplacé avant l’envoi.", "Verrà sostituito in aggiunta prima dell’invio."));
+      const term = picked;
+      picked = ""; onTok = false; getSelection()?.removeAllRanges(); markLabel(); addTerm(term);
+      box.focus({ preventScroll: true });  // this button is disabled now
     };
+    btnAdd.onclick = () => {
+      const term = addIn.value.trim().split(/\s+/).join(" ");
+      addIn.focus();
+      if (!term) return;
+      const why = replaceable(term) ? "" : (ev.text || "").search(termRx(term)) < 0
+        ? L("Das steht nicht im Text.", "This is not in the text.", "Cela ne figure pas dans le texte.", "Questo non è nel testo.")
+        : L("Das ist schon ersetzt.", "This is already replaced.", "C’est déjà remplacé.", "Questo è già sostituito.");
+      addMsg.textContent = why;
+      if (why) { say(why); return; }
+      addIn.value = ""; addTerm(term);
+    };
+    addIn.addEventListener("input", () => { addMsg.textContent = ""; });
+    addIn.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); btnAdd.click(); } });
+    let hadFocus = false;  // the buttons disappear with the decision: whoever used the keyboard goes on at the card
     const decide = async (action) => {
+      hadFocus = box.contains(document.activeElement);
       for (const b of box.querySelectorAll("button, input")) b.disabled = true;
       const terms = [...extra.keys()];
       const res = await api("/review", { id: ev.id, action, extra: terms, always: terms.filter((t) => extra.get(t)),
@@ -1850,7 +1889,9 @@ function addTurn(question) {
                                : L("Nicht gesendet", "Not sent", "Non envoyé", "Non inviato"));
     };
     const closed = (verdict, why = "") => {
+      hadFocus ||= box.contains(document.activeElement);
       box.classList.add("decided");
+      if (hadFocus && (box.contains(document.activeElement) || document.activeElement === document.body)) box.focus({ preventScroll: true });
       box.querySelector("strong span").textContent = `${verdict}: ${label}`;
       if (why) box.querySelector(".sub").textContent = why;
       log(ICON.shield, `${verdict}: ${label}`);
@@ -2169,6 +2210,9 @@ async function loadHistory() {
         : I18N[LANG].noSave;
     }
     const nav = $("history");
+    // the entries are made anew: whoever is on one by keyboard stays there, or on the one that takes a deleted one's place
+    const at = nav.contains(document.activeElement) ? document.activeElement : null;
+    const was = at && { id: at.closest(".hrow")?.dataset.id, row: [...nav.querySelectorAll(".hrow")].indexOf(at.closest(".hrow")), cls: at.className.split(" ")[0] };
     nav.innerHTML = "";
     $("clearhist").hidden = list.length === 0;
     const dayOf = (ts) => String(ts || "").slice(0, 10), iso = (d) => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
@@ -2178,7 +2222,7 @@ async function loadHistory() {
       const g = dayOf(c.updated_at) === today ? L("Heute", "Today", "Aujourd’hui", "Oggi") : dayOf(c.updated_at) === yesterday ? L("Gestern", "Yesterday", "Hier", "Ieri") : L("Älter", "Earlier", "Plus ancien", "Meno recenti");
       if (g !== group) { const h = document.createElement("h3"); h.className = "hgroup"; h.textContent = group = g; nav.append(h); }
       const row = document.createElement("div");
-      row.className = "hrow" + (c.id === conv ? " active" : "");
+      row.className = "hrow" + (c.id === conv ? " active" : ""); row.dataset.id = c.id;
       const btn = document.createElement("button");
       btn.type = "button"; btn.className = "hopen";
       if (c.local_only) { btn.innerHTML = LOCK; btn.classList.add("priv"); }  // our own lock, not an emoji
@@ -2203,6 +2247,10 @@ async function loadHistory() {
       });
       row.append(btn, del);
       nav.append(row);
+    }
+    if (was) {
+      const rows = [...nav.querySelectorAll(".hrow")], same = rows.find((r) => r.dataset.id === was.id);
+      (same ? same.querySelector("." + was.cls) : rows[Math.min(was.row, rows.length - 1)]?.querySelector(".hopen") || $("q")).focus();
     }
   } catch {}
 }
@@ -2310,7 +2358,7 @@ function showTerms(terms) {
   $("termlist").replaceChildren(...terms.map((t) => {
     const b = document.createElement("button"); b.type = "button"; b.className = "filechip"; b.textContent = t + "  ×";
     b.setAttribute("aria-label", L(`${t} nicht mehr immer ersetzen`, `Stop always replacing ${t}`, `Ne plus toujours remplacer ${t}`, `Non sostituire più sempre ${t}`));
-    b.onclick = () => termApi({ remove: t });
+    b.onclick = async () => { await termApi({ remove: t }); $("termnew").focus(); };  // this button is gone now
     return b;
   }));
   $("termnote").textContent = L("Kunden, Projekte, Codenamen: werden in allem, was an die Cloud geht, durch einen Platzhalter ersetzt, auch wenn das Gate sie nicht erkennt. Mindestens 4 Buchstaben oder Ziffern.",
@@ -2332,7 +2380,7 @@ function showPublic(names) {
     const b = document.createElement("button"); b.type = "button"; b.className = "filechip"; b.textContent = n + "  ×";
     b.title = L("Freigabe zurücknehmen: wird wieder ersetzt", "Take the release back: replaced again", "Retirer l’autorisation : sera de nouveau remplacé", "Revoca l’autorizzazione: verrà di nuovo sostituito");
     b.setAttribute("aria-label", L(`Freigabe für ${n} zurücknehmen`, `Take back the release for ${n}`, `Retirer l’autorisation pour ${n}`, `Revoca l’autorizzazione per ${n}`));
-    b.onclick = async () => { const res = await api("/public-names", { remove: n }); if (res.ok) showPublic((await res.json()).public_names || []); };
+    b.onclick = async () => { const res = await api("/public-names", { remove: n }); if (res.ok) { showPublic((await res.json()).public_names || []); ($("publiclist").querySelector("button") || $("termnew")).focus(); } };
     return b;
   }));
   $("publicnote").textContent = names.length
@@ -2566,6 +2614,7 @@ const NOACCESS = () => L("Zugriff verweigert – Systemeinstellungen › Datensc
 async function loadFolders() {
   const r = await (await api("/folders")).json();
   for (const f of r.folders) CARDS.set(f.path, f);
+  const at = $("fgrid").contains(document.activeElement) ? document.activeElement.title : "";  // its path
   $("fgrid").replaceChildren(...r.folders.map((f) => {
     const b = document.createElement("button");
     b.type = "button"; b.className = "ftile" + (f.connected ? " on" : ""); b.title = f.path;
@@ -2579,6 +2628,8 @@ async function loadFolders() {
     b.onclick = () => setFolder(f.path, !f.connected, f.name);
     return b;
   }));
+  // the tiles are made anew: whoever is on one by keyboard stays there
+  if (at) ([...$("fgrid").children].find((b) => b.title === at) || $("choosefolder")).focus();
   const on = r.folders.filter((f) => f.connected).length, locked = r.folders.filter((f) => f.connected && f.items === null).map((f) => f.name);
   $("fmsg").className = "fmsg" + (locked.length ? " bad" : "");
   $("fmsg").textContent = locked.length ? `${locked.join(", ")}: ${NOACCESS()}`
