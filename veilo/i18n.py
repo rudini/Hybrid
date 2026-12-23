@@ -1,12 +1,14 @@
 """Multilingual UI strings and helpers for veilo: German (de), English (en), French (fr) and Italian (it).
 
 German is the source language: the server's own messages (`say()` in app.py) stay German, and the UIs translate
-them. A string missing in fr or it falls back to en, then to de (see `tr`). Commands (`/local`, `/review` …),
+them with one table (messages.py, `server_message`). A string missing in fr or it falls back to en, then to de (see `tr`). Commands (`/local`, `/review` …),
 their arguments (`on`/`off`, `yes`, `--save`) and the review keys s/e/n/a/v stay the same in every language.
 """
 from __future__ import annotations
 
 import re
+
+from .messages import SERVER_MESSAGES
 
 LANGS = ("de", "en", "fr", "it")
 
@@ -58,7 +60,23 @@ def review_label(label: str, lang: str | None) -> str:
     for rx, repl in _REVIEW_LABELS.get(normalize_lang(lang), ()):
         if rx.match(label):
             return rx.sub(repl, label)
-    return label
+    return server_message(label, lang)
+
+
+_SERVER_RX = tuple((re.compile(rx), dict(zip(("en", "fr", "it"), texts))) for rx, *texts in SERVER_MESSAGES)
+_GROUP_RX = re.compile(r"\$(~?)(\d)")
+
+
+def server_message(msg: str, lang: str | None) -> str:
+    """A German server message in `lang` (messages.py); German and unknown messages stay as they are."""
+    lang = normalize_lang(lang)
+    if lang == "de":
+        return msg
+    for rx, texts in _SERVER_RX:
+        if m := rx.fullmatch(msg):
+            return _GROUP_RX.sub(
+                lambda g: server_message(m[int(g[2])], lang) if g[1] else m[int(g[2])], texts[lang])
+    return msg
 
 
 def review_label_en(label: str) -> str:
@@ -82,24 +100,28 @@ LOG_TERMS: dict[str, dict[str, str]] = {
         "(Sperrliste):": "(Sperrliste):", "(sensibel):": "(sensibel):",
         "lokales Modell betrachtet:": "lokales Modell betrachtet:", "lokales Modell liest:": "lokales Modell liest:",
         "lokales Modell sucht:": "lokales Modell sucht:", "(Seite ": "(Seite ", "(ab Zeichen ": "(ab Zeichen ",
+        "(sensibel: Muster: ": "(sensibel: Muster: ", "(sensibel: Fund: ": "(sensibel: Fund: ", "(Gate-Fehler: ": "(Gate-Fehler: ",
     },
     "en": {
         "(Bild):": "(image):", "(Scan-PDF):": "(scanned PDF):", "(ZIP-Archiv):": "(ZIP archive):",
         "(Sperrliste):": "(blocklist):", "(sensibel):": "(sensitive):",
         "lokales Modell betrachtet:": "local model viewing:", "lokales Modell liest:": "local model reading:",
         "lokales Modell sucht:": "local model searching:", "(Seite ": "(page ", "(ab Zeichen ": "(from char ",
+        "(sensibel: Muster: ": "(sensitive: pattern: ", "(sensibel: Fund: ": "(sensitive: found: ", "(Gate-Fehler: ": "(gate error: ",
     },
     "fr": {
         "(Bild):": "(image) :", "(Scan-PDF):": "(PDF scanné) :", "(ZIP-Archiv):": "(archive ZIP) :",
         "(Sperrliste):": "(liste de blocage) :", "(sensibel):": "(sensible) :",
         "lokales Modell betrachtet:": "le modèle local regarde :", "lokales Modell liest:": "le modèle local lit :",
         "lokales Modell sucht:": "le modèle local cherche :", "(Seite ": "(page ", "(ab Zeichen ": "(dès le caractère ",
+        "(sensibel: Muster: ": "(sensible : motif : ", "(sensibel: Fund: ": "(sensible : trouvé : ", "(Gate-Fehler: ": "(erreur du gate : ",
     },
     "it": {
         "(Bild):": "(immagine):", "(Scan-PDF):": "(PDF scansionato):", "(ZIP-Archiv):": "(archivio ZIP):",
         "(Sperrliste):": "(lista di blocco):", "(sensibel):": "(sensibile):",
         "lokales Modell betrachtet:": "il modello locale osserva:", "lokales Modell liest:": "il modello locale legge:",
         "lokales Modell sucht:": "il modello locale cerca:", "(Seite ": "(pagina ", "(ab Zeichen ": "(dal carattere ",
+        "(sensibel: Muster: ": "(sensibile: schema: ", "(sensibel: Fund: ": "(sensibile: trovato: ", "(Gate-Fehler: ": "(errore del gate: ",
     },
 }
 

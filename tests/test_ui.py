@@ -1,6 +1,8 @@
 """Run: uv run python tests/test_ui.py  (no model, no cloud: the cloud CLI is replaced by sh)"""
 import json
 import re
+import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -14,6 +16,9 @@ import os
 
 from veilo import app, core, history, i18n, ui, version
 from veilo.core import Pseudonyms
+from veilo.messages import SERVER_MESSAGES
+
+app.missing_cloud_cli = lambda cfg: ""  # the cloud is a stand-in here: no real CLI needed
 
 assert ui.allowed("127.0.0.1:5000", 5000, "tok", "tok")
 assert not ui.allowed("evil.example:5000", 5000, "tok", "tok")  # DNS rebinding
@@ -710,8 +715,26 @@ for lang in ("de", "fr", "it"):
 for lang in i18n.LANGS:  # the language select offers each language
     assert f'<option value="{lang}"' in PAGE_HTML, lang
 # server messages are translated per language: every SRV entry has en, fr and it
-_srv = _js[_js.index("const SRV = ["):_js.index("const srv = ")]
-assert _srv.count("[/^") > 80 and "TYPE_FR" in _js and "TOOL_IT" in _js
+assert "__SRV__" in _js and "__SRV__" not in ui.PAGE and "TYPE_FR" in _js and "TOOL_IT" in _js
+assert len(SERVER_MESSAGES) > 100
+for _rx, *_texts in SERVER_MESSAGES:
+    _groups = re.compile(_rx).groups
+    assert _rx.startswith("^") and _rx.endswith("$") and len(_texts) == 3 and all(_texts), _rx
+    for _t in _texts:  # each language names the same groups, and only ones the pattern has
+        _used = set(re.findall(r"\$~?(\d)", _t))
+        assert all(int(k) <= _groups for k in _used) and _used == set(re.findall(r"\$~?(\d)", _texts[0])), (_rx, _t)
+# the page and the terminal translate alike (same table, once run by JavaScript, once by Python)
+if shutil.which("node"):
+    _msgs = ["Hinweis: a.pdf: Bilddatei zu gross (60 MB)", "claude beendet mit Code -9: $1", "Ihre Frage", "ganz neu",
+             "RuntimeError: Das eingebaute Modell läuft nicht mehr: bitte Veilo neu starten.",
+             "2 weitere Stellen von Ihnen ersetzt: Text aus b.txt"]
+    _pjs = ui.PAGE[ui.PAGE.index("const SRV = "):]
+    _pjs = _pjs[:_pjs.index("\n};\n") + 4]
+    for _lang in i18n.LANGS:
+        _out = subprocess.run(["node", "-e", f"const LANG = {json.dumps(_lang)};\n{_pjs}\n"
+                               f"console.log(JSON.stringify({json.dumps(_msgs)}.map(srv)))"],
+                              capture_output=True, text=True, check=True).stdout
+        assert json.loads(_out) == [i18n.server_message(m, _lang) for m in _msgs], (_lang, _out)
 
 # clearing the audit log leaves one entry saying so
 app.clear_audit()

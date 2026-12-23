@@ -24,9 +24,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import app, core, history, i18n, version
+from .messages import SERVER_MESSAGES
 from .runner import SessionRunner
 
-PAGE = Path(__file__).with_name("ui.html").read_text("utf-8")
+PAGE = Path(__file__).with_name("ui.html").read_text("utf-8").replace(
+    "__SRV__", json.dumps(SERVER_MESSAGES, ensure_ascii=False).replace("<", "\\u003c"))
 MAX_UPLOAD = 50 * 1024 * 1024
 CONV_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 AUDIT_SHOWN = 300

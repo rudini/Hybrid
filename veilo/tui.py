@@ -381,7 +381,7 @@ def _format_log_line(msg: str, lang: str = "de", remote_host: str | None = None)
         return t
     if clean.startswith("lokales Ergebnis zurückgehalten"):
         t.append(i18n.tr(lang, "badge_withheld"), style="bold #FF9478 on #3A1A12")
-        t.append(f" {clean}", style="dim")
+        t.append(f" {i18n.server_message(clean, lang)}", style="dim")
         return t
     if m := re.match(r"lokales Ergebnis an Cloud \((\d+) Stellen ersetzt\)", clean):
         n = int(m.group(1))
@@ -392,7 +392,7 @@ def _format_log_line(msg: str, lang: str = "de", remote_host: str | None = None)
     if clean.startswith("Webseiten-Abruf für dieses Gespräch gesperrt"):
         t.append(i18n.tr(lang, "log_webfetch_locked"), style="dim")
         return t
-    if clean.startswith("Privat-Modus:"):
+    if clean.startswith(("Nur lokal: nur das lokale Modell", "Privat-Modus:")):
         if remote_host:
             t.append(i18n.tr(lang, "badge_private"), style="bold #FFE84D on #3A3410")
             desc = i18n.tr(lang, "log_private_remote", host=remote_host)
@@ -414,7 +414,7 @@ def _format_log_line(msg: str, lang: str = "de", remote_host: str | None = None)
         t.append(txt, style="dim")
         return t
     if clean.startswith("Hinweis:"):
-        rest = clean.removeprefix("Hinweis:").strip()
+        rest = i18n.server_message(clean.removeprefix("Hinweis:").strip(), lang)
         badge = i18n.tr(lang, "badge_note")
         t.append(badge, style="bold #FFE84D on #3A3410")
         t.append(f" {rest}", style="dim")
@@ -422,15 +422,15 @@ def _format_log_line(msg: str, lang: str = "de", remote_host: str | None = None)
     if "local model not reachable" in clean:
         t.append(i18n.tr(lang, "badge_local_offline"), style="bold #FF9478 on #3A1A12")
         if "eingebaute Modell" in clean:
-            detail = clean.split("local model not reachable:", 1)[-1].strip()
+            detail = i18n.server_message(clean, lang).split(":", 1)[-1].strip()
             t.append(f" {detail}", style="dim")
         else:
             t.append(i18n.tr(lang, "log_local_offline_desc"), style="dim")
         return t
     if clean.startswith("Tool-Fehler"):
-        t.append(clean, style="red")
+        t.append(i18n.server_message(clean, lang), style="red")
         return t
-    t.append(clean, style="dim")
+    t.append(i18n.server_message(clean, lang), style="dim")
     return t
 
 
@@ -918,7 +918,9 @@ class TuiApp:
                                       border_style=WARN, box=box.ROUNDED, expand=False)
                             )
                         else:
-                            if "local model not reachable" in msg:
+                            offline = "local model not reachable" in msg
+                            msg = i18n.server_message(msg, self.lang)
+                            if offline:
                                 msg = self.t("local_offline_panel", msg=msg)
                             elif ev.get("quota"):
                                 msg = self.t("quota_hint") + "\n\n" + msg
@@ -1055,7 +1057,7 @@ class TuiApp:
                     ui.apply_settings(self.cfg, {"language": new_lang})
                     self.console.print(self.t("lang_saved"))
                 except (ValueError, OSError) as exc:
-                    self.console.print(Text(f"{_safe(exc)}\n", style="red"))
+                    self.console.print(Text(f"{_safe(i18n.server_message(str(exc), self.lang))}\n", style="red"))
             else:
                 self.console.print(self.t("lang_set"))
             return True
@@ -1242,7 +1244,7 @@ class TuiApp:
                     Text(_safe(tok)),
                     Text(_token_category(str(tok), self.lang)),
                     Text(_safe(val), style=MARK_STYLE),
-                    Text(_safe(src or "—")),
+                    Text(_safe(i18n.server_message(src, self.lang) if src else "—")),
                     Text(self.t("privacy_sent") if was_sent else self.t("privacy_local_only")),
                 )
             self.console.print(
@@ -1267,7 +1269,7 @@ class TuiApp:
                     self.console.print(self.t("outbox_empty"))
                 return True
             for i, item in enumerate(self.last_outbox, 1):
-                label = _esc(item.get("label", "Transfer"))
+                label = _esc(i18n.review_label(str(item.get("label") or "Transfer"), self.lang))
                 replaced = int(item.get("replaced") or 0)
                 raw_text = str(item.get("text") or "")
                 total_len = len(raw_text)
@@ -1531,7 +1533,7 @@ class TuiApp:
                     self.session.roots.append(p)
                 self.console.print(Text(self.t("add_done", path=_safe(p)), style=SAFE))
             except (ValueError, OSError) as exc:
-                self.console.print(Text(f"{_safe(exc)}\n", style="red"))
+                self.console.print(Text(f"{_safe(i18n.server_message(str(exc), self.lang))}\n", style="red"))
             return True
 
         if cmd == "/remove":

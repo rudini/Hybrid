@@ -6,6 +6,8 @@ from pathlib import Path
 
 from veilo import app, history, runner
 
+app.missing_cloud_cli = lambda cfg: ""  # the cloud is a stand-in here: no real CLI needed
+
 history.HISTORY_DIR = Path(tempfile.mkdtemp()) / "conversations"  # never the user's real history
 app.AUDIT_PATH = Path(tempfile.mkdtemp()) / "audit.jsonl"
 
@@ -289,5 +291,50 @@ with tempfile.TemporaryDirectory() as wd:
         assert [e["type"] for e in list(qq.queue)] == ["review", "review_done"]
     finally:
         runner.REVIEW_TIMEOUT_S = old_timeout
+
+# the cloud program is not installed: nobody is asked to approve, and nothing counts or is logged as sent
+import queue
+
+orig_missing, orig_cfg_path = app.missing_cloud_cli, core.CONFIG_PATH
+core.CONFIG_PATH = Path(tempfile.mkdtemp()) / "config.toml"
+app.missing_cloud_cli = lambda cfg: "claude"
+try:
+    with tempfile.TemporaryDirectory() as wd:
+        s3 = app.Session(cfg, [root], FakeGate())
+        sr3 = runner.SessionRunner(cfg, s3, FakeGate(), "http://127.0.0.1:9/mcp", wd)
+        sr3.review_ui = True
+        before = audit_tools()
+        with sr3:
+            events = run_turn(sr3, "Frage zu Roger Rudin", lambda ev: (_ for _ in ()).throw(AssertionError("asked")))
+        assert any(e["type"] == "error" and "claude ist auf diesem Mac nicht installiert" in e["msg"] for e in events), events
+        assert [e["items"] for e in events if e["type"] == "outbox"] == [[]] and audit_tools() == before, events
+        assert not any(e["type"] == "privacy" for e in events), events
+
+        # the terminal says so in the user's language, with no German server text left
+        ecfg = {**core.DEFAULTS, **cfg, "language": "en"}
+        ebuf = StringIO()
+        et = tui.TuiApp(ecfg, app.Session(ecfg, [root], FakeGate()), FakeGate(), "http://127.0.0.1:9/mcp", wd,
+                        console=Console(file=ebuf, width=140, force_terminal=False, color_system=None))
+        with et.runner:
+            et.run_turn("Question about Roger Rudin")
+        shown = ebuf.getvalue()
+        assert "claude is not installed on this Mac" in shown and "nothing sent" in shown and "transfer" not in shown, shown
+        et.last_outbox = [{"label": "Ihre Frage", "text": "Hi", "replaced": 0}]
+        et.last_privacy = [["[PERSON_1]", "Roger Rudin", "Ihre Frage", True]]
+        ebuf.truncate(0); ebuf.seek(0)
+        for command in ("/outbox", "/privacy", "/add /gibt/es/nicht"):
+            et.handle_command(command)
+        shown = ebuf.getvalue()
+        assert shown.count("Your question") == 2 and "This folder does not exist." in shown and "Ihre Frage" not in shown, shown
+finally:
+    app.missing_cloud_cli, core.CONFIG_PATH = orig_missing, orig_cfg_path
+
+# the line the runner really sends at the start of a private turn gets its badge, and names a remote host
+line = "Nur lokal: nur das lokale Modell arbeitet, nichts geht in die Cloud"
+assert line in Path(runner.__file__).read_text(encoding="utf-8")
+assert "PRIVATE MODE" in tui._format_log_line(line, "en").plain and "lokale" not in tui._format_log_line(line, "en").plain
+assert "gpu.example" in tui._format_log_line(line, "de", "gpu.example").plain
+assert "(sensitive: pattern: iban): a.txt" in tui._format_log_line("bleibt lokal (sensibel: Muster: iban): a.txt", "en").plain
+assert "claude exited with code 1: x" in tui._format_log_line("claude beendet mit Code 1: x", "en").plain
 
 print("ok")

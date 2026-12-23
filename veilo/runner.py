@@ -310,6 +310,12 @@ class SessionRunner:
             self.busy.release()
             raise
 
+    @staticmethod
+    def _not_installed(binary: str) -> dict:
+        return {"type": "error", "msg": (
+            f"{binary} ist auf diesem Mac nicht installiert. Installieren Sie es, wählen Sie in den "
+            "Einstellungen eine andere Online-KI oder fragen Sie mit «Nur lokal».")}
+
     def _run_turn(
         self,
         prompt: str,
@@ -406,6 +412,10 @@ class SessionRunner:
                     "msg": f"Nicht gesendet: Ihre Frage enthält ein Passwort, einen Schlüssel oder eine Kartennummer ({shown}).",
                 })
                 return
+            # before the question is approved, logged as sent and counted: without the program nothing can leave this Mac
+            if missing := app.missing_cloud_cli(self.cfg):
+                q.put(self._not_installed(missing))
+                return
             app.say(f"{self.cfg['cloud']} arbeitet …")
             lock_path = Path(self.workdir) / f"nofetch-{c['id']}"
             session.fetch_lock = c.setdefault("lock", lock_path)
@@ -468,9 +478,7 @@ class SessionRunner:
             except FileNotFoundError:
                 if shutil.which(cmd[0]):
                     raise
-                q.put({"type": "error", "msg": (
-                    f"{cmd[0]} ist auf diesem Mac nicht installiert. Installieren Sie es, wählen Sie in den "
-                    "Einstellungen eine andere Online-KI oder fragen Sie mit «Nur lokal».")})
+                q.put(self._not_installed(cmd[0]))
                 return
             c["locked"] = c.get("locked") or session.fetch_lock.exists()
             # Codex has no web page lock (app.cloud_command): do not show one

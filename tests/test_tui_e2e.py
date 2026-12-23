@@ -181,6 +181,7 @@ def fake_run_cloud(cmd, cwd, restore, out=None, on_tool=None, on_start=None):
     out(restore("Zusammenfassung für [PERSON_1]: CHF 120'000 und [bold red][/] \\x1b]52;c;ZXZpbA==\\x1b\\\\ sicher."))
     return 0
 
+app.missing_cloud_cli = lambda cfg: ""  # the cloud is a stand-in here: no real CLI needed
 app.cloud_command = lambda cfg, prompt, url, wd, sid, first, lock=None: ["claude", prompt]
 app.run_cloud = fake_run_cloud
 

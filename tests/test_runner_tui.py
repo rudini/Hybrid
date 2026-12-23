@@ -14,6 +14,8 @@ from rich.console import Console
 
 from veilo import agy_hook, app, core, runner, tui, ui
 
+app.missing_cloud_cli = lambda cfg: ""  # the cloud is a stand-in here: no real CLI needed
+
 # Never the user's real history: these tests run whole turns, and every finished turn is saved.
 tui.history.HISTORY_DIR = Path(tempfile.mkdtemp()) / "conversations"
 
