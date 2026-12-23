@@ -787,4 +787,10 @@ class _G:
         return self.spans, ""
 assert app.name_spans(_G([(0, 11, "private_person")]), "Moretti.txt") == [(0, 7, "private_person")]
 assert app.name_spans(_G([(0, 16, "other_pii")]), "756.9217.0769.85") == [(0, 16, "other_pii")]
+# Veilo.app hands folders dropped on its icon to /folders, which checks them: --dir is trusted unchecked, so a home
+# folder dropped while the app was closed would be connected (source check only, no Mac needed)
+_swift = (Path(ui.__file__).parents[1] / "macos/VeiloApp.swift").read_text(encoding="utf-8")
+assert '"--dir"' not in _swift and '"--no-cwd"' in _swift
+assert _swift.count("pendingDirs.append(contentsOf: folders)") == 1 and "connectFoldersAtRuntime(dirs, backendURL: url)" in _swift
+
 print("ok")
