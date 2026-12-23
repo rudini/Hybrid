@@ -5,9 +5,12 @@ import hmac
 import html
 import json
 import os
+import queue
 import re
 import secrets
+import select
 import shutil
+import socket
 import socketserver
 import subprocess
 import sys
@@ -458,6 +461,14 @@ def open_window(url: str, private_dir: Path) -> None:
         webbrowser.open(page.as_uri())
 
 
+def _client_gone(conn: socket.socket) -> bool:
+    """True when the page closed its connection (tab closed, page reloaded)."""
+    try:
+        return bool(select.select([conn], [], [], 0)[0]) and conn.recv(1, socket.MSG_PEEK) == b""
+    except (OSError, ValueError):
+        return True
+
+
 class _LoopbackServer(ThreadingHTTPServer):
     def server_bind(self) -> None:
         # HTTPServer.server_bind looks up socket.getfqdn(host): a reverse DNS query that takes seconds on
@@ -848,13 +859,25 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             alive = True
-            while (ev := q.get()) is not None:
+            while True:
+                try:
+                    ev = q.get(timeout=1)
+                except queue.Empty:  # quiet, e.g. a text waits for approval: a closed page only shows on the socket
+                    if alive and _client_gone(self.connection):
+                        alive = False
+                        runner.withhold_reviews()
+                    continue
+                if ev is None:
+                    break
+                if not alive and ev["type"] == "review":  # nobody sees the card any more: keep the text back
+                    runner.answer_review(ev["id"], {"action": "withhold"})
                 if alive:
                     try:
                         self.wfile.write((json.dumps(ev, ensure_ascii=False) + "\n").encode())
                         self.wfile.flush()
                     except OSError:  # tab closed: let the cloud run finish so the session stays consistent
                         alive = False
+                        runner.withhold_reviews()
             if alive:  # the turn is over: a stream that ends without this line was cut off (Veilo stopped or crashed)
                 try:
                     self.wfile.write(b'{"type": "end"}\n')

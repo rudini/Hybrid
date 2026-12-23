@@ -176,7 +176,7 @@ class SessionRunner:
             self.session.local_hook = self._prev_local_hook
         if self.review_ui and hasattr(self.session, "review_hook"):
             self.session.review_hook = None
-        self._close_reviews()
+        self.withhold_reviews()
 
     def _review(self, item: dict) -> dict:
         """Called on a tool thread before a text goes to the cloud: show it in the UI and wait for the user.
@@ -214,7 +214,8 @@ class SessionRunner:
         entry["done"].set()
         return True
 
-    def _close_reviews(self) -> None:
+    def withhold_reviews(self) -> None:
+        """Keep back every text that waits for a decision (stop, or nobody is left who could decide)."""
         with self._reviews_lock:
             entries = list(self._reviews.values())
         for entry in entries:
@@ -233,7 +234,7 @@ class SessionRunner:
         if not self.busy.locked():
             return False
         self.state["stopped"] = True  # _on_start terminates a process that starts after this
-        self._close_reviews()  # a text waiting for the user is kept back
+        self.withhold_reviews()  # a text waiting for the user is kept back
         if hasattr(self.session, "cancel"):
             self.session.cancel()
         elif hasattr(self.session, "cancel_event"):

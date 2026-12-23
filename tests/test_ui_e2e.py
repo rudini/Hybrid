@@ -15,6 +15,8 @@ import socket
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -95,6 +97,18 @@ def _launch_browser(p):
         except Exception:
             continue
     raise RuntimeError("No Chromium or Chrome browser available for Playwright E2E tests.")
+
+
+def requests_busy(base_url: str) -> bool:
+    """Whether a turn runs: clearing the audit log is refused then (409)."""
+    req = urllib.request.Request(base_url.replace("/?", "/audit/clear?"), data=b"{}", method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=5):
+            return False
+    except urllib.error.HTTPError as exc:
+        assert exc.code == 409, exc
+        return True
 
 
 def run_e2e() -> None:
@@ -367,6 +381,63 @@ def run_e2e() -> None:
                 assert "quota is used up" in turn3.inner_text(), turn3.inner_text()
                 raw = turn3.locator(".alert").text_content()
                 assert "Free usage limit reached" in raw and "\x1b" not in raw and "[91m" not in raw, raw
+
+                # 9. The card never takes the focus to "Send", and not at all from someone who is typing
+                page.click("#new")
+                page.wait_for_function("() => !document.querySelector('#thread .turn')", timeout=5000)
+                page.fill("#q", "Plan by Urs Tanner")
+                page.keyboard.press("Enter")
+                card4 = page.locator("#thread .turn .review").first
+                card4.wait_for(state="visible", timeout=10000)
+                assert page.evaluate("() => document.activeElement.classList.contains('review')")
+                page.keyboard.press("Space")
+                page.keyboard.press("Enter")
+                page.wait_for_timeout(300)
+                assert "decided" not in card4.get_attribute("class"), "a key press released the text"
+                card4.locator("[data-withhold]").click()
+                page.wait_for_function("() => !document.getElementById('send')?.classList.contains('stop')", timeout=10000)
+                review_hook = session.review_hook
+                session.review_hook = lambda item: time.sleep(1) or review_hook(item)  # the card comes while they type
+                page.fill("#q", "Another plan by Urs Tanner")
+                page.keyboard.press("Enter")
+                page.keyboard.type("and then")
+                card5 = page.locator("#thread .turn").nth(1).locator(".review")
+                card5.wait_for(state="visible", timeout=10000)
+                page.keyboard.type(" what else")
+                assert page.input_value("#q") == "and then what else"
+                assert "decided" not in card5.get_attribute("class")
+                session.review_hook = review_hook
+
+                # 10. Reload with the card open: the text is kept back and Veilo is free again
+                assert not session.outbox
+                page.reload()
+                end = time.time() + 8
+                while time.time() < end and requests_busy(base_url):
+                    time.sleep(0.2)
+                assert not requests_busy(base_url), "still busy after the page with the card was reloaded"
+                assert not session.outbox, session.outbox
+
+                # the reloaded page asked for a clean start while the old question was still ending: refused (409), as intended
+                page.wait_for_function("() => document.getElementById('localtxt')?.textContent?.includes('ready')", timeout=5000)
+                assert all("409" in e for e in console_errors) and len(console_errors) <= 1, console_errors
+                console_errors.clear()
+
+                # 11. A question of another window can be stopped from the busy notice
+                page.wait_for_function("() => document.getElementById('q')")
+                page.fill("#q", "Plan by Urs Tanner")
+                page.click("#send")
+                page.locator("#thread .turn .review").first.wait_for(state="visible", timeout=10000)
+                other = context.new_page()  # its 409 is expected, so this page's console is not checked
+                other.goto(base_url)
+                other.fill("#q", "Second window")
+                other.click("#send")
+                other.locator("[data-stoprunning]").click(timeout=10000)
+                other.wait_for_function("() => document.querySelector('#thread .notice').textContent.includes('question stopped')", timeout=5000)
+                page.wait_for_function("() => !document.getElementById('send')?.classList.contains('stop')", timeout=10000)
+                assert "Not sent" in page.locator("#thread .turn .review").first.inner_text()
+                other.locator("#thread .notice .retry").first.click()
+                other.locator("#thread .turn").nth(1).locator(".review").wait_for(state="visible", timeout=10000)
+                other.close()
 
                 assert not page_errors, f"Uncaught page errors: {page_errors}"
                 assert not console_errors, f"Console errors: {console_errors}"

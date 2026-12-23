@@ -1543,6 +1543,27 @@ function addTurn(question) {
       b.onclick = () => { if (!running) submit(question); }; box.append(b);
     }
     alerts.append(box);
+    return box;
+  };
+  // another window's question, or one this page lost with a reload: this page has no other way to stop it
+  const busyAlert = () => {
+    const box = alert(L("Gerade läuft schon eine Frage", "A question is already running", "Une question est déjà en cours", "C’è già una domanda in corso"),
+      L("Veilo beantwortet eine Frage nach der anderen. Die laufende stammt vielleicht aus einem anderen Fenster oder von vor dem Neuladen. Warten Sie kurz oder stoppen Sie sie, und fragen Sie dann nochmals.",
+        "Veilo answers one question at a time. The running one may come from another window or from before this page was reloaded. Wait a moment or stop it, then ask again.",
+        "Veilo répond à une question après l’autre. Celle en cours vient peut-être d’une autre fenêtre ou d’avant le rechargement de la page. Patientez un instant ou arrêtez-la, puis reposez la question.",
+        "Veilo risponde a una domanda alla volta. Quella in corso proviene forse da un’altra finestra o da prima che la pagina fosse ricaricata. Attenda un momento o la interrompa, poi ripeta la domanda."), null, true, "notice");
+    const b = document.createElement("button"); b.type = "button"; b.className = "retry"; b.dataset.stoprunning = "";
+    b.textContent = L("Laufende Frage stoppen", "Stop the running question", "Arrêter la question en cours", "Interrompi la domanda in corso");
+    b.onclick = async () => {
+      if (running) return;  // by now this page asks something itself: its own stop button is for that
+      b.disabled = true;
+      const res = await api("/stop", {}).catch(() => null);
+      if (!res?.ok) { b.disabled = false; return; }
+      const text = L("Laufende Frage gestoppt. Sie können jetzt nochmals fragen.", "Running question stopped. You can ask again now.", "Question en cours arrêtée. Vous pouvez reposer la vôtre.", "Domanda in corso interrotta. Ora può ripetere la sua.");
+      box.querySelector("p").textContent = text; say(text);
+      box.querySelector(".retry").focus(); b.remove();
+    };
+    box.append(b);
   };
   const authAlert = (cloud, loginCmd) => {
     setCloudAuthBadge(false, cloud);
@@ -1887,7 +1908,7 @@ function addTurn(question) {
   // can mark more to be replaced, then send it or keep it back. No click (stop, timeout) keeps it back on the server.
   const reviews = new Map();
   const review = (ev) => {
-    const box = document.createElement("div"); box.className = "review"; box.setAttribute("role", "group");
+    const box = document.createElement("div"); box.className = "review"; box.setAttribute("role", "group"); box.tabIndex = -1;
     const hid = `${el.id}-rv-${reviews.size}`; box.setAttribute("aria-labelledby", hid);
     const label = srv(ev.label || "");
     box.innerHTML = `<strong id="${hid}">${ICON.shield}<span></span></strong><p class="sub"></p>
@@ -1985,10 +2006,12 @@ function addTurn(question) {
     el.querySelector(".nowtxt").textContent = L("Wartet auf Ihre Freigabe …", "Waiting for your approval …", "En attente de votre validation…", "In attesa della sua approvazione…");
     say(L(`Freigabe nötig: ${label}`, `Approval needed: ${label}`, `Validation requise : ${label}`, `Approvazione necessaria: ${label}`));
     box.scrollIntoView({ behavior: smooth(), block: "nearest" });
-    btnSend.focus({ preventScroll: true });
+    // Never onto "Send": the next space or Enter of someone still typing would release a text they have not read.
+    const at = document.activeElement;
+    if (!(at?.matches("input, textarea") && at.value)) box.focus({ preventScroll: true });
   };
   const reviewDone = (id) => reviews.get(id)?.(L("Nicht gesendet, keine Freigabe", "Not sent, no approval", "Non envoyé, pas de validation", "Non inviato, nessuna approvazione"));
-  const api_ = { web, file, log, gate, fail, alert, authAlert, render, done, stopping, review, reviewDone,
+  const api_ = { web, file, log, gate, fail, alert, busyAlert, authAlert, render, done, stopping, review, reviewDone,
            anonymized: (list) => { items = list; privacy(); },
            sentTexts: (list) => { outbox = list; privacy(); },
            localOnly: () => { localonly = true; privacy(); },
@@ -2115,11 +2138,7 @@ async function ask(question, note = "") {
     }
   } catch (err) {
     how = "Fehler."; t.failed();
-    if (busyElsewhere) t.alert(L("Gerade läuft schon eine Frage", "A question is already running", "Une question est déjà en cours", "C’è già una domanda in corso"),
-      L("Veilo beantwortet eine Frage nach der anderen, vielleicht in einem anderen Fenster. Warten Sie kurz und fragen Sie dann nochmals.",
-        "Veilo answers one question at a time, perhaps in another window. Wait a moment, then ask again.",
-        "Veilo répond à une question après l’autre, peut-être dans une autre fenêtre. Patientez un instant, puis reposez la question.",
-        "Veilo risponde a una domanda alla volta, forse in un’altra finestra. Attenda un momento e poi ripeta la domanda."), null, true, "notice");
+    if (busyElsewhere) t.busyAlert();
     else t.alert(L("Verbindung zum Veilo-Server unterbrochen", "Connection to the Veilo server lost", "Connexion au serveur Veilo interrompue", "Connessione al server Veilo interrotta"),
       L("In der Veilo-App: Menü «Veilo» › «Backend neu starten» startet Veilo neu. Im Browser: Veilo neu starten und diese Seite neu laden.",
         "In the Veilo app: menu “Veilo” › “Backend neu starten”. In the browser: restart Veilo and reload this page.",
