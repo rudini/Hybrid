@@ -27,8 +27,10 @@ def strip_ansi(s: str) -> str:
     return ANSI_RE.sub("", s).replace("\r\n", "\n").replace("\r", "\n")
 
 
-def run_pty_session(script_body: str, interactions: list[tuple[str, str]], extra_env: dict | None = None) -> tuple[int, str, str]:
-    """Run a Python driver inside a real PTY, sending scripted keystrokes when triggers appear."""
+def run_pty_session(script_body: str, interactions: list[tuple[str, str]], extra_env: dict | None = None,
+                    background: bytes = b"", typed_early: bytes = b"") -> tuple[int, str, str]:
+    """Run a Python driver inside a real PTY, sending scripted keystrokes when triggers appear.
+    `background`: the colour this terminal reports when asked, e.g. b"ffff/ffff/ffff"; empty: it does not say."""
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 36, 120, 0, 0))
     env = os.environ.copy()
@@ -76,6 +78,9 @@ def run_pty_session(script_body: str, interactions: list[tuple[str, str]], extra
                     break
                 if b"\x1b[6n" in c:
                     os.write(master, b"\x1b[1;1R")
+                if b"\x1b]11;?" in c:  # a key typed at that moment must not get lost
+                    said = b"\x1b]11;rgb:" + background + b"\x1b\\" if background else b""
+                    os.write(master, typed_early + said + b"\x1b[?62;22c")
                 raw_buf += c.decode("utf-8", "replace")
                 if marker in strip_ansi(raw_buf)[since:]:
                     return True
@@ -265,5 +270,18 @@ code, raw, clean = run_pty_session(fr_driver, [
 assert code == 0, f"Expected exit 0, got {code}\n{clean}"
 assert "Saisissez une question" in clean and "Mode hybride" in clean, clean
 assert "lavora solo il modello locale" in clean, clean
+
+# Greens and oranges follow the background the terminal reports; without an answer they suit white and black
+for background, green, orange in ((b"ffff/ffff/ffff", "11;107;67", "154;79;0"), (b"1e1e/1e1e/1e1e", "95;212;151", "240;168;72"),
+                                  (b"", "14;135;74", "180;95;6")):
+    code, raw, clean = run_pty_session(DRIVER_TEMPLATE, [("❯", "/quit\r")], {"COLORFGBG": ""}, background)
+    assert code == 0 and f"38;2;{green}m" in raw, (background, repr(raw[:1500]))
+    others = {"11;107;67", "95;212;151", "14;135;74"} - {green}
+    assert not any(f"38;2;{o}m" in raw.split("❯")[0] for o in others), (background, repr(raw[:1500]))
+    assert "11;rgb" not in clean and "62;22c" not in clean, clean  # the reply is read, not shown or typed
+# what was typed while the terminal answered stands at the first prompt
+code, raw, clean = run_pty_session(DRIVER_TEMPLATE, [("❯ /st", "atus\r"), ("Deutsch (de)", ""), ("❯", "/quit\r")],
+                                   background=b"0000/0000/0000", typed_early=b"/st")
+assert code == 0, clean
 
 print("ok")
