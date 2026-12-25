@@ -13,7 +13,10 @@ permissions:
 jobs:
   eval:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The benchmark runs PII-Tracer on CPU: about 40 minutes or more for ~1500 documents.
+    timeout-minutes: 120
+    env:
+      PYTHONUNBUFFERED: "1"  # show the benchmark's progress in the log while it runs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
