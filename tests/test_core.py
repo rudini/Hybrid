@@ -443,4 +443,14 @@ try:
 finally:
     importlib.metadata.version, veilo.__file__ = _meta, _file
 
+# float32 only where the CPU says it has no bfloat16; anything unknown keeps the weights as shipped
+with tempfile.TemporaryDirectory() as d:
+    cpuinfo = Path(d) / "cpuinfo"
+    assert gate_mod.native_bf16(cpuinfo)  # no such file: macOS
+    for text, native in (("flags\t\t: fpu avx512f avx512_vnni\n", False), ("flags\t\t: avx512f avx512_bf16\n", True),
+                         ("Features\t: fp asimd\n", False), ("Features\t: fp asimd bf16\n", True),
+                         ("processor\t: 0\n", True)):
+        cpuinfo.write_text(text)
+        assert gate_mod.native_bf16(cpuinfo) is native, text
+
 print("ok")
