@@ -657,7 +657,8 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 if cloud not in CLOUDS:
                     return self._json({"error": f"Unbekannte Online-KI: {cloud}"}, 400)
                 try:
-                    return self._json(login_mgr.start(cloud, str(cfg.get("cloud_model") or "") if cloud == cfg.get("cloud") else ""))
+                    return self._json(login_mgr.start(cloud, str(cfg.get("cloud_model") or "") if cloud == cfg.get("cloud") else "",
+                                                      lang=i18n.normalize_lang(cfg.get("language"))))
                 except (ValueError, OSError) as exc:
                     return self._json({"error": str(exc)}, 400)
             if path == "/auth/cancel":
@@ -780,6 +781,12 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 finally:
                     runner.busy.release()
             if path in ("/folders", "/folders/choose"):
+                data: dict = {}
+
+                def refuse(msg: str, status: int) -> None:
+                    # the page translates by itself; Veilo.app shows the reason as it comes and names its language
+                    self._json({"error": i18n.server_message(msg, str(data.get("lang") or "de"))}, status)
+
                 try:
                     if path == "/folders/choose":  # run native picker before taking runner.busy lock
                         if runner.busy.locked():
@@ -798,13 +805,13 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                     if connect and p not in started_with:  # a launch folder was chosen at start; others are checked
                         p = folder_ok(p)
                 except (ValueError, KeyError, OSError, subprocess.TimeoutExpired) as exc:
-                    return self._json({"error": str(exc) or "Ungültiger Ordner."}, 400)
+                    return refuse(str(exc) or "Ungültiger Ordner.", 400)
                 if not runner.busy.acquire(blocking=False):
-                    return self._json({"error": "Bitte warten, bis die laufende Frage fertig ist."}, 409)
+                    return refuse("Bitte warten, bis die laufende Frage fertig ist.", 409)
                 try:
                     if not connect:
                         if p not in session.roots:
-                            return self._json({"error": "Dieser Ordner ist nicht verbunden."}, 400)
+                            return refuse("Dieser Ordner ist nicht verbunden.", 400)
                         session.roots.remove(p)
                         app.say(f"Ordner getrennt: {p.name}")
                     elif p not in session.roots:

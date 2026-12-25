@@ -3,6 +3,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -154,6 +155,15 @@ with tempfile.TemporaryDirectory() as wd:
         ["sh", "-c", "printf 'Antwort für [PERSON_1]'; exit 0"]
 
     conv["id"] = "tab-two-0002"  # another tab or "Neues Gespräch": a fresh cloud session
+    # a refused folder: the page translates the German reason itself, Veilo.app names the language it wants
+    for lang, reason in ((None, "Wählen Sie einen einzelnen Ordner"), ("en", "Choose a single folder"),
+                         ("fr", "Choisissez un seul dossier"), ("it", "Scelga una singola cartella")):
+        try:
+            post("/folders", {"path": str(Path.home()), "connect": True, **({"lang": lang} if lang else {})})
+            raise AssertionError("the home folder was connected")
+        except urllib.error.HTTPError as exc:
+            said = json.loads(exc.read())["error"]
+            assert exc.code == 400 and said.startswith(reason), (lang, said)
     post("/ask", {"prompt": "Neu"})
     assert calls[-1] is True
     conv["id"] = "tab-one-0001"  # the first tab still resumes its own
@@ -792,5 +802,16 @@ assert app.name_spans(_G([(0, 16, "other_pii")]), "756.9217.0769.85") == [(0, 16
 _swift = (Path(ui.__file__).parents[1] / "macos/VeiloApp.swift").read_text(encoding="utf-8")
 assert '"--dir"' not in _swift and '"--no-cwd"' in _swift
 assert _swift.count("pendingDirs.append(contentsOf: folders)") == 1 and "connectFoldersAtRuntime(dirs, backendURL: url)" in _swift
+# its alert and its start screen are in the system language, so it says which one it wants
+assert '"connect": true, "lang": L("de", "en", "fr", "it")' in _swift
+assert 'env["VEILO_LOG_LANG"] = L("de", "en", "fr", "it")' in _swift
+for _env, _want in (("en", "Invalid configuration"), ("fr", "Configuration invalide"), ("", "Ungültige Konfiguration")):
+    with tempfile.TemporaryDirectory() as _h:
+        _conf = Path(_h) / ".config/veilo/config.toml"
+        _conf.parent.mkdir(parents=True)
+        _conf.write_text("cloud = [", encoding="utf-8")
+        _r = subprocess.run([sys.executable, "-m", "veilo.app", "--ui", "--no-open"], capture_output=True, text=True, timeout=30,
+                            env={**os.environ, "HOME": _h, "VEILO_LOG_LANG": _env})
+        assert _r.returncode and _want in _r.stderr, (_env, _r.stderr[-400:])
 
 print("ok")

@@ -97,16 +97,17 @@ def cloud_login_command(cloud: str, model: str = "") -> list[str]:
     return cmd
 
 
-def open_in_terminal(cmd: list[str]) -> str:
+def open_in_terminal(cmd: list[str], lang: str = "de") -> str:
     """Open Terminal.app (macOS) running `cmd`, for a login that asks questions (provider, method, API key).
     Through a .command file opened with `open`: unlike AppleScript, that needs no permission to control Terminal.
     Returns "" when Terminal opened, else why not."""
     if sys.platform != "darwin":
         return "nur auf dem Mac"
     script = gate_mod.HOME / "login.command"
+    ready = i18n.server_message("Fertig. Sie können dieses Fenster schliessen und in Veilo nochmals fragen.", lang)
     try:
         _write_private_file(script, "#!/bin/bash\ncd ~\n" + shlex.join(cmd) + "\necho\n"
-                            "read -r -p 'Fertig. Sie können dieses Fenster schliessen und in Veilo nochmals fragen. ' _\n")
+                            f"read -r -p {shlex.quote(ready + ' ')} _\n")
         os.chmod(script, 0o700)
         r = subprocess.run(["open", "-a", "Terminal", str(script)], capture_output=True, text=True, timeout=15,
                            stdin=subprocess.DEVNULL, env=_clean_env())
@@ -178,6 +179,7 @@ class CloudLoginManager:
         self._timed_out: bool = False
         self._gen: int = 0
         self._cmd: list[str] = []
+        self._lang = "de"  # of the text in the Terminal window
 
     def _snapshot(self, target_cloud: str = "") -> dict:
         if target_cloud and self._state != "running" and self._cloud != target_cloud:
@@ -199,7 +201,7 @@ class CloudLoginManager:
             "login_cmd": " ".join(cmd),
         }
 
-    def start(self, cloud: str, model: str = "") -> dict:
+    def start(self, cloud: str, model: str = "", lang: str = "de") -> dict:
         if cloud not in CLOUD_LOGIN_CMD:
             raise ValueError(f"Unbekannte Online-KI: {cloud}")
         cmd = cloud_login_command(cloud, model)
@@ -218,6 +220,7 @@ class CloudLoginManager:
             self._proc = None
             self._cloud = cloud
             self._cmd = cmd
+            self._lang = lang
             self._state = "starting"
             self._url = ""
             self._detail = ""
@@ -307,7 +310,7 @@ class CloudLoginManager:
         # the CLI wants to ask questions (provider, method, API key): let the user answer them in Terminal
         in_terminal, term_err = False, ""
         if code != 0 and own_cmd and _NEEDS_TTY_RE.search("\n".join(lines)):
-            term_err = open_in_terminal(own_cmd)
+            term_err = open_in_terminal(own_cmd, self._lang)
             in_terminal = not term_err
         with self._lock:
             if self._proc is not proc:
@@ -3561,23 +3564,25 @@ def main() -> None:
             raise SystemExit(0)
         ap.error("task required")
 
+    global say_lang
+    # Veilo.app shows these lines on its start screen, which is in the system language, not in the page's language
+    app_lang = i18n.parse_lang(os.environ.get("VEILO_LOG_LANG"))
     try:
         cfg = load_config()
     except ValueError as exc:
-        raise SystemExit(f"Ungültige Konfiguration: {exc}") from None
+        raise SystemExit(i18n.server_message(f"Ungültige Konfiguration: {exc}", args.lang or app_lang)) from None
     prune_audit(cfg.get("history_days") or None)
     cfg["cloud"] = args.cloud or cfg["cloud"]
     cfg["cloud_model"] = args.model or cfg["cloud_model"]
     if args.lang:
         cfg["language"] = args.lang
-    global say_lang
-    say_lang = i18n.normalize_lang(cfg.get("language"))
+    say_lang = app_lang or i18n.normalize_lang(cfg.get("language"))
     if args.strict:
         cfg["strict_privacy"] = True
     try:
         check_local_url(cfg["local_url"], cfg["allow_insecure_http"])
     except ValueError as exc:
-        raise SystemExit(str(exc)) from None
+        raise SystemExit(i18n.server_message(str(exc), say_lang)) from None
     if cfg.get("local_mode") == "builtin":  # the model on this Mac: start it now, it needs a while to load
         from . import localmodel
 
