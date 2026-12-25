@@ -99,6 +99,30 @@ def _launch_browser(p):
     raise RuntimeError("No Chromium or Chrome browser available for Playwright E2E tests.")
 
 
+class DropServer:
+    """A device that takes the request and then breaks the connection without an answer."""
+
+    def __enter__(self) -> str:
+        self.got = b""
+        self._srv = socket.create_server(("127.0.0.1", 0))
+        threading.Thread(target=self._run, daemon=True).start()
+        return f"http://127.0.0.1:{self._srv.getsockname()[1]}/v1"
+
+    def _run(self) -> None:
+        while True:
+            try:
+                conn, _ = self._srv.accept()
+            except OSError:
+                return
+            conn.settimeout(5)
+            while not self.got.rstrip().endswith(b"}") and (part := conn.recv(65536)):  # headers and JSON come apart
+                self.got += part
+            conn.close()
+
+    def __exit__(self, *_exc) -> None:
+        self._srv.close()
+
+
 def requests_busy(base_url: str) -> bool:
     """Whether a turn runs: clearing the audit log is refused then (409)."""
     req = urllib.request.Request(base_url.replace("/?", "/audit/clear?"), data=b"{}", method="POST",
@@ -535,6 +559,32 @@ def run_e2e() -> None:
                 page.keyboard.press("Enter")
                 page.wait_for_function(f"() => document.querySelectorAll('#history .hrow').length === {left - 1}", timeout=5000)
                 assert page.evaluate("() => [document.activeElement.className.split(' ')[0], document.activeElement.closest('.hrow')?.dataset.id]") == ["hopen", second]
+
+                # 15. The local model runs on another device: every text agrees on whether something went there
+                remote_host, good_url = core.remote_host, cfg["local_url"]
+                core.remote_host = lambda _url: "gpu.example.net"
+                drop = DropServer()
+                with drop as drop_url:
+                    for url, reached in (("http://127.0.0.1:1/v1", False), (drop_url, True)):
+                        cfg.update(local_url=url, review_outgoing=False)
+                        page.click("#new")
+                        page.evaluate("() => loadInfo()")
+                        if page.get_attribute("#privmode", "aria-pressed") != "true":
+                            page.click("#privmode")
+                        page.fill("#q", "What is in the letter?")
+                        page.click("#send")
+                        page.locator("#thread .turn .alert").first.wait_for(state="visible", timeout=10000)
+                        page.wait_for_function("() => !document.getElementById('send')?.classList.contains('stop')", timeout=10000)
+                        turn = page.locator("#thread .turn").first
+                        verdict, alert, body = (turn.locator(s).first.text_content() for s in (".verdict", ".alert", ".pbody"))
+                        went = "may already have gone to the device «gpu»"
+                        assert (went in verdict) == (went in alert) == reached, (url, verdict, alert)
+                        assert ("nothing was sent" in verdict) == ("did not leave your Mac" in alert) == (not reached), (verdict, alert)
+                        assert ("local model on «gpu»" in body) == reached and ("stayed completely on this Mac" in body) == (not reached), body
+                assert b"What is in the letter?" in drop.got
+                core.remote_host = remote_host
+                cfg.update(local_url=good_url)
+                console_errors[:] = [e for e in console_errors if "409" not in e]
 
                 assert not page_errors, f"Uncaught page errors: {page_errors}"
                 assert not console_errors, f"Console errors: {console_errors}"

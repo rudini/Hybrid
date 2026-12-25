@@ -1537,6 +1537,7 @@ def local_chat(
     on_conn=None,
     with_tools: bool = True,
     on_delta=None,
+    on_reached=None,
 ) -> dict:
     """Call the local OpenAI-compatible chat endpoint; falls back to a call without tools for a model
     that cannot call them (e.g. Ollama's gemma3:1b: "does not support tools")."""
@@ -1544,7 +1545,7 @@ def local_chat(
     if with_tools and key not in _NO_TOOLS_MODELS:
         try:
             return _local_chat_once(cfg, messages, cancel_event=cancel_event, on_conn=on_conn,
-                                    with_tools=True, on_delta=on_delta)
+                                    with_tools=True, on_delta=on_delta, on_reached=on_reached)
         except LocalToolsUnsupported:
             _NO_TOOLS_MODELS.add(key)
     if with_tools:  # the model cannot call tools: tell it so, so it does not pretend to have read files
@@ -1554,7 +1555,7 @@ def local_chat(
         else:
             messages.insert(0, {"role": "system", "content": _NO_TOOLS_NOTE})
     return _local_chat_once(cfg, messages, cancel_event=cancel_event, on_conn=on_conn,
-                            with_tools=False, on_delta=on_delta)
+                            with_tools=False, on_delta=on_delta, on_reached=on_reached)
 
 
 def _local_chat_once(
@@ -1565,6 +1566,7 @@ def _local_chat_once(
     on_conn=None,
     with_tools: bool = True,
     on_delta=None,
+    on_reached=None,
 ) -> dict:
     """Call the local OpenAI-compatible chat endpoint using an abortable http.client connection."""
     if cancel_event and cancel_event.is_set():
@@ -1602,6 +1604,10 @@ def _local_chat_once(
             on_conn(None)
         return {"role": "assistant", "content": ""}
     try:
+        conn.connect()
+        conn.auto_open = 0  # closed meanwhile (stop): request() must not open it again
+        if on_reached:
+            on_reached()  # from here on the messages may arrive there, whatever happens next
         conn.request("POST", req_path, body=body, headers=headers)
         resp = conn.getresponse()
         if resp.status >= 400:
@@ -1671,6 +1677,7 @@ class Session:
         # optional callback(item) -> {"action": "send"|"withhold", "extra": [...]}: the user sees each text before it
         # goes to the cloud (review_outgoing); without a hook, texts go out as before
         self.review_hook = None
+        self.reached_hook = None  # optional callback(): the local model's server was reached and now gets the messages
         self.cancel_event = threading.Event()  # set by runner.stop() to abort local_agent loops cleanly
         self._active_conns: set = set()
         self._tl = threading.local()  # .for_cloud: this thread's local-model answer goes to the cloud (ask_local)
@@ -2526,6 +2533,7 @@ class Session:
             ("on_conn", _track_conn),
             ("with_tools", with_tools),
             ("on_delta", on_delta),
+            ("on_reached", self.reached_hook),
         ):
             if has_varkw or (k in params and params[k].kind is not inspect.Parameter.POSITIONAL_ONLY):
                 kw[k] = v

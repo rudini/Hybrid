@@ -1132,7 +1132,8 @@ const AUDIT_HEAD = () => [L("Zeit", "Time", "Heure", "Ora"), L("Was", "What", "Q
 const fmtSize = (e) => e.tool === "local_image" ? (e.chars_out >= 1024 ? `${Math.round(e.chars_out / 1024)} KB` : `${e.chars_out} B`) : String(e.chars_out);
 const hue = (s) => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);  // a steady colour per site
 // where the local model runs: on this Mac, or on another device of the user (then files go there raw)
-let DEV = { left: L("Ihren Mac", "your Mac", "votre Mac", "il suo Mac"), on: L("dem Mac", "your Mac", "sur votre Mac", "sul suo Mac"), host: null };
+const MAC = () => ({ left: L("Ihren Mac", "your Mac", "votre Mac", "il suo Mac"), on: L("dem Mac", "your Mac", "sur votre Mac", "sul suo Mac"), host: null, full: null });
+let DEV = MAC();
 const what = (e) => (e.host ? L("Gerät", "Device", "Appareil", "Dispositivo") + ` «${e.host.split(".")[0]}»: ` : "") + (e.tool === "prompt" ? ((e.paths || [])[0] ? `«${e.paths[0]}${e.chars_out > 80 ? " …" : ""}»` : L("Ihre Frage (geprüft)", "Your question (checked)", "Votre question (contrôlée)", "La sua domanda (controllata)")) : e.tool === "local_task" ? ((e.paths || []).length ? L("Aufgabe mit ", "Task with ", "Tâche avec ", "Compito con ") + (e.paths || []).map(base).join(", ") : L("Aufgabe (ungeschwärzt)", "Task (unredacted)", "Tâche (non caviardée)", "Compito (non oscurato)"))
   : e.tool === "list_files" || e.tool === "local_search" ? L("Muster ", "Pattern ", "Motif ", "Pattern ") + (e.paths || []).join(", ")
   : /^Web/.test(e.tool) ? (e.paths || []).join(", ") : (e.paths || []).map(base).join(", "));
@@ -1509,16 +1510,22 @@ function addTurn(question) {
     retryBtn.onclick = () => { if (!running) submit(question); };
     alerts.append(box);
   };
-  let localDown = false;
+  let localDown = false, reached = false, lost = false;  // lost: the connection to Veilo broke, so "reached" may be missing
+  const unreached = () => !reached && !lost && (notRun || localDown);  // nothing went to the local model's device
   const fail = (msg) => {
     log(ICON.warn, srv(msg), "fail");
     if (/local model not reachable/.test(msg)) {
       if (localDown) return; localDown = true;
       alert(L("Das lokale Modell ist nicht erreichbar", "The local model cannot be reached", "Le modèle local est injoignable", "Il modello locale non è raggiungibile"),
-        L(`Dateien, die es lesen sollte, haben ${DEV.left} nicht verlassen. Prüfen Sie unter Einstellungen die Verbindung und fragen Sie dann nochmals.`,
-          `Files it was meant to read did not leave ${DEV.left}. Check the connection in Settings, then ask again.`,
-          `Les fichiers qu’il devait lire n’ont pas quitté ${DEV.left}. Vérifiez la connexion dans les Réglages, puis reposez la question.`,
-          `I file che doveva leggere non hanno lasciato ${DEV.left}. Verifichi la connessione nelle Impostazioni e poi ripeta la domanda.`),
+        DEV.host && !unreached()
+        ? L(`Dateiinhalte können bereits an das Gerät ${DEV.host} gegangen sein. Prüfen Sie unter Einstellungen die Verbindung und fragen Sie dann nochmals.`,
+          `File contents may already have gone to the device ${DEV.host}. Check the connection in Settings, then ask again.`,
+          `Des contenus de fichiers sont peut-être déjà partis vers l’appareil ${DEV.host}. Vérifiez la connexion dans les Réglages, puis reposez la question.`,
+          `Contenuti di file potrebbero essere già andati al dispositivo ${DEV.host}. Verifichi la connessione nelle Impostazioni e poi ripeta la domanda.`)
+        : L(`Dateien, die es lesen sollte, haben ${MAC().left} nicht verlassen. Prüfen Sie unter Einstellungen die Verbindung und fragen Sie dann nochmals.`,
+          `Files it was meant to read did not leave ${MAC().left}. Check the connection in Settings, then ask again.`,
+          `Les fichiers qu’il devait lire n’ont pas quitté ${MAC().left}. Vérifiez la connexion dans les Réglages, puis reposez la question.`,
+          `I file che doveva leggere non hanno lasciato ${MAC().left}. Verifichi la connessione nelle Impostazioni e poi ripeta la domanda.`),
         srv(msg), true);
       checkLocal();
     }
@@ -1532,6 +1539,7 @@ function addTurn(question) {
   let replay = false;  // shown from the saved history: the answer text is all that was kept
   const status = new Map();  // file name -> [class, short, long]
   const privacy = () => {
+    const D = unreached() ? MAC() : DEV;  // a device that was never reached got nothing: then it is all about this Mac
     const by = (c) => [...status].filter(([, s]) => s[0] === c);
     const local = by("local"), cloud = by("cloud"), raw = by("raw");
     const sent = items.filter((i) => i[3]);
@@ -1545,15 +1553,15 @@ function addTurn(question) {
     if (replay) verdict = localonly ? L("Gespeicherte Antwort (Nur lokal).", "Saved answer (Local only).", "Réponse enregistrée (Local uniquement).", "Risposta salvata (Solo locale).")
       : L("Gespeicherte Antwort – was damals an die Cloud ging, steht im Protokoll.", "Saved answer – what went to the cloud at the time is in the audit log.", "Réponse enregistrée – ce qui est parti vers le cloud à l’époque figure dans le journal.", "Risposta salvata – ciò che allora è andato al cloud è nel registro.");
     // private mode with the model on another device: an early end does not mean nothing left this Mac
-    else if (notRun && localonly && DEV.host) { kind = "warn"; verdict = L(`Vorzeitig beendet – Dateiinhalte können bereits an das Gerät ${DEV.host} gegangen sein.`, `Ended early – file contents may already have gone to the device ${DEV.host}.`, `Terminé prématurément – des contenus de fichiers sont peut-être déjà partis vers l’appareil ${DEV.host}.`, `Terminato in anticipo – contenuti di file potrebbero essere già andati al dispositivo ${DEV.host}.`); }
+    else if (notRun && localonly && D.host) { kind = "warn"; verdict = L(`Vorzeitig beendet – Dateiinhalte können bereits an das Gerät ${D.host} gegangen sein.`, `Ended early – file contents may already have gone to the device ${D.host}.`, `Terminé prématurément – des contenus de fichiers sont peut-être déjà partis vers l’appareil ${D.host}.`, `Terminato in anticipo – contenuti di file potrebbero essere già andati al dispositivo ${D.host}.`); }
     else if (notRun) { kind = ""; verdict = L("Nicht ausgeführt – es wurde nichts gesendet.", "Not run – nothing was sent.", "Non exécuté – rien n’a été envoyé.", "Non eseguito – non è stato inviato nulla."); }
     else if (incomplete) { kind = "warn"; verdict = L("Unvollständig abgebrochen – was bis dahin gesendet wurde, steht im Protokoll.", "Ended early – what was sent until then is in the audit log.", "Interrompu avant la fin – ce qui a été envoyé jusque-là figure dans le journal.", "Interrotto prima della fine – ciò che è stato inviato fino ad allora è nel registro."); }
     else if (localonly) {
-      kind = DEV.host ? "mid" : "ok";
-      verdict = L("Nur lokal: nichts ging in die Cloud – nur Ihr lokales Modell hat geantwortet" + (DEV.host ? ` (auf dem Gerät ${DEV.host}; Dateiinhalte gingen dorthin).` : "."),
-        "Local only: nothing went to the cloud – only your local model answered" + (DEV.host ? ` (on the device ${DEV.host}; file contents went there).` : "."),
-        "Local uniquement : rien n’est parti vers le cloud – seul votre modèle local a répondu" + (DEV.host ? ` (sur l’appareil ${DEV.host} ; les contenus de fichiers y sont allés).` : "."),
-        "Solo locale: nulla è andato al cloud – ha risposto solo il suo modello locale" + (DEV.host ? ` (sul dispositivo ${DEV.host}; i contenuti dei file sono andati lì).` : "."));
+      kind = D.host ? "mid" : "ok";
+      verdict = L("Nur lokal: nichts ging in die Cloud – nur Ihr lokales Modell hat geantwortet" + (D.host ? ` (auf dem Gerät ${D.host}; Dateiinhalte gingen dorthin).` : "."),
+        "Local only: nothing went to the cloud – only your local model answered" + (D.host ? ` (on the device ${D.host}; file contents went there).` : "."),
+        "Local uniquement : rien n’est parti vers le cloud – seul votre modèle local a répondu" + (D.host ? ` (sur l’appareil ${D.host} ; les contenus de fichiers y sont allés).` : "."),
+        "Solo locale: nulla è andato al cloud – ha risposto solo il suo modello locale" + (D.host ? ` (sul dispositivo ${D.host}; i contenuti dei file sono andati lì).` : "."));
     }
     else if (raw.length) {
       kind = "warn";
@@ -1581,30 +1589,30 @@ function addTurn(question) {
         `${sent.length} ${pl(sent.length, "valeur privée détectée est partie", "valeurs privées détectées sont parties")} vers le cloud seulement comme ${pl(sent.length, "marqueur", "marqueurs")}.`,
         `${sent.length} ${pl(sent.length, "valore privato rilevato è andato", "valori privati rilevati sono andati")} al cloud solo come segnaposto.`);
     }
-    else if (finished) { kind = cloud.length ? "mid" : "ok"; verdict = L(`Keine erkannten privaten Werte haben ${DEV.left} verlassen.`, `No detected private values left ${DEV.left}.`, `Aucune valeur privée détectée n’a quitté ${DEV.left}.`, `Nessun valore privato rilevato ha lasciato ${DEV.left}.`); }
+    else if (finished) { kind = cloud.length ? "mid" : "ok"; verdict = L(`Keine erkannten privaten Werte haben ${D.left} verlassen.`, `No detected private values left ${D.left}.`, `Aucune valeur privée détectée n’a quitté ${D.left}.`, `Nessun valore privato rilevato ha lasciato ${D.left}.`); }
     p.className = "privacy " + kind;
     p.querySelector(".verdict").textContent = verdict;
     // the counts behind the sentence (numbers only, so innerHTML is safe)
     const stat = (n, label, bad) => `<span class="stat${bad && n ? " bad" : ""}"><b>${n}</b>${label}</span>`;
     p.querySelector(".stats").innerHTML = !finished || notRun || replay ? "" : (localonly ? "" : stat(sent.length, L("ersetzt", "replaced", "remplacées", "sostituiti")))
-      + stat(local.length, DEV.host ? L("Remote", "remote", "à distance", "remoto") : L("lokal", "local", "en local", "in locale")) + (localonly ? "" : stat(cloud.length, L("an Cloud", "to cloud", "vers le cloud", "al cloud")) + stat(raw.length, L("ungeprüft", "unchecked", "sans contrôle", "senza controllo"), true));
+      + stat(local.length, D.host ? L("Remote", "remote", "à distance", "remoto") : L("lokal", "local", "en local", "in locale")) + (localonly ? "" : stat(cloud.length, L("an Cloud", "to cloud", "vers le cloud", "al cloud")) + stat(raw.length, L("ungeprüft", "unchecked", "sans contrôle", "senza controllo"), true));
     const files = local.length + cloud.length + raw.length;
     p.querySelector(".sub").textContent = replay ? "" : summaries && !cloud.length && !raw.length
-      ? L(`Die Dateien selbst blieben auf ${DEV.on}; verarbeitet hat sie das lokale Modell` + (DEV.host ? ` auf dem Gerät ${DEV.host}.` : "."),
-          `The files themselves stayed on ${DEV.on}; the local model processed them` + (DEV.host ? ` on the device ${DEV.host}.` : "."),
-          `Les fichiers eux-mêmes sont restés ${DEV.on} ; c’est le modèle local qui les a traités` + (DEV.host ? ` sur l’appareil ${DEV.host}.` : "."),
-          `I file stessi sono rimasti ${DEV.on}; li ha elaborati il modello locale` + (DEV.host ? ` sul dispositivo ${DEV.host}.` : "."))
+      ? L(`Die Dateien selbst blieben auf ${D.on}; verarbeitet hat sie das lokale Modell` + (D.host ? ` auf dem Gerät ${D.host}.` : "."),
+          `The files themselves stayed on ${D.on}; the local model processed them` + (D.host ? ` on the device ${D.host}.` : "."),
+          `Les fichiers eux-mêmes sont restés ${D.on} ; c’est le modèle local qui les a traités` + (D.host ? ` sur l’appareil ${D.host}.` : "."),
+          `I file stessi sono rimasti ${D.on}; li ha elaborati il modello locale` + (D.host ? ` sul dispositivo ${D.host}.` : "."))
       : files
-      ? L(`${files} Datei${files === 1 ? "" : "en"}: ` + [local.length && `${local.length} blieb${local.length === 1 ? "" : "en"} auf ${DEV.on}`,
+      ? L(`${files} Datei${files === 1 ? "" : "en"}: ` + [local.length && `${local.length} blieb${local.length === 1 ? "" : "en"} auf ${D.on}`,
                cloud.length && `${cloud.length} geprüft in die Cloud`, raw.length && `${raw.length} ungeprüft`].filter(Boolean).join(", "),
-          `${files} file${s(files)}: ` + [local.length && `${local.length} stayed on ${DEV.on}`,
+          `${files} file${s(files)}: ` + [local.length && `${local.length} stayed on ${D.on}`,
                cloud.length && `${cloud.length} checked, to the cloud`, raw.length && `${raw.length} unchecked`].filter(Boolean).join(", "),
-          `${files} ${pl(files, "fichier", "fichiers")} : ` + [local.length && `${local.length} ${pl(local.length, "resté", "restés")} ${DEV.on}`,
+          `${files} ${pl(files, "fichier", "fichiers")} : ` + [local.length && `${local.length} ${pl(local.length, "resté", "restés")} ${D.on}`,
                cloud.length && `${cloud.length} ${pl(cloud.length, "contrôlé", "contrôlés")} vers le cloud`, raw.length && `${raw.length} sans contrôle`].filter(Boolean).join(", "),
-          `${files} file: ` + [local.length && `${local.length} ${pl(local.length, "rimasto", "rimasti")} ${DEV.on}`,
+          `${files} file: ` + [local.length && `${local.length} ${pl(local.length, "rimasto", "rimasti")} ${D.on}`,
                cloud.length && `${cloud.length} ${pl(cloud.length, "controllato", "controllati")} al cloud`, raw.length && `${raw.length} senza controllo`].filter(Boolean).join(", "))
       : (finished ? L("Keine Dateien verwendet.", "No files used.", "Aucun fichier utilisé.", "Nessun file utilizzato.") : "");
-    const li = ([name, s]) => `<li><span class="badge ${s[0]}">${esc(s[2])}</span>${esc(name)}</li>`;
+    const li = ([name, s]) => `<li><span class="badge ${s[0]}">${esc(DEV.host && !D.host && s[0] === "local" ? lbl(s[1]) : s[2])}</span>${esc(name)}</li>`;
     const list = (rows, none) => rows.length ? `<ul>${rows.map(li).join("")}</ul>` : `<p class="empty">${none}</p>`;
     const qExplain = replay
       ? L("Gespeicherte Antwort aus dem Verlauf – die Einzeldetails dieser früheren Antwort wurden nicht mitgespeichert. Alle damaligen Übertragungen stehen im Protokoll.",
@@ -1612,11 +1620,11 @@ function addTurn(question) {
           "Réponse enregistrée de l’historique – le détail de cette réponse antérieure n’a pas été enregistré. Tous les transferts de l’époque figurent dans le journal.",
           "Risposta salvata dalla cronologia – i dettagli di questa risposta precedente non sono stati salvati. Tutti i trasferimenti di allora sono nel registro.")
       : localonly
-      ? (DEV.host
-        ? L(`Mit «Nur lokal» ging Ihre Frage ausschliesslich an Ihr lokales Modell auf ${esc(DEV.host)} – nichts ging an eine Online-KI.`,
-            `With “Local only” your question went only to your local model on ${esc(DEV.host)} – nothing went to a cloud AI.`,
-            `En « Local uniquement », votre question est allée exclusivement à votre modèle local sur ${esc(DEV.host)} – rien n’est parti vers une IA en ligne.`,
-            `Con «Solo locale» la sua domanda è andata esclusivamente al suo modello locale su ${esc(DEV.host)} – nulla è andato a un’IA online.`)
+      ? (D.host
+        ? L(`Mit «Nur lokal» ging Ihre Frage ausschliesslich an Ihr lokales Modell auf ${esc(D.host)} – nichts ging an eine Online-KI.`,
+            `With “Local only” your question went only to your local model on ${esc(D.host)} – nothing went to a cloud AI.`,
+            `En « Local uniquement », votre question est allée exclusivement à votre modèle local sur ${esc(D.host)} – rien n’est parti vers une IA en ligne.`,
+            `Con «Solo locale» la sua domanda è andata esclusivamente al suo modello locale su ${esc(D.host)} – nulla è andato a un’IA online.`)
         : L("Mit «Nur lokal» blieb Ihre Frage vollständig auf diesem Mac – nichts ging an eine Online-KI.",
             "With “Local only” your question stayed completely on this Mac – nothing went to a cloud AI.",
             "En « Local uniquement », votre question est restée entièrement sur ce Mac – rien n’est parti vers une IA en ligne.",
@@ -1627,7 +1635,7 @@ function addTurn(question) {
         `Controllata automaticamente prima dell’invio a ${esc(CLOUD)}: i valori privati riconosciuti sono usciti solo come segnaposto (sotto, «Trovato in: La sua domanda»). Le grandi aziende note che digita lei stesso escono invariate (altrimenti la ricerca web non troverebbe nulla). Password, chiavi e numeri di carta vengono bloccati. Ciò che il controllo non riconosce esce così come lo digita.`);
     el.querySelector(".pbody").innerHTML = `
       <div><h4>${L("Ihre Frage", "Your question", "Votre question", "La sua domanda")}</h4><p>${qExplain}</p></div>
-      <div><h4>${DEV.host ? L(`Ging nicht in die Cloud – nur an das lokale Modell auf ${esc(DEV.host)}`, `Did not go to the cloud – only to the local model on ${esc(DEV.host)}`, `N’est pas allée dans le cloud – seulement au modèle local sur ${esc(DEV.host)}`, `Non è andata al cloud – solo al modello locale su ${esc(DEV.host)}`) : L("Hat Ihren Mac nicht verlassen", "Did not leave your Mac", "N’a pas quitté votre Mac", "Non ha lasciato il suo Mac")}</h4>${list(local, L("Keine Datei.", "No file.", "Aucun fichier.", "Nessun file."))}</div>
+      <div><h4>${D.host ? L(`Ging nicht in die Cloud – nur an das lokale Modell auf ${esc(D.host)}`, `Did not go to the cloud – only to the local model on ${esc(D.host)}`, `N’est pas allée dans le cloud – seulement au modèle local sur ${esc(D.host)}`, `Non è andata al cloud – solo al modello locale su ${esc(D.host)}`) : L("Hat Ihren Mac nicht verlassen", "Did not leave your Mac", "N’a pas quitté votre Mac", "Non ha lasciato il suo Mac")}</h4>${list(local, L("Keine Datei.", "No file.", "Aucun fichier.", "Nessun file."))}</div>
       <div><h4>${L("Dateien als Text an die Cloud, nach automatischer Prüfung", "Files sent to the cloud as text, after the automatic check", "Fichiers envoyés au cloud sous forme de texte, après le contrôle automatique", "File inviati al cloud come testo, dopo il controllo automatico")}</h4>${list(cloud, summaries
         ? L("Keine Datei selbst – nur eine geprüfte Zusammenfassung (unten «Was genau an die Cloud ging»).", "No file itself – only a checked summary (below, “What exactly went to the cloud”).", "Aucun fichier lui-même – seulement un résumé contrôlé (ci-dessous « Ce qui est parti exactement vers le cloud »).", "Nessun file in sé – solo un riassunto controllato (sotto, «Cosa è andato esattamente nel cloud»).") : L("Keine Datei.", "No file.", "Aucun fichier.", "Nessun file."))}</div>
       ${raw.length ? `<div><h4>${L("An die Cloud, ungeprüft (Ausnahmeliste upload_anyway)", "To the cloud, unchecked (exception list upload_anyway)", "Vers le cloud, sans contrôle (liste d’exceptions upload_anyway)", "Al cloud, senza controllo (elenco eccezioni upload_anyway)")}</h4>${list(raw, "")}</div>` : ""}
@@ -1915,7 +1923,8 @@ function addTurn(question) {
            sentTexts: (list) => { outbox = list; privacy(); },
            localOnly: () => { localonly = true; privacy(); },
            // sent: something went out before the run ended early (the outbox says so; without it, the steps do)
-           failed: (sent = steplist.children.length > 0) => { incomplete = sent; notRun = !sent; privacy(); },
+           reached: () => { reached = true; },
+           failed: (sent = steplist.children.length > 0, cut = false) => { lost = cut; incomplete = sent; notRun = !sent; privacy(); },
            restored: () => { replay = true; privacy(); },
            relang: () => {  // the labels this turn was built with, then its privacy box
              const tab = (k, text) => { const t = el.querySelector(`[data-tab="${k}"]`)?.childNodes[1]; if (t) t.textContent = text + (k === "answer" ? "" : " "); };
@@ -2029,6 +2038,7 @@ async function ask(question, note = "") {
       else if (ev.type === "withheld") { how = "Nicht gesendet."; ended = true;
         t.alert(L("Nicht gesendet", "Not sent", "Non envoyé", "Non inviato"), L("Sie haben Ihre Frage zurückgehalten. Nichts ging an die Online-KI.", "You kept your question back. Nothing went to the cloud AI.", "Vous avez retenu votre question. Rien n’est parti vers l’IA en ligne.", "Ha trattenuto la sua domanda. Nulla è andato all’IA online."), null, true, "notice"); }
       else if (ev.type === "localonly") t.localOnly();
+      else if (ev.type === "reached") t.reached();
       else if (ev.type === "audit") t.audited(ev);
       else if (ev.type === "outbox") { t.sentTexts(ev.items); if (ended) t.failed(ev.items.length > 0); }
       else if (ev.type === "fetchlock") fetchOff(ev.on);
@@ -2041,7 +2051,7 @@ async function ask(question, note = "") {
       }
     }
   } catch (err) {
-    how = "Fehler."; t.failed();
+    how = "Fehler."; t.failed(undefined, !busyElsewhere);
     if (busyElsewhere) t.busyAlert();
     else t.alert(L("Verbindung zum Veilo-Server unterbrochen", "Connection to the Veilo server lost", "Connexion au serveur Veilo interrompue", "Connessione al server Veilo interrotta"),
       L("In der Veilo-App: Menü «Veilo» › «Backend neu starten» startet Veilo neu. Im Browser: Veilo neu starten und diese Seite neu laden.",
@@ -2766,7 +2776,7 @@ async function loadInfo() {
     webOff = r.web_when_locked === "off"; syncState();
     const dev = r.local_host && `«${r.local_host.split(".")[0]}»`;  // rogers-mac-mini.tail….ts.net -> «rogers-mac-mini»
     DEV = dev ? { left: L(`diesen Mac und das Gerät ${dev}`, `this Mac and the device ${dev}`, `ce Mac et l’appareil ${dev}`, `questo Mac e il dispositivo ${dev}`), on: L(`diesem Mac und dem Gerät ${dev}`, `this Mac and the device ${dev}`, `sur ce Mac et l’appareil ${dev}`, `su questo Mac e sul dispositivo ${dev}`), host: dev, full: r.local_host }
-              : { left: L("Ihren Mac", "your Mac", "votre Mac", "il suo Mac"), on: L("dem Mac", "your Mac", "sur votre Mac", "sul suo Mac"), host: null, full: null };
+              : MAC();
     // no "(private network)": the device can be any host the user confirmed, not only one on a private net
     $("demo-here").textContent = dev
       ? L(`Auf diesem Mac & Gerät ${dev}`, `On this Mac & device ${dev}`, `Sur ce Mac et l’appareil ${dev}`, `Su questo Mac e dispositivo ${dev}`)

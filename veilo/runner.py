@@ -1,7 +1,7 @@
 """Shared turn runner for veilo UIs (browser UI and terminal TUI).
 
 Runs one conversation turn (cloud+local veilo or local-only), emitting structured events onto a queue:
-  text, tool, log, local_output, privacy, audit, outbox, fetchlock, localonly, stopped, error.
+  text, tool, log, local_output, reached, privacy, audit, outbox, fetchlock, localonly, stopped, error.
 """
 from __future__ import annotations
 
@@ -161,12 +161,20 @@ class SessionRunner:
         if q is not None:
             q.put({"type": "local_output", **info})
 
+    def _emit_reached(self) -> None:
+        """Before any text goes to the local model's server, so a UI never says "nothing was sent" too early."""
+        q = self._sink["q"]
+        if q is not None:
+            q.put({"type": "reached"})
+
     def install_hooks(self) -> None:
         self._prev_say_hook = app.say_hook
         app.say_hook = self._emit_log
         if hasattr(self.session, "local_hook"):
             self._prev_local_hook = self.session.local_hook
             self.session.local_hook = self._emit_local
+        if hasattr(self.session, "reached_hook"):
+            self.session.reached_hook = self._emit_reached
         if self.review_ui and hasattr(self.session, "review_hook"):
             self.session.review_hook = self._review
 
@@ -174,6 +182,8 @@ class SessionRunner:
         app.say_hook = self._prev_say_hook
         if hasattr(self.session, "local_hook"):
             self.session.local_hook = self._prev_local_hook
+        if hasattr(self.session, "reached_hook"):
+            self.session.reached_hook = None
         if self.review_ui and hasattr(self.session, "review_hook"):
             self.session.review_hook = None
         self.withhold_reviews()

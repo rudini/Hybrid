@@ -351,7 +351,7 @@ def _format_tool_header(name: str, raw_args: dict, shown: dict, lang: str = "de"
     return t
 
 
-def _format_log_line(msg: str, lang: str = "de", remote_host: str | None = None) -> Text | None:
+def _format_log_line(msg: str, lang: str = "de", remote_host: str | None = None, reached: bool = False) -> Text | None:
     clean = _safe(msg)
     if clean.endswith(" arbeitet …"):
         return None  # spinner covers this
@@ -425,7 +425,8 @@ def _format_log_line(msg: str, lang: str = "de", remote_host: str | None = None)
             detail = i18n.server_message(clean, lang).split(":", 1)[-1].strip()
             t.append(f" {detail}", style="dim")
         else:
-            t.append(i18n.tr(lang, "log_local_offline_desc"), style="dim")
+            t.append(i18n.tr(lang, "log_local_offline_partial", host=remote_host) if remote_host and reached
+                     else i18n.tr(lang, "log_local_offline_desc"), style="dim")
         return t
     if clean.startswith("Tool-Fehler"):
         t.append(i18n.server_message(clean, lang), style="red")
@@ -749,6 +750,7 @@ class TuiApp:
         stopped = False
         had_error = False
         had_unchecked = False
+        reached = False  # the local model's server got something this turn
         status_active = False
 
         cloud_name = _esc(self.cfg.get("cloud", "cloud"))
@@ -887,12 +889,15 @@ class TuiApp:
                         raw_msg = str(ev.get("msg") or "")
                         if raw_msg.startswith("an Cloud, ungeprüft"):
                             had_unchecked = True
-                        line = _format_log_line(raw_msg, lang=self.lang, remote_host=self._remote_local_host())
+                        line = _format_log_line(raw_msg, lang=self.lang, remote_host=self._remote_local_host(), reached=reached)
                         if line is not None:
                             pause_status()
                             flush_live()
                             self.console.print(line)
                             resume_status()
+
+                    elif kind == "reached":
+                        reached = True
 
                     elif kind == "localonly":
                         is_local_only = True
@@ -934,7 +939,9 @@ class TuiApp:
                             offline = "local model not reachable" in msg
                             msg = i18n.server_message(msg, self.lang)
                             if offline:
-                                msg = self.t("local_offline_panel", msg=msg)
+                                remote = self._remote_local_host()
+                                msg = (self.t("local_offline_partial", host=remote, msg=msg) if remote and reached
+                                       else self.t("local_offline_panel", msg=msg))
                             elif ev.get("quota"):
                                 msg = self.t("quota_hint") + "\n\n" + msg
                             self.console.print(
@@ -980,7 +987,7 @@ class TuiApp:
             flush_live()
             self.typeahead = _typeahead(bytes(esc.typed)) if esc is not None else ""
 
-        self._print_turn_footer(is_local_only, had_error=had_error, was_stopped=stopped, had_unchecked=had_unchecked)
+        self._print_turn_footer(is_local_only, had_error=had_error, was_stopped=stopped, had_unchecked=had_unchecked, reached=reached)
 
     def _print_turn_footer(
         self,
@@ -989,9 +996,13 @@ class TuiApp:
         had_error: bool = False,
         was_stopped: bool = False,
         had_unchecked: bool = False,
+        reached: bool = True,
     ) -> None:
         self.console.print()
         remote = self._remote_local_host()
+        if is_local_only and remote and (had_error or was_stopped) and not reached:
+            self.console.print(f"[dim]{self.t('footer_label')} {self.t('footer_not_sent')}[/]\n")
+            return
         if is_local_only:
             if remote:
                 self.console.print(
