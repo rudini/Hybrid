@@ -5,7 +5,7 @@ Zwei Läufe, beide ohne echtes Cloud-Modell und ohne echtes lokales LLM:
 | Skript | Was echt läuft | Was simuliert ist | Dauer (CPU) |
 |---|---|---|---|
 | `uv run python -m eval.run_eval` | Session, MCP-Server über HTTP, Privacy Gate (PII-Tracer + Muster), Dateileser (txt/md/csv/docx/pdf/xlsx), Audit-Log | Cloud-Agent (Skript, ruft `list_files` → `read_file` → `ask_local` über MCP auf), lokales LLM (`mock_llm.py`) | ~5 min |
-| `uv run python -m eval.bench_gate` | `Gate.scan` + Lokal-Regel + `Pseudonyms.redact` auf ~1500 Dokumenten | – | ~40 min oder mehr (Mac mit GPU: ~3 min) |
+| `uv run python -m eval.bench_gate` | `Gate.scan` + Lokal-Regel + `Pseudonyms.redact` auf ~1500 Dokumenten | – | ~6 min; ohne bfloat16-Unterstützung der CPU ~40 min oder mehr |
 | `uv run python -m eval.run_eval --split test --local-url http://localhost:1234/v1 --local-model <name>` | wie oben, dazu das echte lokale Modell (LM Studio, Ollama …) statt des Mocks | Cloud-Agent | ~25 s pro Dokument |
 
 Ergebnisse landen in `eval/results/` (nicht im Repo); ein Stand vom 06.12.2026 liegt in `eval/reports/`: `e2e.md`, `bench_gate.md`, plus ältere Seed-/Real-Model-Läufe.

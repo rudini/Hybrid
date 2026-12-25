@@ -13,7 +13,8 @@ permissions:
 jobs:
   eval:
     runs-on: ubuntu-latest
-    # The benchmark runs PII-Tracer on CPU: about 40 minutes or more for ~1500 documents.
+    # The benchmark took 6 minutes on one runner and over 43 on others. Likely cause: PII-Tracer computes in
+    # bfloat16, which is slow on CPUs without hardware support for it.
     timeout-minutes: 120
     env:
       PYTHONUNBUFFERED: "1"  # show the benchmark's progress in the log while it runs
