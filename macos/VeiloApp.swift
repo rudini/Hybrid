@@ -77,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             var req = URLRequest(url: postURL)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = try? JSONSerialization.data(withJSONObject: ["path": folders[idx], "connect": true])
+            req.httpBody = try? JSONSerialization.data(withJSONObject: ["path": folders[idx], "connect": true, "lang": L("de", "en", "fr", "it")])
             URLSession.shared.dataTask(with: req) { data, response, _ in
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 if !(200..<300).contains(status) {
@@ -382,6 +382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                 var env = ProcessInfo.processInfo.environment
                 env["PATH"] = shellPath
                 env["PYTHONUNBUFFERED"] = "1"
+                env["VEILO_LOG_LANG"] = L("de", "en", "fr", "it")  // the start screen shows these lines
                 proc.environment = env
 
                 let errPipe = Pipe()

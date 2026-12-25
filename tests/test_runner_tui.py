@@ -12,7 +12,7 @@ from pathlib import Path
 
 from rich.console import Console
 
-from veilo import agy_hook, app, core, runner, tui, ui
+from veilo import agy_hook, app, core, i18n, runner, tui, ui
 
 app.missing_cloud_cli = lambda cfg: ""  # the cloud is a stand-in here: no real CLI needed
 
@@ -718,7 +718,7 @@ orig_login_cmds = dict(app.CLOUD_LOGIN_CMD)
 orig_open_term = app.open_in_terminal
 opened: list[list[str]] = []
 try:
-    app.open_in_terminal = lambda cmd: opened.append(cmd) or ""
+    app.open_in_terminal = lambda cmd, lang="de": opened.append(cmd) or ""
     app.CLOUD_LOGIN_CMD["opencode"] = ["sh", "-c", "echo 'Pass an integration ID or name when running without an interactive terminal'; exit 1", "x"]
     app._OPENCODE_TARGET_STYLE[app.shutil.which("opencode") or ""] = "positional"
     mgr = app.CloudLoginManager(timeout=10.0)
@@ -730,7 +730,7 @@ try:
         time.sleep(0.05)
     assert st["state"] == "terminal", st
     assert opened and opened[0][-1] == "openai", opened
-    app.open_in_terminal = lambda cmd: "nur auf dem Mac"  # no Terminal: say what to type instead
+    app.open_in_terminal = lambda cmd, lang="de": "nur auf dem Mac"  # no Terminal: say what to type instead
     mgr.start("opencode")
     for _ in range(40):
         st = mgr.status("opencode")
@@ -738,6 +738,9 @@ try:
             break
         time.sleep(0.05)
     assert st["state"] == "error" and "keines öffnen (nur auf dem Mac)" in st["detail"] and "Bitte im Terminal ausführen: sh -c" in st["detail"], st
+    for _lang, _start in (("en", "Signing in needs"), ("fr", "La connexion"), ("it", "L’accesso")):
+        _said = i18n.server_message(st["detail"], _lang)
+        assert _said.startswith(_start) and "Mac" in _said and "nur auf" not in _said and "sh -c" in _said, _said
     # on a Mac, Terminal opens a .command file (no AppleScript, so no permission to control Terminal is needed)
     with tempfile.TemporaryDirectory() as _home:
         _calls: list = []
@@ -745,6 +748,19 @@ try:
         app.subprocess.run = lambda argv, **kw: _calls.append(argv) or app.subprocess.CompletedProcess(argv, 0, "", "")
         app.sys.platform, app.gate_mod.HOME = "darwin", Path(_home)
         try:
+            assert orig_open_term(["opencode", "auth", "login"]) == ""
+            for _lang, _ready in (("en", "Done. You can close"), ("fr", "Terminé."), ("it", "Fatto."), ("de", "Fertig.")):
+                app.CLOUD_LOGIN_CMD["opencode"] = ["sh", "-c", "echo 'not a tty'; exit 1"]
+                app.open_in_terminal = orig_open_term
+                _calls.clear()
+                mgr.start("opencode", lang=_lang)
+                for _ in range(40):
+                    if mgr.status("opencode")["state"] != "running":
+                        break
+                    time.sleep(0.05)
+                _text = (Path(_home) / "login.command").read_text(encoding="utf-8")
+                assert f"read -r -p '{_ready}" in _text and ("Fertig" in _text) == (_lang == "de"), _text
+            _calls.clear()
             assert orig_open_term(["opencode", "auth", "login"]) == ""
         finally:
             app.subprocess.run, app.sys.platform, app.gate_mod.HOME = _orig_run, _orig_platform, _orig_home
