@@ -13,8 +13,8 @@ permissions:
 jobs:
   eval:
     runs-on: ubuntu-latest
-    # The benchmark took 6 minutes on one runner and over 43 on others. Likely cause: PII-Tracer computes in
-    # bfloat16, which is slow on CPUs without hardware support for it.
+    # The benchmark took 6 minutes on one runner and over 43 on others. Likely cause: PII-Tracer computed in
+    # bfloat16, slow on CPUs without support for it; the gate now uses float32 there (14 minutes on 4 cores).
     timeout-minutes: 120
     env:
       PYTHONUNBUFFERED: "1"  # show the benchmark's progress in the log while it runs

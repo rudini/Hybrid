@@ -271,16 +271,16 @@ assert code == 0, f"Expected exit 0, got {code}\n{clean}"
 assert "Saisissez une question" in clean and "Mode hybride" in clean, clean
 assert "lavora solo il modello locale" in clean, clean
 
-# (the model on another device is named in orange in the banner)
-remote_driver = DRIVER_TEMPLATE.replace("http://127.0.0.1:1234/v1", "https://gpu.example.net/v1").replace(
-    "http://localhost:1234/v1", "https://gpu.example.net/v1")
+# Greens and oranges follow the background the terminal reports; without an answer they suit white and black.
+# The local model is on another device here, so the banner shows its name in orange.
+remote_driver = DRIVER_TEMPLATE.replace("http://127.0.0.1:1234/v1", "https://gpu.invalid/v1")
 assert remote_driver != DRIVER_TEMPLATE
-# Greens and oranges follow the background the terminal reports; without an answer they suit white and black
 for background, green, orange in ((b"ffff/ffff/ffff", "11;107;67", "154;79;0"), (b"1e1e/1e1e/1e1e", "95;212;151", "240;168;72"),
                                   (b"", "14;135;74", "180;95;6")):
     code, raw, clean = run_pty_session(remote_driver, [("❯", "/quit\r")], {"COLORFGBG": ""}, background)
-    assert code == 0 and f"38;2;{green}m" in raw and f"38;2;{orange}m" in raw, (background, repr(raw[:1500]))
-    others = {"11;107;67", "95;212;151", "14;135;74"} - {green}
+    assert code == 0 and "gpu.invalid" in clean, clean
+    assert f"38;2;{green}m" in raw and f"38;2;{orange}mmock-qwen" in raw, (background, repr(raw[:1500]))
+    others = {"11;107;67", "95;212;151", "14;135;74", "154;79;0", "240;168;72", "180;95;6"} - {green, orange}
     assert not any(f"38;2;{o}m" in raw.split("❯")[0] for o in others), (background, repr(raw[:1500]))
     assert "11;rgb" not in clean and "62;22c" not in clean, clean  # the reply is read, not shown or typed
 # what was typed while the terminal answered stands at the first prompt
