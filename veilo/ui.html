@@ -433,10 +433,17 @@
   .review .extras:empty { display: none; }
   .review .xchip { display: inline-flex; align-items: center; gap: var(--s-2); padding: 2px 4px 2px 8px; border-radius: 999px; background: var(--panel); box-shadow: var(--e-1); font-size: var(--t-xs); }
   .review .xchip label { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
+  .review .vals summary { width: fit-content; font-size: var(--t-xs); }
+  .review .vals ul { margin: var(--s-1) 0 0; padding: 0; list-style: none; display: grid; gap: var(--s-1); max-height: 180px; overflow: auto; font-size: var(--t-xs); overflow-wrap: anywhere; }
+  .review .vals .tok { padding: 0 3px; border-radius: 3px; background: var(--text); color: var(--bg); font-family: var(--mono); }
+  .review .addrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); font-size: var(--t-s); }
+  .review .addrow input { flex: 1 1 180px; min-width: 0; }
+  .review .addrow .addmsg { flex-basis: 100%; color: var(--warn); font-size: var(--t-xs); }
+  .review .addrow .addmsg:empty { display: none; }
   .review .act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
   .review .act .check { margin-left: auto; }
   .review.decided { background: var(--panel); }
-  .review.decided :is(.sent, .fine, .extras, .act) { display: none; }
+  .review.decided :is(.sent, .fine, .vals, .addrow, .extras, .act) { display: none; }
 
   .now { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-4); color: var(--muted); font-size: var(--t-s); }
   .now .nowtxt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -697,7 +704,7 @@
           <option value="opencode">OpenCode</option><option value="antigravity">Antigravity</option></select></label>
         <label class="field"><span>Modell (optional)</span><select id="cloudpick"></select><input type="text" name="cloud_model" autocomplete="off" spellcheck="false" hidden></label>
       </div>
-      <p class="fine" id="cloudhelp">Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text – ausser Dateien auf Ihrer Ausnahmeliste (siehe «Erweitert»). Sobald Dateiinhalte im Gespräch sind, öffnen Claude und Antigravity keine Webseiten mehr; OpenCode öffnet nie Webseiten; Codex hat keine solche Sperre. Codex, OpenCode und Antigravity sind experimentell. «Standardmodell» überlässt die Wahl dem Dienst; ein eigener Modellname lautet bei OpenCode anbieter/modell. Ein Wechsel von Dienst oder Modell beginnt ein neues Gespräch.</p>
+      <p class="fine" id="cloudhelp">Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text – ausser Dateien auf Ihrer Ausnahmeliste (siehe «Erweitert»). Sobald Dateiinhalte im Gespräch sind, öffnen Claude und Antigravity keine Webseiten mehr; OpenCode öffnet nie Webseiten. Codex und OpenCode suchen ab der nächsten Frage auch nicht mehr im Web; in derselben Antwort kann Codex noch Webseiten öffnen. Codex, OpenCode und Antigravity sind experimentell. «Standardmodell» überlässt die Wahl dem Dienst; ein eigener Modellname lautet bei OpenCode anbieter/modell. Ein Wechsel von Dienst oder Modell beginnt ein neues Gespräch.</p>
       <div class="row" id="cloudauthrow"><button class="btn" type="button" id="cloudlogin">Neu anmelden</button><button class="btn" type="button" id="cloudcancel" hidden>Abbrechen</button><p class="msg" id="cloudauthmsg" role="status"></p></div>
     </div>
     <div class="set" role="group" aria-labelledby="local-legend">
@@ -801,157 +808,15 @@ const LBL = {
     "Antwort des lokalen Modells": "Risposta del modello locale", "Von Ihnen markiert": "Selezionato da lei", "Eigener Begriff": "Termine proprio", "Abgebrochen.": "Interrotto.", "Nicht gesendet.": "Non inviato.", "Fehler.": "Errore.", "Antwort fertig.": "Risposta pronta." },
 };
 const lbl = (s) => (LBL[LANG] && LBL[LANG][s]) || s;
-// shortcut: the server writes its log lines, labels and errors in German; the known ones are translated here as
-// [pattern, en, fr, it] and an unknown one shows as sent. Move this to the server's i18n when the list grows.
-const SRV = [
-  [/^(?:Privat-Modus|Nur lokal): nur das lokale Modell arbeitet, nichts geht in die Cloud$/, "Local only: only the local model is working, nothing goes to the cloud",
-    "Local uniquement : seul le modèle local travaille, rien ne part vers le cloud", "Solo locale: lavora solo il modello locale, nulla va al cloud"],
-  [/^(\S+) arbeitet …$/, "$1 is working …", "$1 travaille…", "$1 sta lavorando…"],
-  [/^Webseiten-Abruf für dieses Gespräch gesperrt: Dateiinhalte gingen an die Cloud$/, "Web pages are locked for this conversation: file contents went to the cloud",
-    "Pages Web bloquées pour cette conversation : des contenus de fichiers sont partis vers le cloud", "Pagine web bloccate per questa conversazione: contenuti di file sono andati al cloud"],
-  [/^lokales Ergebnis zurückgehalten: enthält kodierte Daten \((.*)\)$/, "Local result withheld: it contains encoded data ($1)",
-    "Résultat local retenu : il contient des données encodées ($1)", "Risultato locale trattenuto: contiene dati codificati ($1)"],
-  [/^lokales Ergebnis an Cloud \((\d+) Stellen ersetzt\)$/, "Local result to cloud ($1 values replaced)",
-    "Résultat local vers le cloud ($1 valeurs remplacées)", "Risultato locale al cloud ($1 valori sostituiti)"],
-  [/^lokales Modell sucht: (.*)$/, "Local model searches: $1", "Le modèle local cherche : $1", "Il modello locale cerca: $1"],
-  [/^lokales Modell unterstützt keine Bilder.*$/, "The local model does not support images (choose a vision model)",
-    "Le modèle local ne prend pas en charge les images (choisissez un modèle capable de vision)", "Il modello locale non supporta le immagini (scelga un modello con visione)"],
-  [/^Anhang nicht lesbar: (.*)$/, (_, rest) => "Attachment could not be read: " + srv(rest),
-    (_, rest) => "Pièce jointe illisible : " + srv(rest), (_, rest) => "Allegato non leggibile: " + srv(rest)],
-  [/^(.+): PDF ist passwortgeschützt; bitte ohne Passwort speichern und erneut anhängen$/, "$1: the PDF is password-protected; save it without a password and attach it again",
-    "$1 : le PDF est protégé par mot de passe ; enregistrez-le sans mot de passe et joignez-le à nouveau", "$1: il PDF è protetto da password; lo salvi senza password e lo alleghi di nuovo"],
-  [/^(.+): Datei ist beschädigt oder hat nicht das Format, das ihre Endung angibt$/, "$1: the file is damaged or not in the format its extension suggests",
-    "$1 : le fichier est endommagé ou n’a pas le format indiqué par son extension", "$1: il file è danneggiato o non ha il formato indicato dalla sua estensione"],
-  [/^Hinweis: (.*)$/, (_, rest) => "Note: " + srv(rest), (_, rest) => "Remarque : " + srv(rest), (_, rest) => "Nota: " + srv(rest)],  // the reason behind it has its own rule below
-  [/^Tool-Fehler \((\w+)\): (.*)$/, (_, kind, rest) => `Tool error (${kind}): ${srv(rest)}`,
-    (_, kind, rest) => `Erreur d’outil (${kind}) : ${srv(rest)}`, (_, kind, rest) => `Errore dello strumento (${kind}): ${srv(rest)}`],
-  [/^Privacy Gate startet …$/, "Privacy gate is starting …", "Le Privacy Gate démarre…", "Il Privacy Gate si avvia…"],
-  [/^Privacy Gate startet … \(beim ersten Start einmaliger Download von ca\. 1\.2 GB, das dauert einige Minuten\)$/, "Privacy gate is starting … (on the first start a one-time download of about 1.2 GB, this takes a few minutes)",
-    "Le Privacy Gate démarre… (au premier démarrage, téléchargement unique d’environ 1.2 Go, cela prend quelques minutes)",
-    "Il Privacy Gate si avvia… (al primo avvio un download una tantum di circa 1.2 GB, richiede alcuni minuti)"],
-  [/^Die Datei ist leer\.$/, "The file is empty.", "Le fichier est vide.", "Il file è vuoto."],
-  [/^Die Datei ist grösser als 50 MB\.$/, "The file is larger than 50 MB.", "Le fichier dépasse 50 Mo.", "Il file supera i 50 MB."],
-  [/^Versteckte Dateien \(Name beginnt mit einem Punkt\) werden nicht angenommen\.$/, "Hidden files (name starts with a dot) are not accepted.",
-    "Les fichiers cachés (nom commençant par un point) ne sont pas acceptés.", "I file nascosti (nome che inizia con un punto) non sono accettati."],
-  [/^Ungültiger Dateiname\.$/, "Invalid file name.", "Nom de fichier invalide.", "Nome del file non valido."],
-  [/^(\S+) ist auf diesem Mac nicht installiert\. Installieren Sie es, wählen Sie in den Einstellungen eine andere Online-KI oder fragen Sie mit «Nur lokal»\.$/, "$1 is not installed on this Mac. Install it, pick another cloud AI in Settings, or ask with “Local only”.",
-    "$1 n’est pas installé sur ce Mac. Installez-le, choisissez une autre IA en ligne dans les Réglages ou posez la question en « Local uniquement ».",
-    "$1 non è installato su questo Mac. Lo installi, scelga un’altra IA online nelle Impostazioni o chieda con «Solo locale»."],
-  [/^hochgeladen: (.*)$/, "Uploaded: $1", "Téléversé : $1", "Caricato: $1"],
-  [/^Ordner verbunden: (.*)$/, "Folder connected: $1", "Dossier connecté : $1", "Cartella collegata: $1"],
-  [/^Ordner getrennt: (.*)$/, "Folder disconnected: $1", "Dossier déconnecté : $1", "Cartella scollegata: $1"],
-  [/^Nur die angehängten Dateien sind für diese Frage sichtbar$/, "Only the attached files are visible for this question",
-    "Seuls les fichiers joints sont visibles pour cette question", "Per questa domanda sono visibili solo i file allegati"],
-  [/^Einstellungen gespeichert \((.*), lokales Modell (.*)\)$/, "Settings saved ($1, local model $2)", "Réglages enregistrés ($1, modèle local $2)", "Impostazioni salvate ($1, modello locale $2)"],
-  [/^Nicht gesendet: Ihre Frage enthält ein Passwort, einen Schlüssel oder eine Kartennummer \((.*)\)\.$/, "Not sent: your question contains a password, a key or a card number ($1).",
-    "Non envoyé : votre question contient un mot de passe, une clé ou un numéro de carte ($1).", "Non inviato: la sua domanda contiene una password, una chiave o un numero di carta ($1)."],
-  [/^Nicht bei (\S+) angemeldet \(oder Sitzung abgelaufen\)\. Bitte anmelden mit (`.*`) \(in der TUI: `\/login`\)\.$/, "Not signed in to $1 (or the session expired). Sign in with $2 (in the TUI: `/login`).",
-    "Non connecté à $1 (ou session expirée). Connectez-vous avec $2 (dans la TUI : `/login`).", "Accesso a $1 non effettuato (o sessione scaduta). Acceda con $2 (nella TUI: `/login`)."],
-  [/^(\S+) beendet mit Code (\d+)(.*)$/, "$1 exited with code $2$3", "$1 s’est terminé avec le code $2$3", "$1 è terminato con il codice $2$3"],
-  [/^Bitte warten, bis die laufende Frage fertig ist\.$/, "Please wait until the running question is done.",
-    "Veuillez attendre que la question en cours soit terminée.", "Attenda che la domanda in corso sia terminata."],
-  [/^Dieser Ordner ist nicht verbunden\.$/, "This folder is not connected.", "Ce dossier n’est pas connecté.", "Questa cartella non è collegata."],
-  [/^Diesen Ordner gibt es nicht\.$/, "This folder does not exist.", "Ce dossier n’existe pas.", "Questa cartella non esiste."],
-  [/^Wählen Sie einen einzelnen Ordner, nicht den ganzen Benutzerordner oder ein ganzes Laufwerk\.$/, "Choose a single folder, not the whole home folder or a whole drive.",
-    "Choisissez un seul dossier, pas tout le dossier de départ ni un disque entier.", "Scelga una singola cartella, non l’intera cartella Inizio o un intero disco."],
-  [/^Versteckte Ordner, die Library und Ordner mit Zugangsdaten bleiben immer gesperrt\.$/, "Hidden folders, the Library and folders with credentials always stay locked.",
-    "Les dossiers cachés, la Bibliothèque et les dossiers contenant des identifiants restent toujours bloqués.", "Le cartelle nascoste, la Libreria e le cartelle con credenziali restano sempre bloccate."],
-  [/^(\S+) ist auf diesem Mac nicht installiert$/, "$1 is not installed on this Mac", "$1 n’est pas installé sur ce Mac", "$1 non è installato su questo Mac"],
-  [/^URL und Name des lokalen Modells sind nötig$/, "URL and name of the local model are required", "L’URL et le nom du modèle local sont requis", "Sono necessari URL e nome del modello locale"],
-  [/^Das Modell läuft dann auf einem anderen Gerät \((.*)\) und liest.*$/, "The model then runs on another device ($1) and reads your files unredacted. Save only if you trust this device.",
-    "Le modèle tourne alors sur un autre appareil ($1) et lit vos fichiers non caviardés. N’enregistrez que si vous faites confiance à cet appareil.",
-    "Il modello funziona allora su un altro dispositivo ($1) e legge i suoi file non oscurati. Salvi solo se si fida di questo dispositivo."],
-  [/^Online-KI: claude, codex, opencode oder antigravity$/, "Cloud AI: claude, codex, opencode or antigravity", "IA en ligne : claude, codex, opencode ou antigravity", "IA online: claude, codex, opencode o antigravity"],
-  [/^Sprache \/ Language: de(?:, en, fr)? oder (?:en|it)$/, "Language: de, en, fr or it", "Langue : de, en, fr ou it", "Lingua: de, en, fr o it"],
-  [/^Diese Adresse ist unverschlüsseltes HTTP im Netzwerk.*$/, "This address is unencrypted HTTP on the network: your files would go there unprotected. Use https, a Tailscale address or localhost.",
-    "Cette adresse est en HTTP non chiffré sur le réseau : vos fichiers y partiraient sans protection. Utilisez https, une adresse Tailscale ou localhost.",
-    "Questo indirizzo usa HTTP non cifrato in rete: i suoi file ci andrebbero senza protezione. Usi https, un indirizzo Tailscale o localhost."],
-  [/^Ihre Frage$/, "Your question", "Votre question", "La sua domanda"],
-  [/^Liste der Dateinamen$/, "List of file names", "Liste des noms de fichiers", "Elenco dei nomi dei file"],
-  [/^Kontext aus dem gespeicherten Gespräch$/, "Context from the saved conversation", "Contexte de la conversation enregistrée", "Contesto dalla conversazione salvata"],
-  [/^Text aus (.+) \(ungeprüft, Ausnahmeliste\)$/, "Text from $1 (unchecked, exception list)", "Texte de $1 (sans contrôle, liste d’exceptions)", "Testo da $1 (senza controllo, elenco eccezioni)"],
-  [/^Text aus (.+)$/, "Text from $1", "Texte de $1", "Testo da $1"],
-  [/^Ergebnis des lokalen Modells zu (.+)$/, "Local model's result for $1", "Résultat du modèle local pour $1", "Risultato del modello locale per $1"],
-  [/^Ergebnis des lokalen Modells$/, "Local model's result", "Résultat du modèle local", "Risultato del modello locale"],
-  [/^Suchbegriff an die Suchmaschine$/, "Search term to the search engine", "Terme de recherche vers le moteur de recherche", "Termine di ricerca al motore di ricerca"],
-  [/^nicht gesendet, von Ihnen zurückgehalten: (.+)$/, (_, rest) => "Not sent, kept back by you: " + srv(rest),
-    (_, rest) => "Non envoyé, retenu par vous : " + srv(rest), (_, rest) => "Non inviato, trattenuto da lei: " + srv(rest)],
-  [/^(\d+) weitere Stellen von Ihnen ersetzt: (.+)$/, (_, k, rest) => `${k} more values replaced by you: ${srv(rest)}`,
-    (_, k, rest) => `${k} autres valeurs remplacées par vous : ${srv(rest)}`, (_, k, rest) => `${k} altri valori sostituiti da lei: ${srv(rest)}`],
-  [/^Diese Freigabe ist nicht mehr offen\.$/, "This approval is no longer open.", "Cette validation n’est plus ouverte.", "Questa approvazione non è più aperta."],
-  [/^Webseite abgerufen$/, "Web page fetched", "Page Web récupérée", "Pagina web recuperata"],
-  // why a file was refused (after "Hinweis: ")
-  [/^(.+): keine reguläre Datei$/, "$1: not a regular file", "$1 : pas un fichier ordinaire", "$1: non è un file normale"],
-  [/^(.+): Datei ist grösser als 50 MB$/, "$1: the file is larger than 50 MB", "$1 : le fichier dépasse 50 Mo", "$1: il file supera i 50 MB"],
-  [/^(.+): Videos werden nicht unterstützt$/, "$1: videos are not supported", "$1 : les vidéos ne sont pas prises en charge", "$1: i video non sono supportati"],
-  [/^(.+): Dateiformat nicht unterstützt.*$/, "$1: file format not supported (only text, PDF, DOCX, XLSX, images and ZIP archives)",
-    "$1 : format de fichier non pris en charge (seulement texte, PDF, DOCX, XLSX, images et archives ZIP)", "$1: formato di file non supportato (solo testo, PDF, DOCX, XLSX, immagini e archivi ZIP)"],
-  [/^(.+): zu gross für Schnellprüfung$/, "$1: too large for the quick check", "$1 : trop grand pour le contrôle rapide", "$1: troppo grande per il controllo rapido"],
-  [/^(.+): ohne pdftoppm \(Poppler\) kann nur Seite 1 eines gescannten PDFs angezeigt werden$/, "$1: without pdftoppm (Poppler) only page 1 of a scanned PDF can be shown",
-    "$1 : sans pdftoppm (Poppler), seule la page 1 d’un PDF scanné peut être affichée", "$1: senza pdftoppm (Poppler) si può mostrare solo la pagina 1 di un PDF scansionato"],
-  [/^(.+): gescanntes PDF konnte nicht als Bild gerendert werden$/, "$1: the scanned PDF could not be rendered as an image",
-    "$1 : le PDF scanné n’a pas pu être rendu comme image", "$1: non è stato possibile convertire il PDF scansionato in immagine"],
-  [/^(.+): leeres PDF$/, "$1: empty PDF", "$1 : PDF vide", "$1: PDF vuoto"],
-  [/^(.+): Seite (\d+) existiert nicht \(PDF hat (\d+) Seiten\)$/, "$1: page $2 does not exist (the PDF has $3 pages)",
-    "$1 : la page $2 n’existe pas (le PDF a $3 pages)", "$1: la pagina $2 non esiste (il PDF ha $3 pagine)"],
-  [/^(.+): passwortgeschütztes ZIP-Archiv wird nicht unterstützt$/, "$1: password-protected ZIP archives are not supported",
-    "$1 : les archives ZIP protégées par mot de passe ne sont pas prises en charge", "$1: gli archivi ZIP protetti da password non sono supportati"],
-  [/^(.+): verschachtelte ZIP-Archive werden nicht entpackt$/, "$1: nested ZIP archives are not unpacked",
-    "$1 : les archives ZIP imbriquées ne sont pas décompressées", "$1: gli archivi ZIP annidati non vengono estratti"],
-  [/^(.+): ungültiges oder beschädigtes ZIP-Archiv$/, "$1: invalid or damaged ZIP archive", "$1 : archive ZIP invalide ou endommagée", "$1: archivio ZIP non valido o danneggiato"],
-  [/^(.+): (Bilddatei|PDF-Datei|ZIP-Archiv|Datei im ZIP) zu gross \((\d+) MB\)$/,
-    (_, n, kind, mb) => `${n}: ${{ Bilddatei: "image", "PDF-Datei": "PDF", "ZIP-Archiv": "ZIP archive", "Datei im ZIP": "file in the ZIP" }[kind]} too large (${mb} MB)`,
-    (_, n, kind, mb) => `${n} : ${{ Bilddatei: "image", "PDF-Datei": "PDF", "ZIP-Archiv": "archive ZIP", "Datei im ZIP": "fichier dans le ZIP" }[kind]} trop grand (${mb} Mo)`,
-    (_, n, kind, mb) => `${n}: ${{ Bilddatei: "immagine", "PDF-Datei": "PDF", "ZIP-Archiv": "archivio ZIP", "Datei im ZIP": "file nello ZIP" }[kind]} troppo grande (${mb} MB)`],
-  [/^(.+): Bild konnte nicht verarbeitet werden$/, "$1: the image could not be processed", "$1 : l’image n’a pas pu être traitée", "$1: non è stato possibile elaborare l’immagine"],
-  [/^(.+): nicht unterstütztes Bildformat$/, "$1: image format not supported", "$1 : format d’image non pris en charge", "$1: formato immagine non supportato"],
-  [/^(.+): ungültige oder beschädigte Bilddatei$/, "$1: invalid or damaged image file", "$1 : fichier image invalide ou endommagé", "$1: file immagine non valido o danneggiato"],
-  // tools (MCP servers), skills, sign-in, the built-in model
-  [/^MCP-Server (\S+) nicht erreichbar: (.*)$/, "MCP server $1 not reachable: $2", "Serveur MCP $1 injoignable : $2", "Server MCP $1 non raggiungibile: $2"],
-  [/^MCP-Fehler \((.*?)\): (.*)$/, "MCP error ($1): $2", "Erreur MCP ($1) : $2", "Errore MCP ($1): $2"],
-  [/^Anfrage an MCP (.*)$/, "Request to MCP $1", "Requête au MCP $1", "Richiesta a MCP $1"],
-  [/^(.+) an Cloud \((\d+) Stellen ersetzt\)$/, "$1 to cloud ($2 values replaced)", "$1 vers le cloud ($2 valeurs remplacées)", "$1 al cloud ($2 valori sostituiti)"],
-  [/^(.+): zurückgehalten, enthält kodierte Daten$/, "$1: withheld, it contains encoded data", "$1 : retenu, contient des données encodées", "$1: trattenuto, contiene dati codificati"],
-  [/^Ein Server ist ein JSON-Objekt, z\. B\. (.*)\.$/, "A server is a JSON object, e.g. $1.", "Un serveur est un objet JSON, p. ex. $1.", "Un server è un oggetto JSON, p.es. $1."],
-  [/^Unbekannte Felder: (.*)$/, "Unknown fields: $1", "Champs inconnus : $1", "Campi sconosciuti: $1"],
-  [/^Genau eines von «command» \(Programm auf diesem Mac\) oder «url» \(HTTP-Server\) angeben\.$/, "Give exactly one of “command” (a program on this Mac) or “url” (an HTTP server).",
-    "Indiquez exactement un seul de « command » (programme sur ce Mac) ou « url » (serveur HTTP).", "Indichi esattamente uno tra «command» (programma su questo Mac) e «url» (server HTTP)."],
-  [/^«args» ist eine Liste von Texten\.$/, "“args” is a list of strings.", "« args » est une liste de textes.", "«args» è un elenco di testi."],
-  [/^«url» beginnt mit https:\/\/ oder http:\/\/\.$/, "“url” starts with https:// or http://.", "« url » commence par https:// ou http://.", "«url» inizia con https:// o http://."],
-  [/^«(.+)» ist ein Objekt aus Namen und Texten\.$/, "“$1” is an object of names and strings.", "« $1 » est un objet de noms et de textes.", "«$1» è un oggetto di nomi e testi."],
-  [/^«local: true» ist nur für lokale Programme oder localhost-URLs erlaubt\.$/, "“local: true” is only allowed for local programs or localhost URLs.",
-    "« local: true » n’est autorisé que pour des programmes locaux ou des URL localhost.", "«local: true» è consentito solo per programmi locali o URL localhost."],
-  [/^Name: Buchstaben, Ziffern, - und _, höchstens 40 Zeichen\.$/, "Name: letters, digits, - and _, at most 40 characters.",
-    "Nom : lettres, chiffres, - et _, au plus 40 caractères.", "Nome: lettere, cifre, - e _, al massimo 40 caratteri."],
-  [/^Keinen Server «(.*)» gefunden\.$/, "No server “$1” found.", "Aucun serveur « $1 » trouvé.", "Nessun server «$1» trovato."],
-  [/^Einen (Server|Skill) «(.*)» gibt es schon\.$/, (_, kind, n) => `A ${kind.toLowerCase()} “${n}” already exists.`,
-    (_, kind, n) => `${kind === "Skill" ? "Une skill" : "Un serveur"} « ${n} » existe déjà.`, (_, kind, n) => `${kind === "Skill" ? "Una skill" : "Un server"} «${n}» esiste già.`],
-  [/^Der Skill ist leer\.$/, "The skill is empty.", "La skill est vide.", "La skill è vuota."],
-  [/^«mcp_servers» ist ein Objekt aus Server-Namen und Konfigurationen\.$/, "“mcp_servers” is an object of server names and configurations.",
-    "« mcp_servers » est un objet de noms de serveurs et de configurations.", "«mcp_servers» è un oggetto di nomi di server e configurazioni."],
-  [/^Zu kurz, mindestens 4 Buchstaben oder Ziffern: (.*)$/, "Too short, at least 4 letters or digits: $1", "Trop court, au moins 4 lettres ou chiffres : $1", "Troppo corto, almeno 4 lettere o cifre: $1"],
-  [/^Unbekannte Online-KI: (.*)$/, "Unknown cloud AI: $1", "IA en ligne inconnue : $1", "IA online sconosciuta: $1"],
-  [/^Unerwartete Antwort vom lokalen Server \(kein JSON-Objekt\)\.$/, "Unexpected answer from the local server (not a JSON object).",
-    "Réponse inattendue du serveur local (pas un objet JSON).", "Risposta inattesa dal server locale (non è un oggetto JSON)."],
-  [/^Ungültige Antwort oder URL: (.*)$/, "Invalid answer or URL: $1", "Réponse ou URL invalide : $1", "Risposta o URL non valida: $1"],
-  [/^Ungültiger Ordner\.$/, "Invalid folder.", "Dossier invalide.", "Cartella non valida."],
-  [/^`(.+)` ist nicht installiert oder nicht im PATH\.$/, "`$1` is not installed or not in the PATH.", "`$1` n’est pas installé ou pas dans le PATH.", "`$1` non è installato o non è nel PATH."],
-  [/^Beendet mit Code (-?\d+)$/, "Exited with code $1", "Terminé avec le code $1", "Terminato con il codice $1"],
-  [/^(.+): Lauf gestoppt\. Prüfen Sie die Antigravity-Version \(Hooks in \.agents\/hooks\.json\)\.$/, "$1: run stopped. Check the Antigravity version (hooks in .agents/hooks.json).",
-    "$1 : exécution arrêtée. Vérifiez la version d’Antigravity (hooks dans .agents/hooks.json).", "$1: esecuzione interrotta. Verifichi la versione di Antigravity (hook in .agents/hooks.json)."],
-  [/^local model not reachable: das eingebaute Modell wird noch heruntergeladen \((.*) von (.*) GB\)$/, "local model not reachable: the built-in model is still downloading ($1 of $2 GB)",
-    "modèle local injoignable : le modèle intégré est encore en téléchargement ($1 sur $2 Go)", "modello locale non raggiungibile: il modello integrato è ancora in download ($1 di $2 GB)"],
-  [/^local model not reachable: das eingebaute Modell wird noch geladen$/, "local model not reachable: the built-in model is still loading",
-    "modèle local injoignable : le modèle intégré est encore en cours de chargement", "modello locale non raggiungibile: il modello integrato è ancora in caricamento"],
-  [/^local model not reachable: das eingebaute Modell läuft nicht \((.*)\)$/, "local model not reachable: the built-in model is not running ($1)",
-    "modèle local injoignable : le modèle intégré ne tourne pas ($1)", "modello locale non raggiungibile: il modello integrato non è in esecuzione ($1)"],
-  [/^Eingebautes lokales Modell wird gestartet …$/, "The built-in local model is starting …", "Le modèle local intégré démarre…", "Il modello locale integrato si avvia…"],
-  [/^Kein eingebautes Modell passt auf diesen Mac \(zu wenig Arbeitsspeicher oder Plattenplatz\)\.$/, "No built-in model fits this Mac (too little memory or disk space).",
-    "Aucun modèle intégré ne convient à ce Mac (trop peu de mémoire ou d’espace disque).", "Nessun modello integrato è adatto a questo Mac (memoria o spazio su disco insufficienti)."],
-];
+// The server writes its log lines, labels and errors in German; veilo/messages.py translates them as [pattern, en, fr, it]
+// for this page and the terminal alike, and an unknown one shows as sent. $1: a group; $~1: a group that is a message itself.
+const SRV = __SRV__.map(([p, ...t]) => [new RegExp(p), ...t]);
 const srv = (s) => {
   const i = { en: 1, fr: 2, it: 3 }[LANG];
-  if (i) for (const e of SRV) if (e[0].test(s)) return s.replace(e[0], e[i] ?? e[1]);
+  if (i) for (const e of SRV) {
+    const m = e[0].exec(s);
+    if (m) return e[i].replace(/\$(~?)(\d)/g, (_, own, k) => (own ? srv(m[k]) : m[k]));
+  }
   return s;
 };
 
@@ -983,7 +848,7 @@ const I18N = {
     drop: "Datei hier ablegen – sie wird nur auf diesem Mac gespeichert",
     auditNote: "Jeder Eintrag ist ein Text, der an die Online-KI, eine Suchmaschine oder eine Webseite ging – mit Zeichenzahl und Anzahl ersetzter privater Werte. Läuft Ihr lokales Modell auf einem anderen Gerät, steht auch jede Datei darin, die es gelesen hat – auch mit «Nur lokal».",
     recommended: "Claude (empfohlen)", modelOpt: "Modell (optional)",
-    cloudHelp: "Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text – ausser Dateien auf Ihrer Ausnahmeliste (siehe «Erweitert»). Sobald Dateiinhalte im Gespräch sind, öffnen Claude und Antigravity keine Webseiten mehr; OpenCode öffnet nie Webseiten; Codex hat keine solche Sperre. Codex, OpenCode und Antigravity sind experimentell. «Standardmodell» überlässt die Wahl dem Dienst; ein eigener Modellname lautet bei OpenCode anbieter/modell. Ein Wechsel von Dienst oder Modell beginnt ein neues Gespräch.",
+    cloudHelp: "Claude stammt von Anthropic, Codex von OpenAI, Antigravity von Google (Google-Konto bzw. Google-AI-Abo); OpenCode verbindet andere Anbieter. Alle bekommen nur geprüften Text – ausser Dateien auf Ihrer Ausnahmeliste (siehe «Erweitert»). Sobald Dateiinhalte im Gespräch sind, öffnen Claude und Antigravity keine Webseiten mehr; OpenCode öffnet nie Webseiten. Codex und OpenCode suchen ab der nächsten Frage auch nicht mehr im Web; in derselben Antwort kann Codex noch Webseiten öffnen. Codex, OpenCode und Antigravity sind experimentell. «Standardmodell» überlässt die Wahl dem Dienst; ein eigener Modellname lautet bei OpenCode anbieter/modell. Ein Wechsel von Dienst oder Modell beginnt ein neues Gespräch.",
     serverAddr: "Server-Adresse",
     urlHelp: "Zum Beispiel http://localhost:1234/v1 (LM Studio) oder http://localhost:11434/v1 (Ollama). Unverschlüsseltes HTTP nur auf diesem Mac oder über Tailscale.",
     trust: "Ich vertraue diesem Gerät; es darf meine Dateien ungeschwärzt lesen.",
@@ -1017,7 +882,7 @@ const I18N = {
     drop: "Drop the file here – it is stored on this Mac only",
     auditNote: "Each entry is a text that went to the cloud AI, a search engine or a web page – with its character count and the number of private values replaced. If your local model runs on another device, every file it read is listed too – also with “Local only”.",
     recommended: "Claude (recommended)", modelOpt: "Model (optional)",
-    cloudHelp: "Claude is made by Anthropic, Codex by OpenAI, Antigravity by Google (Google account or Google AI subscription); OpenCode connects other providers. All of them only get checked text – except files on your exception list (see “Advanced”). Once file contents are in the conversation, Claude and Antigravity open no more web pages; OpenCode never opens web pages; Codex has no such lock. Codex, OpenCode and Antigravity are experimental. “Default model” leaves the choice to the service; your own model name for OpenCode is provider/model. Changing the service or the model starts a new conversation.",
+    cloudHelp: "Claude is made by Anthropic, Codex by OpenAI, Antigravity by Google (Google account or Google AI subscription); OpenCode connects other providers. All of them only get checked text – except files on your exception list (see “Advanced”). Once file contents are in the conversation, Claude and Antigravity open no more web pages; OpenCode never opens web pages. From the next question on, Codex and OpenCode no longer search the web either; within the same answer, Codex can still open web pages. Codex, OpenCode and Antigravity are experimental. “Default model” leaves the choice to the service; your own model name for OpenCode is provider/model. Changing the service or the model starts a new conversation.",
     serverAddr: "Server address",
     urlHelp: "For example http://localhost:1234/v1 (LM Studio) or http://localhost:11434/v1 (Ollama). Unencrypted HTTP only on this Mac or over Tailscale.",
     trust: "I trust this device; it may read my files unredacted.",
@@ -1051,7 +916,7 @@ const I18N = {
     drop: "Déposez le fichier ici – il n’est enregistré que sur ce Mac",
     auditNote: "Chaque entrée est un texte parti vers l’IA en ligne, un moteur de recherche ou une page Web – avec le nombre de caractères et le nombre de valeurs privées remplacées. Si votre modèle local tourne sur un autre appareil, chaque fichier qu’il a lu y figure aussi – même en « Local uniquement ».",
     recommended: "Claude (recommandé)", modelOpt: "Modèle (facultatif)",
-    cloudHelp: "Claude est développé par Anthropic, Codex par OpenAI, Antigravity par Google (compte Google ou abonnement Google AI) ; OpenCode relie d’autres fournisseurs. Tous ne reçoivent que du texte contrôlé – sauf les fichiers de votre liste d’exceptions (voir « Avancé »). Dès que des contenus de fichiers sont dans la conversation, Claude et Antigravity n’ouvrent plus de pages Web ; OpenCode n’ouvre jamais de pages Web ; Codex n’a pas ce verrou. Codex, OpenCode et Antigravity sont expérimentaux. « Modèle par défaut » laisse le choix au service ; pour OpenCode, un nom de modèle propre s’écrit fournisseur/modèle. Changer de service ou de modèle commence une nouvelle conversation.",
+    cloudHelp: "Claude est développé par Anthropic, Codex par OpenAI, Antigravity par Google (compte Google ou abonnement Google AI) ; OpenCode relie d’autres fournisseurs. Tous ne reçoivent que du texte contrôlé – sauf les fichiers de votre liste d’exceptions (voir « Avancé »). Dès que des contenus de fichiers sont dans la conversation, Claude et Antigravity n’ouvrent plus de pages Web ; OpenCode n’ouvre jamais de pages Web. Dès la question suivante, Codex et OpenCode ne cherchent plus non plus sur le Web ; dans la même réponse, Codex peut encore ouvrir des pages Web. Codex, OpenCode et Antigravity sont expérimentaux. « Modèle par défaut » laisse le choix au service ; pour OpenCode, un nom de modèle propre s’écrit fournisseur/modèle. Changer de service ou de modèle commence une nouvelle conversation.",
     serverAddr: "Adresse du serveur",
     urlHelp: "Par exemple http://localhost:1234/v1 (LM Studio) ou http://localhost:11434/v1 (Ollama). HTTP non chiffré seulement sur ce Mac ou via Tailscale.",
     trust: "Je fais confiance à cet appareil ; il peut lire mes fichiers non caviardés.",
@@ -1085,7 +950,7 @@ const I18N = {
     drop: "Rilasci qui il file – viene salvato solo su questo Mac",
     auditNote: "Ogni voce è un testo andato all’IA online, a un motore di ricerca o a una pagina web – con il numero di caratteri e il numero di valori privati sostituiti. Se il suo modello locale gira su un altro dispositivo, vi figura anche ogni file che ha letto – anche con «Solo locale».",
     recommended: "Claude (consigliato)", modelOpt: "Modello (facoltativo)",
-    cloudHelp: "Claude è di Anthropic, Codex di OpenAI, Antigravity di Google (account Google o abbonamento Google AI); OpenCode collega altri fornitori. Tutti ricevono solo testo controllato – tranne i file del suo elenco eccezioni (vedi «Avanzate»). Non appena nella conversazione ci sono contenuti di file, Claude e Antigravity non aprono più pagine web; OpenCode non apre mai pagine web; Codex non ha questo blocco. Codex, OpenCode e Antigravity sono sperimentali. «Modello predefinito» lascia la scelta al servizio; per OpenCode un nome di modello proprio si scrive fornitore/modello. Cambiare servizio o modello avvia una nuova conversazione.",
+    cloudHelp: "Claude è di Anthropic, Codex di OpenAI, Antigravity di Google (account Google o abbonamento Google AI); OpenCode collega altri fornitori. Tutti ricevono solo testo controllato – tranne i file del suo elenco eccezioni (vedi «Avanzate»). Non appena nella conversazione ci sono contenuti di file, Claude e Antigravity non aprono più pagine web; OpenCode non apre mai pagine web. Dalla domanda successiva Codex e OpenCode non cercano più nemmeno sul web; nella stessa risposta Codex può ancora aprire pagine web. Codex, OpenCode e Antigravity sono sperimentali. «Modello predefinito» lascia la scelta al servizio; per OpenCode un nome di modello proprio si scrive fornitore/modello. Cambiare servizio o modello avvia una nuova conversazione.",
     serverAddr: "Indirizzo del server",
     urlHelp: "Per esempio http://localhost:1234/v1 (LM Studio) o http://localhost:11434/v1 (Ollama). HTTP non cifrato solo su questo Mac o tramite Tailscale.",
     trust: "Mi fido di questo dispositivo; può leggere i miei file non oscurati.",
@@ -1200,9 +1065,9 @@ function applyLang(lang) {
 }
 const showCloud = () => {
   for (const n of document.querySelectorAll(".cloudname")) n.textContent = CLOUD;
-  // Codex is the one service that keeps opening web pages after it saw file contents: say so before, not after
+  // Codex is the one service that can still open web pages in the answer that read a file: say so before, not after
   $("codexrow").hidden = !/^codex/i.test(CLOUD);
-  $("codextxt").textContent = L("Codex hat keine Webseiten-Sperre: Es kann auch nach Dateizugriff Webseiten öffnen", "Codex has no web-page lock: it can still open web pages after file access", "Codex n’a pas de verrou des pages Web : il peut ouvrir des pages Web même après un accès aux fichiers", "Codex non ha il blocco delle pagine web: può aprire pagine web anche dopo l’accesso ai file");
+  $("codextxt").textContent = L("Codex kann nach Dateizugriff in derselben Antwort noch Webseiten öffnen; ab der nächsten Frage ist das Web gesperrt", "After file access, Codex can still open web pages in the same answer; from the next question on, the web is locked", "Après un accès aux fichiers, Codex peut encore ouvrir des pages Web dans la même réponse ; dès la question suivante, le Web est bloqué", "Dopo l’accesso ai file, Codex può ancora aprire pagine web nella stessa risposta; dalla domanda successiva il web è bloccato");
 };
 // something failed where no dialog or turn can show it: visible until the next click, and read out
 const tell = (text) => { $("toast").textContent = text; $("toast").hidden = false; say(text); };
@@ -1543,6 +1408,27 @@ function addTurn(question) {
       b.onclick = () => { if (!running) submit(question); }; box.append(b);
     }
     alerts.append(box);
+    return box;
+  };
+  // another window's question, or one this page lost with a reload: this page has no other way to stop it
+  const busyAlert = () => {
+    const box = alert(L("Gerade läuft schon eine Frage", "A question is already running", "Une question est déjà en cours", "C’è già una domanda in corso"),
+      L("Veilo beantwortet eine Frage nach der anderen. Die laufende stammt vielleicht aus einem anderen Fenster oder von vor dem Neuladen. Warten Sie kurz oder stoppen Sie sie, und fragen Sie dann nochmals.",
+        "Veilo answers one question at a time. The running one may come from another window or from before this page was reloaded. Wait a moment or stop it, then ask again.",
+        "Veilo répond à une question après l’autre. Celle en cours vient peut-être d’une autre fenêtre ou d’avant le rechargement de la page. Patientez un instant ou arrêtez-la, puis reposez la question.",
+        "Veilo risponde a una domanda alla volta. Quella in corso proviene forse da un’altra finestra o da prima che la pagina fosse ricaricata. Attenda un momento o la interrompa, poi ripeta la domanda."), null, true, "notice");
+    const b = document.createElement("button"); b.type = "button"; b.className = "retry"; b.dataset.stoprunning = "";
+    b.textContent = L("Laufende Frage stoppen", "Stop the running question", "Arrêter la question en cours", "Interrompi la domanda in corso");
+    b.onclick = async () => {
+      if (running) return;  // by now this page asks something itself: its own stop button is for that
+      b.disabled = true;
+      const res = await api("/stop", {}).catch(() => null);
+      if (!res?.ok) { b.disabled = false; return; }
+      const text = L("Laufende Frage gestoppt. Sie können jetzt nochmals fragen.", "Running question stopped. You can ask again now.", "Question en cours arrêtée. Vous pouvez reposer la vôtre.", "Domanda in corso interrotta. Ora può ripetere la sua.");
+      box.querySelector("p").textContent = text; say(text);
+      box.querySelector(".retry").focus(); b.remove();
+    };
+    box.append(b);
   };
   const authAlert = (cloud, loginCmd) => {
     setCloudAuthBadge(false, cloud);
@@ -1887,26 +1773,38 @@ function addTurn(question) {
   // can mark more to be replaced, then send it or keep it back. No click (stop, timeout) keeps it back on the server.
   const reviews = new Map();
   const review = (ev) => {
-    const box = document.createElement("div"); box.className = "review"; box.setAttribute("role", "group");
+    const box = document.createElement("div"); box.className = "review"; box.setAttribute("role", "group"); box.tabIndex = -1;
     const hid = `${el.id}-rv-${reviews.size}`; box.setAttribute("aria-labelledby", hid);
     const label = srv(ev.label || "");
     box.innerHTML = `<strong id="${hid}">${ICON.shield}<span></span></strong><p class="sub"></p>
       <pre class="sent" tabindex="0" role="region"></pre>
-      <p class="fine"></p><div class="extras"></div>
+      <p class="fine"></p>
+      <details class="vals" hidden><summary></summary><ul tabindex="0"></ul></details>
+      <div class="addrow field"><label for="${hid}-add"></label><input id="${hid}-add" type="text" maxlength="200" autocomplete="off" spellcheck="false" aria-describedby="${hid}-msg"><button class="btn" type="button" data-add></button><span class="addmsg" id="${hid}-msg"></span></div>
+      <div class="extras"></div>
       <div class="act"><button class="btn" type="button" data-mark disabled></button><button class="btn primary" type="button" data-send></button>
         <button class="btn" type="button" data-withhold></button><label class="check"><input type="checkbox" data-stop><span></span></label></div>`;
     box.querySelector("strong span").textContent = L("Freigeben, was an die Online-KI geht?", "Approve what goes to the cloud AI?", "Valider ce qui part vers l’IA en ligne ?", "Approvare ciò che va all’IA online?");
     const chars = (ev.text || "").length;
     box.querySelector(".sub").textContent = `${label} · ${chars.toLocaleString(L("de-CH", "en", "fr-CH", "it-CH"))} ${L("Zeichen", pl(chars, "character", "characters"), pl(chars, "caractère", "caractères"), pl(chars, "carattere", "caratteri"))} · ${ev.replaced || 0} ${L("ersetzt", "replaced", "remplacées", "sostituiti")}`;
-    box.querySelector(".fine").textContent = L("Schwarz = schon ersetzt (Maus darüber zeigt den echten Wert). Alles andere geht so hinaus, wie es dasteht. Markieren Sie im Text, was zusätzlich ersetzt werden soll.",
-      "Black = already replaced (hover shows the real value). Everything else goes out as it stands. Select text that should be replaced as well.",
-      "Noir = déjà remplacé (le survol montre la valeur réelle). Tout le reste part tel quel. Sélectionnez dans le texte ce qui doit aussi être remplacé.",
-      "Nero = già sostituito (passandoci sopra con il mouse si vede il valore reale). Tutto il resto esce così com’è. Selezioni nel testo ciò che va sostituito in aggiunta.");
+    box.querySelector(".fine").textContent = L("Schwarz = schon ersetzt. Alles andere geht so hinaus, wie es dasteht. Was zusätzlich ersetzt werden soll, markieren Sie im Text oder geben es unten ein.",
+      "Black = already replaced. Everything else goes out as it stands. To replace more, select it in the text or type it below.",
+      "Noir = déjà remplacé. Tout le reste part tel quel. Pour remplacer autre chose, sélectionnez-le dans le texte ou saisissez-le ci-dessous.",
+      "Nero = già sostituito. Tutto il resto esce così com’è. Per sostituire altro, lo selezioni nel testo o lo scriva qui sotto.");
     const pre = box.querySelector(".sent"), extrasEl = box.querySelector(".extras");
     pre.setAttribute("aria-label", label);
     const btnMark = box.querySelector("[data-mark]"), btnSend = box.querySelector("[data-send]"), btnHold = box.querySelector("[data-withhold]");
     btnSend.textContent = L("Senden", "Send", "Envoyer", "Invia"); btnHold.textContent = L("Nicht senden", "Don't send", "Ne pas envoyer", "Non inviare");
     box.querySelector(".check span").textContent = L("In diesem Gespräch nicht mehr fragen", "Don't ask again in this conversation", "Ne plus demander dans cette conversation", "Non chiedere più in questa conversazione");
+    // the real values, also for those who cannot hover: the same list the terminal shows
+    const vals = Object.entries(ev.values || {}), valsEl = box.querySelector(".vals");
+    valsEl.hidden = !vals.length;
+    valsEl.querySelector("summary").textContent = L(`Echte Werte anzeigen (${vals.length})`, `Show the real values (${vals.length})`, `Afficher les valeurs réelles (${vals.length})`, `Mostra i valori reali (${vals.length})`);
+    valsEl.querySelector("ul").setAttribute("aria-label", L("Ersetzte Werte", "Replaced values", "Valeurs remplacées", "Valori sostituiti"));
+    valsEl.querySelector("ul").innerHTML = vals.map(([t, v]) => `<li><span class="tok">${esc(t)}</span> = ${esc(v)}</li>`).join("");
+    const addIn = box.querySelector(".addrow input"), addMsg = box.querySelector(".addmsg"), btnAdd = box.querySelector("[data-add]");
+    box.querySelector(".addrow label").textContent = L("Auch ersetzen:", "Also replace:", "Remplacer aussi :", "Sostituisci anche:");
+    btnAdd.textContent = L("Ersetzen", "Replace", "Remplacer", "Sostituisci");
     const extra = new Map();  // term -> "always" checkbox
     let picked = "", onTok = false;
     const markLabel = () => { btnMark.disabled = !picked; btnMark.textContent = onTok ? L("Schon ersetzt", "Already replaced", "Déjà remplacé", "Già sostituito") : picked ? L(`«${picked.length > 30 ? picked.slice(0, 29) + "…" : picked}» ersetzen`, `Replace “${picked.length > 30 ? picked.slice(0, 29) + "…" : picked}”`, `Remplacer « ${picked.length > 30 ? picked.slice(0, 29) + "…" : picked} »`, `Sostituisci «${picked.length > 30 ? picked.slice(0, 29) + "…" : picked}»`) : L("Markierung ersetzen", "Replace selection", "Remplacer la sélection", "Sostituisci la selezione"); };
@@ -1934,7 +1832,7 @@ function addTurn(question) {
         const cb = always.querySelector("input"); cb.checked = extra.get(term); cb.onchange = () => extra.set(term, cb.checked);
         const x = document.createElement("button"); x.type = "button"; x.className = "chipx"; x.textContent = "×";
         x.setAttribute("aria-label", L(`${term} nicht ersetzen`, `Don't replace ${term}`, `Ne pas remplacer ${term}`, `Non sostituire ${term}`));
-        x.onclick = () => { extra.delete(term); paint(); };
+        x.onclick = () => { extra.delete(term); paint(); addIn.focus(); };  // this button is gone now
         chip.append(name, always, x); return chip;
       }));
     };
@@ -1953,12 +1851,32 @@ function addTurn(question) {
       markLabel();
     };
     pre.addEventListener("mouseup", pick); pre.addEventListener("keyup", pick);
+    const addTerm = (term) => {
+      if (!extra.has(term)) extra.set(term, false);
+      paint(); say(L("Wird vor dem Senden zusätzlich ersetzt.", "Will be replaced as well before sending.", "Sera aussi remplacé avant l’envoi.", "Verrà sostituito in aggiunta prima dell’invio."));
+    };
     btnMark.onclick = () => {
       if (!picked || !replaceable(picked)) return;
-      extra.set(picked, false); picked = ""; onTok = false; getSelection()?.removeAllRanges(); markLabel(); paint();
-      say(L("Wird vor dem Senden zusätzlich ersetzt.", "Will be replaced as well before sending.", "Sera aussi remplacé avant l’envoi.", "Verrà sostituito in aggiunta prima dell’invio."));
+      const term = picked;
+      picked = ""; onTok = false; getSelection()?.removeAllRanges(); markLabel(); addTerm(term);
+      box.focus({ preventScroll: true });  // this button is disabled now
     };
+    btnAdd.onclick = () => {
+      const term = addIn.value.trim().split(/\s+/).join(" ");
+      addIn.focus();
+      if (!term) return;
+      const why = replaceable(term) ? "" : (ev.text || "").search(termRx(term)) < 0
+        ? L("Das steht nicht im Text.", "This is not in the text.", "Cela ne figure pas dans le texte.", "Questo non è nel testo.")
+        : L("Das ist schon ersetzt.", "This is already replaced.", "C’est déjà remplacé.", "Questo è già sostituito.");
+      addMsg.textContent = why;
+      if (why) { say(why); return; }
+      addIn.value = ""; addTerm(term);
+    };
+    addIn.addEventListener("input", () => { addMsg.textContent = ""; });
+    addIn.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); btnAdd.click(); } });
+    let hadFocus = false;  // the buttons disappear with the decision: whoever used the keyboard goes on at the card
     const decide = async (action) => {
+      hadFocus = box.contains(document.activeElement);
       for (const b of box.querySelectorAll("button, input")) b.disabled = true;
       const terms = [...extra.keys()];
       const res = await api("/review", { id: ev.id, action, extra: terms, always: terms.filter((t) => extra.get(t)),
@@ -1971,7 +1889,9 @@ function addTurn(question) {
                                : L("Nicht gesendet", "Not sent", "Non envoyé", "Non inviato"));
     };
     const closed = (verdict, why = "") => {
+      hadFocus ||= box.contains(document.activeElement);
       box.classList.add("decided");
+      if (hadFocus && (box.contains(document.activeElement) || document.activeElement === document.body)) box.focus({ preventScroll: true });
       box.querySelector("strong span").textContent = `${verdict}: ${label}`;
       if (why) box.querySelector(".sub").textContent = why;
       log(ICON.shield, `${verdict}: ${label}`);
@@ -1985,10 +1905,12 @@ function addTurn(question) {
     el.querySelector(".nowtxt").textContent = L("Wartet auf Ihre Freigabe …", "Waiting for your approval …", "En attente de votre validation…", "In attesa della sua approvazione…");
     say(L(`Freigabe nötig: ${label}`, `Approval needed: ${label}`, `Validation requise : ${label}`, `Approvazione necessaria: ${label}`));
     box.scrollIntoView({ behavior: smooth(), block: "nearest" });
-    btnSend.focus({ preventScroll: true });
+    // Never onto "Send": the next space or Enter of someone still typing would release a text they have not read.
+    const at = document.activeElement;
+    if (!(at?.matches("input, textarea") && at.value)) box.focus({ preventScroll: true });
   };
   const reviewDone = (id) => reviews.get(id)?.(L("Nicht gesendet, keine Freigabe", "Not sent, no approval", "Non envoyé, pas de validation", "Non inviato, nessuna approvazione"));
-  const api_ = { web, file, log, gate, fail, alert, authAlert, render, done, stopping, review, reviewDone,
+  const api_ = { web, file, log, gate, fail, alert, busyAlert, authAlert, render, done, stopping, review, reviewDone,
            anonymized: (list) => { items = list; privacy(); },
            sentTexts: (list) => { outbox = list; privacy(); },
            localOnly: () => { localonly = true; privacy(); },
@@ -2024,14 +1946,19 @@ function setRunning(on) {
 }
 
 let current = null, privateMode = false;
+let webOff = false;  // once locked: web search is off too, not only web pages (from /info: it depends on the service and strict mode)
 const ph = (home = document.body.classList.contains("home")) => privateMode ? L("Frage nur an Ihr lokales Modell …", "Ask your local model only …", "Question à votre modèle local uniquement…", "Domanda solo al suo modello locale…")
   : home ? I18N[LANG].placeholder : L("Folgefrage stellen …", "Ask a follow-up …", "Poser une question de suivi…", "Faccia un’altra domanda…");
 // texts that depend on private mode and the web page lock, in the current language
 function syncState() {
   $("disclosetxt").textContent = privateMode ? L("Nur lokal: nichts geht an die Online-KI", "Local only: nothing goes to the cloud AI", "Local uniquement : rien ne part vers l’IA en ligne", "Solo locale: nulla va all’IA online") : I18N[LANG].disclose;
   const w = $("webtool");
-  w.dataset.off = L("Web: nur Suche", "Web: search only", "Web : recherche seulement", "Web: solo ricerca");
+  w.dataset.off = webOff ? L("Web: aus", "Web: off", "Web : désactivé", "Web: disattivato") : L("Web: nur Suche", "Web: search only", "Web : recherche seulement", "Web: solo ricerca");
   w.title = privateMode ? L("Mit «Nur lokal» gibt es keine Websuche", "No web search with “Local only”", "Pas de recherche Web en « Local uniquement »", "Nessuna ricerca web con «Solo locale»")  // the local model has no internet
+    : w.classList.contains("fetchoff") && webOff ? L("In diesem Gespräch kein Web mehr: Dateiinhalte gingen an die Cloud, darum sind Websuche und Webseiten gesperrt. Ein neues Gespräch hebt das auf.",
+                                                     "No more web in this conversation: file contents went to the cloud, so web search and web pages are locked. A new chat lifts this.",
+                                                     "Plus de Web dans cette conversation : des contenus de fichiers sont partis vers le cloud, la recherche et les pages Web sont donc bloquées. Une nouvelle conversation lève ce blocage.",
+                                                     "Niente più web in questa conversazione: contenuti di file sono andati al cloud, quindi ricerca e pagine web sono bloccate. Una nuova conversazione toglie il blocco.")
     : w.classList.contains("fetchoff") ? L("In diesem Gespräch nur Websuche: Dateiinhalte gingen an die Cloud, darum öffnet sie keine Webseiten mehr. Suchbegriffe stehen im Protokoll.",
                                            "Web search only in this conversation: file contents went to the cloud, so it no longer opens web pages. Search terms are in the audit log.",
                                            "Dans cette conversation, recherche Web seulement : des contenus de fichiers sont partis vers le cloud, il n’ouvre donc plus de pages Web. Les termes de recherche figurent dans le journal.",
@@ -2115,16 +2042,12 @@ async function ask(question, note = "") {
     }
   } catch (err) {
     how = "Fehler."; t.failed();
-    if (busyElsewhere) t.alert(L("Gerade läuft schon eine Frage", "A question is already running", "Une question est déjà en cours", "C’è già una domanda in corso"),
-      L("Veilo beantwortet eine Frage nach der anderen, vielleicht in einem anderen Fenster. Warten Sie kurz und fragen Sie dann nochmals.",
-        "Veilo answers one question at a time, perhaps in another window. Wait a moment, then ask again.",
-        "Veilo répond à une question après l’autre, peut-être dans une autre fenêtre. Patientez un instant, puis reposez la question.",
-        "Veilo risponde a una domanda alla volta, forse in un’altra finestra. Attenda un momento e poi ripeta la domanda."), null, true, "notice");
+    if (busyElsewhere) t.busyAlert();
     else t.alert(L("Verbindung zum Veilo-Server unterbrochen", "Connection to the Veilo server lost", "Connexion au serveur Veilo interrompue", "Connessione al server Veilo interrotta"),
       L("In der Veilo-App: Menü «Veilo» › «Backend neu starten» startet Veilo neu. Im Browser: Veilo neu starten und diese Seite neu laden.",
-        "In the Veilo app: menu “Veilo” › “Backend neu starten”. In the browser: restart Veilo and reload this page.",
-        "Dans l’app Veilo : menu « Veilo » › « Backend neu starten » redémarre Veilo. Dans le navigateur : redémarrez Veilo et rechargez cette page.",
-        "Nell’app Veilo: menu «Veilo» › «Backend neu starten» riavvia Veilo. Nel browser: riavvii Veilo e ricarichi questa pagina."),
+        "In the Veilo app: menu “Veilo” › “Restart Backend”. In the browser: restart Veilo and reload this page.",
+        "Dans l’app Veilo : menu « Veilo » › « Redémarrer le backend » redémarre Veilo. Dans le navigateur : redémarrez Veilo et rechargez cette page.",
+        "Nell’app Veilo: menu «Veilo» › «Riavvia il backend» riavvia Veilo. Nel browser: riavvii Veilo e ricarichi questa pagina."),
       `${err.message} – ${L("im Terminal", "in the terminal", "dans le terminal", "nel terminale")}: veilo --ui`, false);
     if (!busyElsewhere) checkLocal();
   } finally {
@@ -2287,6 +2210,9 @@ async function loadHistory() {
         : I18N[LANG].noSave;
     }
     const nav = $("history");
+    // the entries are made anew: whoever is on one by keyboard stays there, or on the one that takes a deleted one's place
+    const at = nav.contains(document.activeElement) ? document.activeElement : null;
+    const was = at && { id: at.closest(".hrow")?.dataset.id, row: [...nav.querySelectorAll(".hrow")].indexOf(at.closest(".hrow")), cls: at.className.split(" ")[0] };
     nav.innerHTML = "";
     $("clearhist").hidden = list.length === 0;
     const dayOf = (ts) => String(ts || "").slice(0, 10), iso = (d) => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
@@ -2296,7 +2222,7 @@ async function loadHistory() {
       const g = dayOf(c.updated_at) === today ? L("Heute", "Today", "Aujourd’hui", "Oggi") : dayOf(c.updated_at) === yesterday ? L("Gestern", "Yesterday", "Hier", "Ieri") : L("Älter", "Earlier", "Plus ancien", "Meno recenti");
       if (g !== group) { const h = document.createElement("h3"); h.className = "hgroup"; h.textContent = group = g; nav.append(h); }
       const row = document.createElement("div");
-      row.className = "hrow" + (c.id === conv ? " active" : "");
+      row.className = "hrow" + (c.id === conv ? " active" : ""); row.dataset.id = c.id;
       const btn = document.createElement("button");
       btn.type = "button"; btn.className = "hopen";
       if (c.local_only) { btn.innerHTML = LOCK; btn.classList.add("priv"); }  // our own lock, not an emoji
@@ -2322,6 +2248,10 @@ async function loadHistory() {
       row.append(btn, del);
       nav.append(row);
     }
+    if (was) {
+      const rows = [...nav.querySelectorAll(".hrow")], same = rows.find((r) => r.dataset.id === was.id);
+      (same ? same.querySelector("." + was.cls) : rows[Math.min(was.row, rows.length - 1)]?.querySelector(".hopen") || $("q")).focus();
+    }
   } catch {}
 }
 async function openConversation(id) {
@@ -2333,8 +2263,9 @@ async function openConversation(id) {
     await leave(data.id || id);
     if (document.body.classList.contains("home")) document.body.append($("dock"));
     document.body.classList.remove("home");
-    // the next cloud question gets the saved turns as context, and the server then allows no web pages: say so now
-    fetchOff((data.turns || []).some((turn) => !turn.local_only));
+    // when the next cloud question gets saved turns as context, the server limits the web: say so now.
+    // The server decides: turns sent to another cloud AI stay here.
+    fetchOff(!!data.fetch_locked);
     // a private conversation continues private; switching to the cloud stays the user's own click
     if (data.local_only && !privateMode) $("privmode").click();
     $("thread").innerHTML = ""; turns.length = 0;
@@ -2370,7 +2301,7 @@ async function newThread() {
   await leave();
   resetView(); loadHistory(); say(I18N[LANG].newChat + ".");
 }
-// after file contents went to the cloud, this conversation may still search but not open web pages
+// after file contents went to the cloud, this conversation may at most search the web, not open pages
 function fetchOff(on) {
   $("webtool").classList.toggle("fetchoff", on);
   syncState();
@@ -2427,7 +2358,7 @@ function showTerms(terms) {
   $("termlist").replaceChildren(...terms.map((t) => {
     const b = document.createElement("button"); b.type = "button"; b.className = "filechip"; b.textContent = t + "  ×";
     b.setAttribute("aria-label", L(`${t} nicht mehr immer ersetzen`, `Stop always replacing ${t}`, `Ne plus toujours remplacer ${t}`, `Non sostituire più sempre ${t}`));
-    b.onclick = () => termApi({ remove: t });
+    b.onclick = async () => { await termApi({ remove: t }); $("termnew").focus(); };  // this button is gone now
     return b;
   }));
   $("termnote").textContent = L("Kunden, Projekte, Codenamen: werden in allem, was an die Cloud geht, durch einen Platzhalter ersetzt, auch wenn das Gate sie nicht erkennt. Mindestens 4 Buchstaben oder Ziffern.",
@@ -2449,7 +2380,7 @@ function showPublic(names) {
     const b = document.createElement("button"); b.type = "button"; b.className = "filechip"; b.textContent = n + "  ×";
     b.title = L("Freigabe zurücknehmen: wird wieder ersetzt", "Take the release back: replaced again", "Retirer l’autorisation : sera de nouveau remplacé", "Revoca l’autorizzazione: verrà di nuovo sostituito");
     b.setAttribute("aria-label", L(`Freigabe für ${n} zurücknehmen`, `Take back the release for ${n}`, `Retirer l’autorisation pour ${n}`, `Revoca l’autorizzazione per ${n}`));
-    b.onclick = async () => { const res = await api("/public-names", { remove: n }); if (res.ok) showPublic((await res.json()).public_names || []); };
+    b.onclick = async () => { const res = await api("/public-names", { remove: n }); if (res.ok) { showPublic((await res.json()).public_names || []); ($("publiclist").querySelector("button") || $("termnew")).focus(); } };
     return b;
   }));
   $("publicnote").textContent = names.length
@@ -2683,6 +2614,7 @@ const NOACCESS = () => L("Zugriff verweigert – Systemeinstellungen › Datensc
 async function loadFolders() {
   const r = await (await api("/folders")).json();
   for (const f of r.folders) CARDS.set(f.path, f);
+  const at = $("fgrid").contains(document.activeElement) ? document.activeElement.title : "";  // its path
   $("fgrid").replaceChildren(...r.folders.map((f) => {
     const b = document.createElement("button");
     b.type = "button"; b.className = "ftile" + (f.connected ? " on" : ""); b.title = f.path;
@@ -2696,6 +2628,8 @@ async function loadFolders() {
     b.onclick = () => setFolder(f.path, !f.connected, f.name);
     return b;
   }));
+  // the tiles are made anew: whoever is on one by keyboard stays there
+  if (at) ([...$("fgrid").children].find((b) => b.title === at) || $("choosefolder")).focus();
   const on = r.folders.filter((f) => f.connected).length, locked = r.folders.filter((f) => f.connected && f.items === null).map((f) => f.name);
   $("fmsg").className = "fmsg" + (locked.length ? " bad" : "");
   $("fmsg").textContent = locked.length ? `${locked.join(", ")}: ${NOACCESS()}`
@@ -2829,6 +2763,7 @@ async function loadInfo() {
     $("folderrow").title = r.folders.map((f) => f.path).join("\n");
     $("firstrun").hidden = connectedFolders.length > 0;
     PUBLIC = r.public_names || [];
+    webOff = r.web_when_locked === "off"; syncState();
     const dev = r.local_host && `«${r.local_host.split(".")[0]}»`;  // rogers-mac-mini.tail….ts.net -> «rogers-mac-mini»
     DEV = dev ? { left: L(`diesen Mac und das Gerät ${dev}`, `this Mac and the device ${dev}`, `ce Mac et l’appareil ${dev}`, `questo Mac e il dispositivo ${dev}`), on: L(`diesem Mac und dem Gerät ${dev}`, `this Mac and the device ${dev}`, `sur ce Mac et l’appareil ${dev}`, `su questo Mac e sul dispositivo ${dev}`), host: dev, full: r.local_host }
               : { left: L("Ihren Mac", "your Mac", "votre Mac", "il suo Mac"), on: L("dem Mac", "your Mac", "sur votre Mac", "sul suo Mac"), host: null, full: null };

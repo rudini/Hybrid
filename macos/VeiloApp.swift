@@ -33,8 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     private var startupLogs: [String] = []
     private var isShuttingDown = false
     private var launchGeneration = 0
-    private var extraDirs: [String] = []
-    private var pendingRuntimeDirs: [String] = []
+    private var pendingDirs: [String] = []  // folders dropped on the Dock icon before the backend was ready
 
     // MARK: - App Lifecycle
 
@@ -50,10 +49,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         guard !folders.isEmpty else { return }
         if let url = backendURL {
             connectFoldersAtRuntime(folders, backendURL: url)
-        } else if backendProcess == nil {
-            extraDirs.append(contentsOf: folders)
         } else {
-            pendingRuntimeDirs.append(contentsOf: folders)
+            // Never as --dir: the backend trusts launch folders unchecked, and a dropped home folder would be connected.
+            pendingDirs.append(contentsOf: folders)
         }
     }
 
@@ -372,14 +370,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                     return
                 }
 
-                let initialDirs = self.extraDirs
                 let proc = Process()
                 proc.executableURL = exe
-                var args = ["--ui", "--no-open", "--no-cwd", "--exit-with-parent"]  // no folder is connected until the user picks one
-                for dir in initialDirs {
-                    args.append(contentsOf: ["--dir", dir])
-                }
-                proc.arguments = args
+                proc.arguments = ["--ui", "--no-open", "--no-cwd", "--exit-with-parent"]  // no folder is connected until the user picks one
 
                 let docs = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents")
                 if FileManager.default.fileExists(atPath: docs.path) {
@@ -449,7 +442,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                 do {
                     self.backendProcess = proc
                     try proc.run()
-                    self.extraDirs.removeAll()  // handed over once: a restart must not reconnect what the user disconnected
                 } catch {
                     self.backendProcess = nil
                     self.showErrorScreen(title: L("Start fehlgeschlagen", "Start failed", "Échec du démarrage", "Avvio non riuscito"), detail: error.localizedDescription)
@@ -472,9 +464,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                 self.backendURL = url
                 self.backendPort = url.port
                 self.webView.load(URLRequest(url: url))
-                if !self.pendingRuntimeDirs.isEmpty {
-                    let dirs = self.pendingRuntimeDirs
-                    self.pendingRuntimeDirs.removeAll()
+                if !self.pendingDirs.isEmpty {
+                    let dirs = self.pendingDirs
+                    self.pendingDirs.removeAll()  // handed over once: a restart must not reconnect what the user disconnected
                     self.connectFoldersAtRuntime(dirs, backendURL: url)
                 }
                 return

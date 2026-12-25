@@ -1,6 +1,8 @@
 """Run: uv run python tests/test_ui.py  (no model, no cloud: the cloud CLI is replaced by sh)"""
 import json
 import re
+import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -14,6 +16,9 @@ import os
 
 from veilo import app, core, history, i18n, ui, version
 from veilo.core import Pseudonyms
+from veilo.messages import SERVER_MESSAGES
+
+app.missing_cloud_cli = lambda cfg: ""  # the cloud is a stand-in here: no real CLI needed
 
 assert ui.allowed("127.0.0.1:5000", 5000, "tok", "tok")
 assert not ui.allowed("evil.example:5000", 5000, "tok", "tok")  # DNS rebinding
@@ -581,6 +586,11 @@ for cl, off in (("codex", 'web_search="disabled"'), ("opencode", '"websearch": "
     assert off not in _cmd_text(True), cl
     lk.touch()
     assert off in _cmd_text(False), cl
+    assert app.web_when_locked(cfg_l) == "off", cl  # what the UIs say about the lock is what the command does
+for strict_l, web_l, says_l in ((False, "WebSearch", "search"), (True, "", "off")):
+    cfg_l = {**core.DEFAULTS, "cloud": "claude", "strict_privacy": strict_l}
+    cmd_l = app.cloud_command(cfg_l, "q", "http://127.0.0.1:9/mcp", wd_lock, "sess1", False, lk)
+    assert cmd_l[cmd_l.index("--tools") + 1] == web_l and app.web_when_locked(cfg_l) == says_l, cmd_l
 
 # a cloud CLI that is not installed blocks only a switch to it, not every other setting
 with tempfile.TemporaryDirectory() as td_nb:
@@ -710,8 +720,26 @@ for lang in ("de", "fr", "it"):
 for lang in i18n.LANGS:  # the language select offers each language
     assert f'<option value="{lang}"' in PAGE_HTML, lang
 # server messages are translated per language: every SRV entry has en, fr and it
-_srv = _js[_js.index("const SRV = ["):_js.index("const srv = ")]
-assert _srv.count("[/^") > 80 and "TYPE_FR" in _js and "TOOL_IT" in _js
+assert "__SRV__" in _js and "__SRV__" not in ui.PAGE and "TYPE_FR" in _js and "TOOL_IT" in _js
+assert len(SERVER_MESSAGES) > 100
+for _rx, *_texts in SERVER_MESSAGES:
+    _groups = re.compile(_rx).groups
+    assert _rx.startswith("^") and _rx.endswith("$") and len(_texts) == 3 and all(_texts), _rx
+    for _t in _texts:  # each language names the same groups, and only ones the pattern has
+        _used = set(re.findall(r"\$~?(\d)", _t))
+        assert all(int(k) <= _groups for k in _used) and _used == set(re.findall(r"\$~?(\d)", _texts[0])), (_rx, _t)
+# the page and the terminal translate alike (same table, once run by JavaScript, once by Python)
+if shutil.which("node"):
+    _msgs = ["Hinweis: a.pdf: Bilddatei zu gross (60 MB)", "claude beendet mit Code -9: $1", "Ihre Frage", "ganz neu",
+             "RuntimeError: Das eingebaute Modell läuft nicht mehr: bitte Veilo neu starten.",
+             "2 weitere Stellen von Ihnen ersetzt: Text aus b.txt"]
+    _pjs = ui.PAGE[ui.PAGE.index("const SRV = "):]
+    _pjs = _pjs[:_pjs.index("\n};\n") + 4]
+    for _lang in i18n.LANGS:
+        _out = subprocess.run(["node", "-e", f"const LANG = {json.dumps(_lang)};\n{_pjs}\n"
+                               f"console.log(JSON.stringify({json.dumps(_msgs)}.map(srv)))"],
+                              capture_output=True, text=True, check=True).stdout
+        assert json.loads(_out) == [i18n.server_message(m, _lang) for m in _msgs], (_lang, _out)
 
 # clearing the audit log leaves one entry saying so
 app.clear_audit()
@@ -759,4 +787,10 @@ class _G:
         return self.spans, ""
 assert app.name_spans(_G([(0, 11, "private_person")]), "Moretti.txt") == [(0, 7, "private_person")]
 assert app.name_spans(_G([(0, 16, "other_pii")]), "756.9217.0769.85") == [(0, 16, "other_pii")]
+# Veilo.app hands folders dropped on its icon to /folders, which checks them: --dir is trusted unchecked, so a home
+# folder dropped while the app was closed would be connected (source check only, no Mac needed)
+_swift = (Path(ui.__file__).parents[1] / "macos/VeiloApp.swift").read_text(encoding="utf-8")
+assert '"--dir"' not in _swift and '"--no-cwd"' in _swift
+assert _swift.count("pendingDirs.append(contentsOf: folders)") == 1 and "connectFoldersAtRuntime(dirs, backendURL: url)" in _swift
+
 print("ok")

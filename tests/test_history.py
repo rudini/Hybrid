@@ -8,6 +8,8 @@ from veilo import app, history
 from veilo.core import load_config, regex_spans
 from veilo.runner import SessionRunner
 
+app.missing_cloud_cli = lambda cfg: ""  # the cloud is a stand-in here: no real CLI needed
+
 
 class RegexOnlyGate:
     def scan(self, text: str):

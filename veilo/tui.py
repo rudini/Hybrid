@@ -381,7 +381,7 @@ def _format_log_line(msg: str, lang: str = "de", remote_host: str | None = None)
         return t
     if clean.startswith("lokales Ergebnis zurückgehalten"):
         t.append(i18n.tr(lang, "badge_withheld"), style="bold #FF9478 on #3A1A12")
-        t.append(f" {clean}", style="dim")
+        t.append(f" {i18n.server_message(clean, lang)}", style="dim")
         return t
     if m := re.match(r"lokales Ergebnis an Cloud \((\d+) Stellen ersetzt\)", clean):
         n = int(m.group(1))
@@ -392,7 +392,7 @@ def _format_log_line(msg: str, lang: str = "de", remote_host: str | None = None)
     if clean.startswith("Webseiten-Abruf für dieses Gespräch gesperrt"):
         t.append(i18n.tr(lang, "log_webfetch_locked"), style="dim")
         return t
-    if clean.startswith("Privat-Modus:"):
+    if clean.startswith(("Nur lokal: nur das lokale Modell", "Privat-Modus:")):
         if remote_host:
             t.append(i18n.tr(lang, "badge_private"), style="bold #FFE84D on #3A3410")
             desc = i18n.tr(lang, "log_private_remote", host=remote_host)
@@ -414,7 +414,7 @@ def _format_log_line(msg: str, lang: str = "de", remote_host: str | None = None)
         t.append(txt, style="dim")
         return t
     if clean.startswith("Hinweis:"):
-        rest = clean.removeprefix("Hinweis:").strip()
+        rest = i18n.server_message(clean.removeprefix("Hinweis:").strip(), lang)
         badge = i18n.tr(lang, "badge_note")
         t.append(badge, style="bold #FFE84D on #3A3410")
         t.append(f" {rest}", style="dim")
@@ -422,15 +422,15 @@ def _format_log_line(msg: str, lang: str = "de", remote_host: str | None = None)
     if "local model not reachable" in clean:
         t.append(i18n.tr(lang, "badge_local_offline"), style="bold #FF9478 on #3A1A12")
         if "eingebaute Modell" in clean:
-            detail = clean.split("local model not reachable:", 1)[-1].strip()
+            detail = i18n.server_message(clean, lang).split(":", 1)[-1].strip()
             t.append(f" {detail}", style="dim")
         else:
             t.append(i18n.tr(lang, "log_local_offline_desc"), style="dim")
         return t
     if clean.startswith("Tool-Fehler"):
-        t.append(clean, style="red")
+        t.append(i18n.server_message(clean, lang), style="red")
         return t
-    t.append(clean, style="dim")
+    t.append(i18n.server_message(clean, lang), style="dim")
     return t
 
 
@@ -620,7 +620,17 @@ class TuiApp:
 
     def _ask(self, prompt: str) -> str:
         """One line from the user (a method, so tests can answer for them)."""
-        return self.console.input(prompt)
+        # run_turn only notes Ctrl+C in a flag, which nothing reads while this waits for a line: interrupt it here
+        on_main = threading.current_thread() is threading.main_thread()  # only the main thread may set it
+        prev = signal.signal(signal.SIGINT, signal.default_int_handler) if on_main else None
+        try:
+            return self.console.input(prompt)
+        except KeyboardInterrupt:
+            self.console.print()  # the terminal shows ^C: go on in a new line
+            raise
+        finally:
+            if on_main:
+                signal.signal(signal.SIGINT, prev)
 
     @staticmethod
     def _extra_rx(term: str) -> re.Pattern:
@@ -638,14 +648,15 @@ class TuiApp:
             body.append_text(Text.from_markup(self.t("review_more", n=len(text) - len(shown)), style="dim"))
         return body
 
-    def _handle_review(self, ev: dict) -> None:
-        """review_outgoing: show a text before it goes to the cloud; the user sends it, replaces more, or keeps it back."""
+    def _handle_review(self, ev: dict) -> bool:
+        """review_outgoing: show a text before it goes to the cloud; the user sends it, replaces more, or keeps it back.
+        True when Ctrl+C asked to stop the whole turn (the text is kept back then too)."""
         rid, text = str(ev.get("id") or ""), _safe(ev.get("text") or "")
         label = _safe(ev.get("label") or "")
         label = i18n.review_label(label, self.lang)
         values = ev.get("values") or {}
         extra: dict[str, bool] = {}  # term -> also into private_terms
-        full, action, stop_asking = False, "withhold", False
+        full, action, stop_asking, stop_turn = False, "withhold", False, False
         while True:
             parts: list = [Text(self.t("review_sub", label=label, chars=len(text), n=ev.get("replaced") or 0), style="dim"),
                            Text(""), self._review_body(text, extra, full), Text("")]
@@ -668,8 +679,9 @@ class TuiApp:
             while True:
                 try:
                     choice = self._ask(self.t("review_prompt")).strip().lower()
-                except (EOFError, KeyboardInterrupt):
+                except (EOFError, KeyboardInterrupt) as exc:
                     choice = "n"  # no clear yes: it stays here
+                    stop_turn = isinstance(exc, KeyboardInterrupt)
                 if choice in ("s", "a", "n", "e", "v"):
                     break
                 self.console.print(self.t("review_choose"))
@@ -719,6 +731,7 @@ class TuiApp:
                                else self.t("review_sent", label=_esc(label)))
         else:
             self.console.print(self.t("review_withheld", label=_esc(label)))
+        return stop_turn
 
     def run_turn(self, prompt: str) -> None:
         """Execute one turn via SessionRunner and stream tools, local AI, privacy and cloud answer."""
@@ -918,7 +931,9 @@ class TuiApp:
                                       border_style=WARN, box=box.ROUNDED, expand=False)
                             )
                         else:
-                            if "local model not reachable" in msg:
+                            offline = "local model not reachable" in msg
+                            msg = i18n.server_message(msg, self.lang)
+                            if offline:
                                 msg = self.t("local_offline_panel", msg=msg)
                             elif ev.get("quota"):
                                 msg = self.t("quota_hint") + "\n\n" + msg
@@ -932,7 +947,8 @@ class TuiApp:
                         flush_live()
                         esc.suspend()  # the user types an answer: echo and Enter as usual
                         try:
-                            self._handle_review(ev)
+                            if self._handle_review(ev):
+                                ctrl_c.set()  # like Ctrl+C at any other moment of the turn
                         finally:
                             esc.resume()
                         resume_status()
@@ -1010,7 +1026,7 @@ class TuiApp:
         if remote:
             parts.append(f"[#B45F06]{self.t('footer_remote_local', host=_esc(remote))}[/]")
         if self.fetch_locked:
-            parts.append(f"[dim]{self.t('footer_fetch_locked')}[/]")
+            parts.append(f"[dim]{self.t('footer_web_off' if app.web_when_locked(self.cfg) == 'off' else 'footer_fetch_locked')}[/]")
         if was_stopped:
             parts.append(f"[dim]{self.t('footer_aborted')}[/]")
         parts.append("[dim]· [bold]/privacy[/] · [bold]/outbox[/][/]")
@@ -1055,7 +1071,7 @@ class TuiApp:
                     ui.apply_settings(self.cfg, {"language": new_lang})
                     self.console.print(self.t("lang_saved"))
                 except (ValueError, OSError) as exc:
-                    self.console.print(Text(f"{_safe(exc)}\n", style="red"))
+                    self.console.print(Text(f"{_safe(i18n.server_message(str(exc), self.lang))}\n", style="red"))
             else:
                 self.console.print(self.t("lang_set"))
             return True
@@ -1161,10 +1177,11 @@ class TuiApp:
                 Text(self.t("status_strict_on") if self.cfg.get("strict_privacy") else self.t("status_strict_off"),
                      style=SAFE if self.cfg.get("strict_privacy") else "dim"),
             )
-            if cloud_name == "codex":
+            if self.fetch_locked:
+                off = app.web_when_locked(self.cfg) == "off"
+                fl_txt, fl_style = self.t("status_web_off" if off else "status_fetchlock_on"), SAFE
+            elif cloud_name == "codex" and not self.cfg.get("strict_privacy"):
                 fl_txt, fl_style = self.t("status_fetchlock_codex"), WARN
-            elif self.fetch_locked:
-                fl_txt, fl_style = self.t("status_fetchlock_on"), SAFE
             else:
                 fl_txt, fl_style = self.t("status_fetchlock_off"), "dim"
             tbl.add_row(Text(self.t("status_fetchlock")), Text(fl_txt, style=fl_style))
@@ -1242,7 +1259,7 @@ class TuiApp:
                     Text(_safe(tok)),
                     Text(_token_category(str(tok), self.lang)),
                     Text(_safe(val), style=MARK_STYLE),
-                    Text(_safe(src or "—")),
+                    Text(_safe(i18n.server_message(src, self.lang) if src else "—")),
                     Text(self.t("privacy_sent") if was_sent else self.t("privacy_local_only")),
                 )
             self.console.print(
@@ -1267,7 +1284,7 @@ class TuiApp:
                     self.console.print(self.t("outbox_empty"))
                 return True
             for i, item in enumerate(self.last_outbox, 1):
-                label = _esc(item.get("label", "Transfer"))
+                label = _esc(i18n.review_label(str(item.get("label") or "Transfer"), self.lang))
                 replaced = int(item.get("replaced") or 0)
                 raw_text = str(item.get("text") or "")
                 total_len = len(raw_text)
@@ -1433,13 +1450,7 @@ class TuiApp:
                 self.runner.reset_session()
                 self.conv_id = data["id"]
                 is_private_conv = bool(data.get("local_only"))
-                has_shareable = any(
-                    not t.get("local_only")
-                    and t.get("cloud") == self.cfg.get("cloud")
-                    and t.get("model", "") == str(self.cfg.get("cloud_model") or "")
-                    for t in data.get("turns", [])
-                )
-                self.fetch_locked = has_shareable and self.cfg.get("cloud") != "codex"
+                self.fetch_locked = history.fetch_locked(data, self.cfg)
                 self.detected_cloud_model = ""
                 self.last_privacy = []
                 self.last_outbox = []
@@ -1531,7 +1542,7 @@ class TuiApp:
                     self.session.roots.append(p)
                 self.console.print(Text(self.t("add_done", path=_safe(p)), style=SAFE))
             except (ValueError, OSError) as exc:
-                self.console.print(Text(f"{_safe(exc)}\n", style="red"))
+                self.console.print(Text(f"{_safe(i18n.server_message(str(exc), self.lang))}\n", style="red"))
             return True
 
         if cmd == "/remove":
@@ -1810,8 +1821,9 @@ class TuiApp:
             folders_txt = self.t("tb_folders", n=len(self.session.roots))
             strict_plain = f" · {self.t('tb_strict')}" if self.cfg.get("strict_privacy") else ""
             strict_tag = f" · <style fg='#5FD497'>{html.escape(self.t('tb_strict'))}</style>" if self.cfg.get("strict_privacy") else ""
-            fl_plain = " · 🔒 WebFetch" if self.fetch_locked else ""
-            fl_tag = " · <style fg='#FFE84D'>🔒 WebFetch</style>" if self.fetch_locked else ""
+            fl_name = "Web" if app.web_when_locked(self.cfg) == "off" else "WebFetch"
+            fl_plain = f" · 🔒 {fl_name}" if self.fetch_locked else ""
+            fl_tag = f" · <style fg='#FFE84D'>🔒 {fl_name}</style>" if self.fetch_locked else ""
             keys_txt = self.t("tb_keys")
 
             # Fit to terminal width (accounting for wide emoji like 🔒) so the toolbar never wraps on 80-col terminals.

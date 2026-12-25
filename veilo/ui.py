@@ -5,9 +5,12 @@ import hmac
 import html
 import json
 import os
+import queue
 import re
 import secrets
+import select
 import shutil
+import socket
 import socketserver
 import subprocess
 import sys
@@ -21,9 +24,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import app, core, history, i18n, version
+from .messages import SERVER_MESSAGES
 from .runner import SessionRunner
 
-PAGE = Path(__file__).with_name("ui.html").read_text("utf-8")
+PAGE = Path(__file__).with_name("ui.html").read_text("utf-8").replace(
+    "__SRV__", json.dumps(SERVER_MESSAGES, ensure_ascii=False).replace("<", "\\u003c"))
 MAX_UPLOAD = 50 * 1024 * 1024
 CONV_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 AUDIT_SHOWN = 300
@@ -458,6 +463,14 @@ def open_window(url: str, private_dir: Path) -> None:
         webbrowser.open(page.as_uri())
 
 
+def _client_gone(conn: socket.socket) -> bool:
+    """True when the page closed its connection (tab closed, page reloaded)."""
+    try:
+        return bool(select.select([conn], [], [], 0)[0]) and conn.recv(1, socket.MSG_PEEK) == b""
+    except (OSError, ValueError):
+        return True
+
+
 class _LoopbackServer(ThreadingHTTPServer):
     def server_bind(self) -> None:
         # HTTPServer.server_bind looks up socket.getfqdn(host): a reverse DNS query that takes seconds on
@@ -532,7 +545,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                 data = history.load_conversation(conv_id)
                 if data is None:
                     return self.send_error(404)
-                return self._json(data)
+                return self._json(data | {"fetch_locked": history.fetch_locked(data, cfg)})
             if path == "/local/status":  # the built-in model: which one fits this Mac, and how far download and load are
                 from . import localmodel
 
@@ -577,6 +590,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                                    "public_names": list(cfg.get("public_names") or []),
                                    # standing rules the user must see before a file goes out, not after
                                    "strict": bool(cfg.get("strict_privacy")),
+                                   "web_when_locked": app.web_when_locked(cfg),
                                    "upload_anyway": len(cfg.get("upload_anyway") or []),
                                    "save_history": bool(cfg.get("save_history", False))})
             nonce = secrets.token_urlsafe(16)
@@ -848,13 +862,25 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             alive = True
-            while (ev := q.get()) is not None:
+            while True:
+                try:
+                    ev = q.get(timeout=1)
+                except queue.Empty:  # quiet, e.g. a text waits for approval: a closed page only shows on the socket
+                    if alive and _client_gone(self.connection):
+                        alive = False
+                        runner.withhold_reviews()
+                    continue
+                if ev is None:
+                    break
+                if not alive and ev["type"] == "review":  # nobody sees the card any more: keep the text back
+                    runner.answer_review(ev["id"], {"action": "withhold"})
                 if alive:
                     try:
                         self.wfile.write((json.dumps(ev, ensure_ascii=False) + "\n").encode())
                         self.wfile.flush()
                     except OSError:  # tab closed: let the cloud run finish so the session stays consistent
                         alive = False
+                        runner.withhold_reviews()
             if alive:  # the turn is over: a stream that ends without this line was cut off (Veilo stopped or crashed)
                 try:
                     self.wfile.write(b'{"type": "end"}\n')

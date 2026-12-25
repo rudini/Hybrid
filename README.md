@@ -52,8 +52,9 @@ keep it); there you type the passage to replace.
   stay readable.
 - If the local model runs on another device, that device reads your files unredacted. The audit log then also
   lists every file it read.
-- Codex does not stop opening web pages once file contents are in the conversation. Claude and Antigravity do;
-  OpenCode never opens web pages.
+- Once file contents are in the conversation, Claude and Antigravity open no more web pages. Codex still can within
+  the same answer; from the next question on, Codex and OpenCode have no web access at all. OpenCode never opens web
+  pages.
 
 For payroll, health and tax data or client names, use Local only.
 

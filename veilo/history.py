@@ -148,6 +148,20 @@ def load_conversation(conv_id: str) -> dict | None:
         return data
 
 
+def shareable_turns(data: dict, cfg: dict) -> list[dict]:
+    """The saved turns that go back to the configured cloud AI as context when this conversation continues.
+    Private-mode turns never go to a cloud, and neither does what an earlier turn sent to another cloud."""
+    return [t for t in data.get("turns", [])
+            if not t.get("local_only") and t.get("cloud") == cfg.get("cloud")
+            and t.get("model", "") == str(cfg.get("cloud_model") or "")]
+
+
+def fetch_locked(data: dict, cfg: dict) -> bool:
+    """True when continuing this conversation limits the web for the cloud AI (app.web_when_locked): the saved
+    answers it gets may hold file contents."""
+    return bool(shareable_turns(data, cfg))
+
+
 def list_conversations(limit: int = MAX_CONVERSATIONS, max_age_days: int | None = None) -> list[dict]:
     """Return metadata for saved conversations, newest first (pruning expired conversations if max_age_days is set)."""
     with _LOCK:

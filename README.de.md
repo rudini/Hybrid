@@ -53,8 +53,9 @@ Text senden oder zurückhalten. Ein Text, den niemand innert 25 Minuten freigibt
   bleiben lesbar.
 - Läuft das lokale Modell auf einem anderen Gerät, liest dieses Ihre Dateien ungeschwärzt. Das Protokoll führt
   dann auch jede gelesene Datei auf.
-- Codex hat keine Sperre für Webseiten, sobald Dateiinhalte im Gespräch sind. Claude und Antigravity öffnen dann
-  keine Webseiten mehr, OpenCode öffnet nie welche.
+- Sobald Dateiinhalte im Gespräch sind, öffnen Claude und Antigravity keine Webseiten mehr. Codex kann das in
+  derselben Antwort noch; ab der nächsten Frage ist das Web bei Codex und OpenCode ganz gesperrt. OpenCode öffnet
+  nie Webseiten.
 
 Für Lohn-, Gesundheits- und Steuerdaten oder Namen von Mandanten: «Nur lokal» verwenden.
 

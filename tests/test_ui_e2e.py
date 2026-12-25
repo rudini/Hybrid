@@ -15,6 +15,8 @@ import socket
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -95,6 +97,29 @@ def _launch_browser(p):
         except Exception:
             continue
     raise RuntimeError("No Chromium or Chrome browser available for Playwright E2E tests.")
+
+
+def requests_busy(base_url: str) -> bool:
+    """Whether a turn runs: clearing the audit log is refused then (409)."""
+    req = urllib.request.Request(base_url.replace("/?", "/audit/clear?"), data=b"{}", method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=5):
+            return False
+    except urllib.error.HTTPError as exc:
+        assert exc.code == 409, exc
+        return True
+
+
+def wait_until_free(base_url: str, seconds: float = 8) -> bool:
+    """True once no turn runs. One free answer counts: the check itself holds the lock for a moment, so a second
+    one right after it could be refused."""
+    end = time.time() + seconds
+    while time.time() < end:
+        if not requests_busy(base_url):
+            return True
+        time.sleep(0.2)
+    return False
 
 
 def run_e2e() -> None:
@@ -367,6 +392,149 @@ def run_e2e() -> None:
                 assert "quota is used up" in turn3.inner_text(), turn3.inner_text()
                 raw = turn3.locator(".alert").text_content()
                 assert "Free usage limit reached" in raw and "\x1b" not in raw and "[91m" not in raw, raw
+
+                # 9. The card never takes the focus to "Send", and not at all from someone who is typing
+                page.click("#new")
+                page.wait_for_function("() => !document.querySelector('#thread .turn')", timeout=5000)
+                page.fill("#q", "Plan by Urs Tanner")
+                page.keyboard.press("Enter")
+                card4 = page.locator("#thread .turn .review").first
+                card4.wait_for(state="visible", timeout=10000)
+                assert page.evaluate("() => document.activeElement.classList.contains('review')")
+                page.keyboard.press("Space")
+                page.keyboard.press("Enter")
+                page.wait_for_timeout(300)
+                assert "decided" not in card4.get_attribute("class"), "a key press released the text"
+                card4.locator("[data-withhold]").click()
+                page.wait_for_function("() => !document.getElementById('send')?.classList.contains('stop')", timeout=10000)
+                review_hook = session.review_hook
+                session.review_hook = lambda item: time.sleep(1) or review_hook(item)  # the card comes while they type
+                page.fill("#q", "Another plan by Urs Tanner")
+                page.keyboard.press("Enter")
+                page.keyboard.type("and then")
+                card5 = page.locator("#thread .turn").nth(1).locator(".review")
+                card5.wait_for(state="visible", timeout=10000)
+                page.keyboard.type(" what else")
+                assert page.input_value("#q") == "and then what else"
+                assert "decided" not in card5.get_attribute("class")
+                session.review_hook = review_hook
+
+                # 10. Reload with the card open: the text is kept back and Veilo is free again
+                assert not session.outbox
+                page.reload()
+                assert wait_until_free(base_url), "still busy after the page with the card was reloaded"
+                assert not session.outbox, session.outbox
+
+                # the reloaded page asked for a clean start while the old question was still ending: refused (409), as intended
+                page.wait_for_function("() => document.getElementById('localtxt')?.textContent?.includes('ready')", timeout=5000)
+                assert all("409" in e for e in console_errors) and len(console_errors) <= 1, console_errors
+                console_errors.clear()
+
+                # 11. A question of another window can be stopped from the busy notice
+                page.wait_for_function("() => document.getElementById('q')")
+                page.fill("#q", "Plan by Urs Tanner")
+                page.click("#send")
+                page.locator("#thread .turn .review").first.wait_for(state="visible", timeout=10000)
+                other = context.new_page()  # its 409 is expected, so this page's console is not checked
+                other.goto(base_url)
+                other.fill("#q", "Second window")
+                other.click("#send")
+                other.locator("[data-stoprunning]").click(timeout=10000)
+                other.wait_for_function("() => document.querySelector('#thread .notice').textContent.includes('question stopped')", timeout=5000)
+                page.wait_for_function("() => !document.getElementById('send')?.classList.contains('stop')", timeout=10000)
+                assert "Not sent" in page.locator("#thread .turn .review").first.inner_text()
+                other.locator("#thread .notice .retry").first.click()
+                other.locator("#thread .turn").nth(1).locator(".review").wait_for(state="visible", timeout=10000)
+                other.close()
+                page.reload()
+                page.wait_for_function("() => document.getElementById('localtxt')?.textContent?.includes('ready')", timeout=10000)
+                assert wait_until_free(base_url), "still busy after the window with the card was closed"
+
+                # 12. A reopened conversation shows the web lock its next question really gets
+                for n, turn_cloud in enumerate(("claude", "codex"), 1):
+                    history.save_turn(f"weblock-0000000{n}", f"Lock {turn_cloud}", "Answer", cloud=turn_cloud)
+                for cloud, strict, opened, lock in (("claude", False, "claude", "search only"), ("claude", False, "codex", ""),
+                                                    ("claude", True, "claude", "off"), ("codex", False, "codex", "off"),
+                                                    ("codex", False, "claude", "")):
+                    cfg.update(cloud=cloud, strict_privacy=strict)
+                    page.evaluate(f"async () => {{ await loadInfo(); await openConversation('weblock-0000000{1 if opened == 'claude' else 2}'); }}")
+                    shown = page.evaluate("() => { const w = document.getElementById('webtool');"
+                                          " return w.classList.contains('fetchoff') ? [w.dataset.off, w.title] : ['', w.title]; }")
+                    assert shown[0] == (f"Web: {lock}" if lock else ""), (cloud, strict, opened, shown)
+                    assert ("web search and web pages are locked" in shown[1]) == (lock == "off"), shown
+                cfg.update(cloud="claude", strict_privacy=False)
+                console_errors[:] = [e for e in console_errors if "409" not in e]  # the reload above met a running question
+
+                # 13. The whole approval by keyboard: read the real values, type what else to replace, send; focus is never lost
+                page.click("#new")
+                page.wait_for_function("() => !document.querySelector('#thread .turn')", timeout=5000)
+                page.fill("#q", "What does Urs Tanner plan for Projekt Adler?")
+                page.keyboard.press("Enter")
+                card6 = page.locator("#thread .turn .review").first
+                card6.wait_for(state="visible", timeout=10000)
+                focus = lambda: page.evaluate("() => { const a = document.activeElement; return a.id || a.getAttribute('aria-label') || a.className || a.tagName; }")
+
+                def tab_to(selector: str) -> None:
+                    for _ in range(12):
+                        page.keyboard.press("Tab")
+                        if page.evaluate("(s) => document.activeElement.matches(s)", selector):
+                            return
+                    raise AssertionError(f"{selector} not reached by Tab, focus on {focus()}")
+
+                tab_to(".review .vals summary")
+                assert "Urs Tanner" not in card6.inner_text()
+                page.keyboard.press("Enter")
+                assert "[PERSON_1] = Urs Tanner" in card6.locator(".vals").inner_text()
+                tab_to(".review .addrow input")
+                for typed, says in (("Nicht da", "not in the text"), ("PERSON_1", "already replaced")):
+                    page.keyboard.type(typed)
+                    page.keyboard.press("Enter")
+                    assert says in card6.locator(".addmsg").inner_text(), card6.inner_text()
+                    page.keyboard.press("ControlOrMeta+a")
+                page.keyboard.type("projekt  adler")
+                page.keyboard.press("Enter")
+                assert card6.locator(".sent mark.add").inner_text() == "Projekt Adler" and card6.locator(".addmsg").inner_text() == ""
+                assert page.evaluate("() => document.activeElement.matches('.addrow input') && !document.activeElement.value")
+                assert "decided" not in card6.get_attribute("class"), "Enter in the field must not send"
+                page.set_viewport_size({"width": 375, "height": 700})
+                assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"), "the card is too wide"
+                page.screenshot(path=os.environ.get("REVIEW_SHOT") or str(tmp_path / "review-keys.png"))
+                page.set_viewport_size({"width": 1280, "height": 800})
+                tab_to(".review .xchip .chipx")
+                page.keyboard.press("Enter")
+                assert card6.locator("mark.add").count() == 0 and page.evaluate("() => document.activeElement.matches('.addrow input')")
+                page.keyboard.type("Projekt Adler")
+                page.keyboard.press("Enter")
+                tab_to(".review [data-send]")
+                page.keyboard.press("Enter")
+                # on the card, or in the question field once the answer is there; never lost
+                page.wait_for_function("() => document.activeElement.matches('.review.decided, #q')", timeout=5000)
+                page.wait_for_function("() => !document.getElementById('send')?.classList.contains('stop')", timeout=10000)
+                assert "Projekt Adler" not in session.outbox[0]["text"] and "[PII_" in session.outbox[0]["text"], session.outbox
+
+                # 14. Lists that are made anew keep the keyboard focus: folders, saved conversations
+                page.focus("#foldersbtn")
+                page.keyboard.press("Enter")
+                page.wait_for_function("() => document.activeElement.matches('#fgrid button')", timeout=5000)
+                tile = page.evaluate("() => { const b = document.querySelector('#fgrid button.on'); b.focus(); return b.title; }")
+                for pressed in ("false", "true"):
+                    page.evaluate("() => { window.tileBefore = document.activeElement; }")
+                    page.keyboard.press("Enter")
+                    page.wait_for_function("() => !window.tileBefore.isConnected", timeout=5000)
+                    now = page.evaluate("() => [document.activeElement.title, document.activeElement.getAttribute('aria-pressed'), document.activeElement.id]")
+                    assert now[:2] == [tile, pressed], (now, tile, pressed)
+                page.click("#foldersbtn")
+                page.on("dialog", lambda d: d.accept())
+                page.wait_for_function("() => document.querySelectorAll('#history .hrow').length > 2", timeout=5000)
+                left = page.locator("#history .hrow").count()
+                second = page.locator("#history .hrow").nth(1).get_attribute("data-id")
+                page.locator("#history .hdel").first.focus()  # not the open conversation: that one moves on to the question field
+                if page.locator("#history .hrow").first.get_attribute("class") == "hrow active":
+                    page.locator("#history .hdel").nth(1).focus()
+                    second = page.locator("#history .hrow").nth(2).get_attribute("data-id")
+                page.keyboard.press("Enter")
+                page.wait_for_function(f"() => document.querySelectorAll('#history .hrow').length === {left - 1}", timeout=5000)
+                assert page.evaluate("() => [document.activeElement.className.split(' ')[0], document.activeElement.closest('.hrow')?.dataset.id]") == ["hopen", second]
 
                 assert not page_errors, f"Uncaught page errors: {page_errors}"
                 assert not console_errors, f"Console errors: {console_errors}"

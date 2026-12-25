@@ -31,7 +31,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import gate as gate_mod
+from . import gate as gate_mod, i18n
 from .agy_hook import VEILO_TOOLS
 from .migrate import migrate as migrate_legacy
 from .core import (CONFIG_PATH, HARD_LABELS, Pseudonyms, _write_private_file, check_local_url, encoded_spans, known_firm,
@@ -465,9 +465,12 @@ say_hook = None  # set by the UI/TUI to mirror status lines
 say_quiet = False  # set by the TUI so say() does not double-print to stderr over Rich Live
 
 
+say_lang = "de"  # language of the lines say() prints; say_hook always gets the German original
+
+
 def say(msg: str) -> None:
     if not say_quiet:
-        print(f"  {sanitize_terminal(msg)}", file=sys.stderr, flush=True)
+        print(f"  {sanitize_terminal(i18n.server_message(msg, say_lang))}", file=sys.stderr, flush=True)
     if say_hook:
         say_hook(msg)
 
@@ -503,21 +506,22 @@ class GateProgress:
         self.last = key
         if phase == "load":
             if self.tty:
-                self._line(f"{self.what} wird geladen …", end=True)
+                self._line(i18n.server_message(f"{self.what} wird geladen …", say_lang), end=True)
             elif self.machine_lines:
                 print("veilo progress: load", file=self.stream, flush=True)
             else:
-                print(f"  {self.what} wird geladen …", file=self.stream, flush=True)
+                print("  " + i18n.server_message(f"{self.what} wird geladen …", say_lang), file=self.stream, flush=True)
             return
         pct, done_gb, total_gb = key[1], done / 1e9, total / 1e9
         if self.tty:
             fill = self.WIDTH * pct // 100
             bar = "█" * fill + "░" * (self.WIDTH - fill)
-            self._line(f"{self.what} wird heruntergeladen  {bar} {pct:3d} %  ({done_gb:.1f} von {total_gb:.1f} GB)")
+            self._line(i18n.server_message(
+                f"{self.what} wird heruntergeladen  {bar} {pct:3d} %  ({done_gb:.1f} von {total_gb:.1f} GB)", say_lang))
         elif self.machine_lines:
             print(f"veilo progress: {pct} {done_gb:.2f} {total_gb:.2f}", file=self.stream, flush=True)
         elif started:
-            print(f"  {self.what} wird heruntergeladen ({total_gb:.1f} GB) …", file=self.stream, flush=True)
+            print("  " + i18n.server_message(f"{self.what} wird heruntergeladen ({total_gb:.1f} GB) …", say_lang), file=self.stream, flush=True)
 
     def finish(self) -> None:
         """End a bar left open, so the next line does not start inside it."""
@@ -1779,7 +1783,7 @@ class Session:
         if self.fetch_lock and not self.fetch_lock.exists():
             self.fetch_lock.parent.mkdir(parents=True, exist_ok=True)
             self.fetch_lock.touch()
-            if self.cfg.get("cloud") != "codex":  # the Codex adapter has no such lock: do not claim one
+            if self.cfg.get("cloud") != "codex":  # Codex can still open pages in this answer: do not claim otherwise
                 say("Webseiten-Abruf für dieses Gespräch gesperrt: Dateiinhalte gingen an die Cloud")
 
     def audit(self, tool: str, paths: list[str], chars_out: int, redacted: int, host: str | None = None) -> None:
@@ -2670,7 +2674,10 @@ class Session:
                     return summary
             except Exception:
                 pass
-        notice = "[Das lokale Modell hat das Schrittlimit erreicht, bevor alle Dateien vollständig geprüft wurden.]"
+        notice = i18n.server_message(
+            "Das lokale Modell hat das Schrittlimit erreicht, bevor alle Dateien vollständig geprüft wurden.",
+            self.cfg.get("language"))
+        notice = f"[{notice}]"
         if not self.cancel_event.is_set():
             emit_notice = _step_delta()
             if emit_notice is not None:
@@ -2869,6 +2876,18 @@ def serve(session: Session, token: str) -> str:
             raise RuntimeError(f"MCP server failed to start on 127.0.0.1:{port}")
         time.sleep(0.05)
     return f"http://127.0.0.1:{port}/mcp"
+
+
+def web_when_locked(cfg: dict) -> str:
+    """What cloud_command leaves of the web once file contents are in the conversation: "search" (no web pages) or
+    "off". Codex and OpenCode lose the search too, from the next question on; strict mode turns it off for all."""
+    return "off" if cfg.get("strict_privacy") or cfg.get("cloud") in ("codex", "opencode") else "search"
+
+
+def missing_cloud_cli(cfg: dict) -> str:
+    """The program of the chosen cloud AI when it is not installed on this Mac, else ""."""
+    binary = CLOUD_BINARY.get(str(cfg.get("cloud") or ""), "")
+    return binary if binary and not shutil.which(binary) else ""
 
 
 def cloud_command(cfg: dict, prompt: str, url: str, workdir: str, session_id: str, first: bool,
@@ -3543,6 +3562,8 @@ def main() -> None:
     cfg["cloud_model"] = args.model or cfg["cloud_model"]
     if args.lang:
         cfg["language"] = args.lang
+    global say_lang
+    say_lang = i18n.normalize_lang(cfg.get("language"))
     if args.strict:
         cfg["strict_privacy"] = True
     try:
@@ -3587,8 +3608,9 @@ def main() -> None:
                 "Privacy Gate startet … (beim ersten Start einmaliger Download von ca. 1.2 GB, das dauert einige Minuten)"),
                 on_progress=progress)
         except RuntimeError:  # not the raw English text: the app shows this line to people without a terminal
-            raise SystemExit("Das Privacy Gate konnte nicht gestartet werden. Ohne die Prüfung sendet Veilo nichts. "
-                             f"Details: {gate_mod.HOME / 'gate.log'}") from None
+            raise SystemExit(i18n.server_message(
+                "Das Privacy Gate konnte nicht gestartet werden. Ohne die Prüfung sendet Veilo nichts. "
+                f"Details: {gate_mod.HOME / 'gate.log'}", say_lang)) from None
         finally:
             progress.finish()
         session = Session(cfg, roots, gate)

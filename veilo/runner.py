@@ -176,7 +176,7 @@ class SessionRunner:
             self.session.local_hook = self._prev_local_hook
         if self.review_ui and hasattr(self.session, "review_hook"):
             self.session.review_hook = None
-        self._close_reviews()
+        self.withhold_reviews()
 
     def _review(self, item: dict) -> dict:
         """Called on a tool thread before a text goes to the cloud: show it in the UI and wait for the user.
@@ -214,7 +214,8 @@ class SessionRunner:
         entry["done"].set()
         return True
 
-    def _close_reviews(self) -> None:
+    def withhold_reviews(self) -> None:
+        """Keep back every text that waits for a decision (stop, or nobody is left who could decide)."""
         with self._reviews_lock:
             entries = list(self._reviews.values())
         for entry in entries:
@@ -233,7 +234,7 @@ class SessionRunner:
         if not self.busy.locked():
             return False
         self.state["stopped"] = True  # _on_start terminates a process that starts after this
-        self._close_reviews()  # a text waiting for the user is kept back
+        self.withhold_reviews()  # a text waiting for the user is kept back
         if hasattr(self.session, "cancel"):
             self.session.cancel()
         elif hasattr(self.session, "cancel_event"):
@@ -308,6 +309,12 @@ class SessionRunner:
             self._sink["q"] = None
             self.busy.release()
             raise
+
+    @staticmethod
+    def _not_installed(binary: str) -> dict:
+        return {"type": "error", "msg": (
+            f"{binary} ist auf diesem Mac nicht installiert. Installieren Sie es, wählen Sie in den "
+            "Einstellungen eine andere Online-KI oder fragen Sie mit «Nur lokal».")}
 
     def _run_turn(
         self,
@@ -405,6 +412,10 @@ class SessionRunner:
                     "msg": f"Nicht gesendet: Ihre Frage enthält ein Passwort, einen Schlüssel oder eine Kartennummer ({shown}).",
                 })
                 return
+            # before the question is approved, logged as sent and counted: without the program nothing can leave this Mac
+            if missing := app.missing_cloud_cli(self.cfg):
+                q.put(self._not_installed(missing))
+                return
             app.say(f"{self.cfg['cloud']} arbeitet …")
             lock_path = Path(self.workdir) / f"nofetch-{c['id']}"
             session.fetch_lock = c.setdefault("lock", lock_path)
@@ -426,10 +437,7 @@ class SessionRunner:
                     tok = session.pseudo.register(_LABEL_OF.get(str(short), "other_pii"), str(value))
                     if hasattr(session, "_blocked_tokens"):
                         session._blocked_tokens.add(tok)
-                # Private-mode turns never go to a cloud, and neither does what an earlier turn sent to another cloud.
-                shareable = [t for t in saved.get("turns", [])
-                             if not t.get("local_only") and t.get("cloud") == self.cfg.get("cloud")
-                             and t.get("model", "") == str(self.cfg.get("cloud_model") or "")]
+                shareable = history.shareable_turns(saved, self.cfg)
                 if shareable:
                     c["locked"] = True  # the saved answers may hold file contents: no WebFetch from here on
                     recap = session.redact_recap(
@@ -467,13 +475,10 @@ class SessionRunner:
             except FileNotFoundError:
                 if shutil.which(cmd[0]):
                     raise
-                q.put({"type": "error", "msg": (
-                    f"{cmd[0]} ist auf diesem Mac nicht installiert. Installieren Sie es, wählen Sie in den "
-                    "Einstellungen eine andere Online-KI oder fragen Sie mit «Nur lokal».")})
+                q.put(self._not_installed(cmd[0]))
                 return
             c["locked"] = c.get("locked") or session.fetch_lock.exists()
-            # Codex has no web page lock (app.cloud_command): do not show one
-            q.put({"type": "fetchlock", "on": bool(c["locked"]) and self.cfg.get("cloud") != "codex"})
+            q.put({"type": "fetchlock", "on": bool(c["locked"])})  # from the next question on, for every cloud AI
             if (self.state["stopped"] or code) and c["first"]:
                 # a killed or failed first run may leave a half-made session behind: a retry with
                 # --session-id on the same id fails with "Session ID ... is already in use"
