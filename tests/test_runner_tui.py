@@ -651,6 +651,24 @@ _rc = app._stream(_ErrProc(_claude_err_lines, 1), ["claude", "-p"], ".", lambda 
 assert _rc == 1
 assert app.is_auth_error("".join(_claude_err_captured)), _claude_err_captured
 
+# Text colours reach 4.5:1 on common terminal backgrounds once the terminal says which one it has
+_lum = lambda h: tui._luminance(tuple(int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)))
+for _bg in ("#FFFFFF", "#F2F2F2", "#FDF6E3", "#000000", "#1E1E1E", "#282C34", "#002B36"):
+    _name = tui._palette_for(tuple(int(_bg[i:i + 2], 16) / 255 for i in (1, 3, 5)))
+    assert all(tui._contrast(_lum(_bg), _lum(c)) >= 4.5 for c in tui.PALETTES[_name]), (_bg, _name)
+assert all(tui._contrast(_lum(_bg), _lum(c)) >= 4.5 for _bg in ("#FFFFFF", "#000000") for c in tui.PALETTES[None])
+_fgbg = os.environ.pop("COLORFGBG", None)
+assert tui._palette_for(None) is None
+for _value, _name in (("0;15", "light"), ("15;default;0", "dark"), ("12;8", "dark"), ("x", None)):
+    os.environ["COLORFGBG"] = _value
+    assert tui._palette_for(None) == _name, _value
+os.environ.pop("COLORFGBG")
+if _fgbg is not None:
+    os.environ["COLORFGBG"] = _fgbg
+tui.set_palette("dark")
+assert "#5FD497" in i18n.tr("de", "login_done", target="x") and "#F0A848" in i18n.tr("fr", "login_fail", code=1)
+tui.set_palette(None)
+
 # CloudLoginManager lifecycle: URL capture, success, error, cancel, invalid cloud
 orig_login_cmds = dict(app.CLOUD_LOGIN_CMD)
 try:

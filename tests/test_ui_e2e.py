@@ -244,6 +244,22 @@ def run_e2e() -> None:
                 page.wait_for_selector("#hero h1")
                 assert "Was möchten Sie wissen?" in page.locator("#hero h1").inner_text()
                 page.locator("#localtxt").wait_for(state="visible", timeout=5000)
+                # the version number is readable in both colour schemes (4.5:1), opacity included
+                for scheme in ("dark", "light"):
+                    page.emulate_media(color_scheme=scheme)
+                    page.wait_for_timeout(300)  # colours fade over
+                    ratio = page.evaluate("""() => {
+                      const el = document.querySelector(".status .version"), rgb = (c) => c.match(/[\\d.]+/g).map(Number);
+                      let bgEl = el, alpha = 1;
+                      while (bgEl && (rgb(getComputedStyle(bgEl).backgroundColor)[3] ?? 1) === 0) bgEl = bgEl.parentElement;
+                      for (let e = el; e && e !== bgEl; e = e.parentElement) alpha *= +getComputedStyle(e).opacity;
+                      const bg = rgb(getComputedStyle(bgEl).backgroundColor), fg = rgb(getComputedStyle(el).color);
+                      const lum = (c) => c.slice(0, 3).map((v) => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+                        .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+                      const a = lum(fg.map((v, i) => v * alpha + bg[i] * (1 - alpha))), b = lum(bg);
+                      return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+                    }""")
+                    assert ratio >= 4.5, f"version number, {scheme}: {ratio:.2f}:1"
                 page.wait_for_function(
                     "() => document.getElementById('localtxt')?.textContent?.includes('bereit')",
                     timeout=5000,

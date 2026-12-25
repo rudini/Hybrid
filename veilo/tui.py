@@ -41,10 +41,12 @@ from .runner import MARK_END, MARK_START, SessionRunner, parse_marked
 
 MARK_STYLE = Style(color="#FFF3A1", bgcolor="#3A3410", bold=True)
 TOKEN_STYLE = Style(color="#FFF3A1", bgcolor="#3A3410", bold=True)
-WARN = "#B45F06"  # not "yellow": that is unreadable on a white terminal; this is 4.6:1 on white and on black
+# Green and orange per terminal background, each at least 4.5:1 on the usual ones (a single green cannot do that on
+# both). None: the terminal did not say; these reach 4.5:1 on pure white and pure black. Set by set_palette().
+PALETTES = {"light": ("#0B6B43", "#9A4F00"), "dark": ("#5FD497", "#F0A848"), None: ("#0E874A", "#B45F06")}
+SAFE, WARN = PALETTES[None]
 EXTRA_STYLE = Style(color=WARN, bold=True, underline=True)  # a passage the user replaces as well (review_outgoing)
 REVIEW_SHOWN = 3000  # characters of a text under review shown at first; "v" shows all
-SAFE = "#0B6B43"  # not ANSI "green" (~2.3:1 on white Terminal.app Basic); 6.4:1 on white and readable on dark
 
 _MD_LINK_URL_RE = re.compile(r"(\]\()((?:[^\s)\ue000]|\ue000[^\ue001]*\ue001)+)(\))")
 _BARE_URL_RE = re.compile(r"https?://(?:[^\s)\ue000]|\ue000[^\ue001]*\ue001)+")
@@ -199,6 +201,79 @@ def _typeahead(raw: bytes) -> str:
         elif ch.isprintable():
             out.append(ch)
     return "".join(out)
+
+
+def _luminance(rgb: tuple[float, float, float]) -> float:
+    """WCAG relative luminance of channels from 0 to 1."""
+    r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _contrast(a: float, b: float) -> float:
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+
+
+_BG_REPLY_RE = re.compile(rb"\x1b\]11;rgba?:([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})[^\x07\x1b]*(?:\x07|\x1b\\)")
+_DA_REPLY_RE = re.compile(rb"\x1b\[\?[0-9;]*c")
+
+
+def _ask_background(timeout: float = 0.5) -> tuple[tuple[float, float, float] | None, bytes]:
+    """The terminal's background colour (OSC 11), or None, and whatever the user typed meanwhile.
+    Every terminal answers the second question (device attributes), also one that ignores the first: no long wait."""
+    try:
+        fd, out = sys.stdin.fileno(), sys.stdout.fileno()
+        if not (os.isatty(fd) and os.isatty(out)) or os.environ.get("TERM", "dumb") == "dumb":
+            return None, b""
+        old = termios.tcgetattr(fd)
+    except (OSError, ValueError, termios.error, AttributeError):
+        return None, b""
+    got = b""
+    try:
+        new = termios.tcgetattr(fd)
+        new[3] &= ~(termios.ICANON | termios.ECHO)
+        termios.tcsetattr(fd, termios.TCSANOW, new)
+        os.write(out, b"\x1b]11;?\x1b\\\x1b[c")
+        end = time.monotonic() + timeout
+        while not _DA_REPLY_RE.search(got) and (left := end - time.monotonic()) > 0:
+            if select.select([fd], [], [], left)[0]:
+                part = os.read(fd, 1024)
+                if not part:
+                    break
+                got += part
+    except (OSError, termios.error):
+        pass
+    finally:
+        try:
+            termios.tcsetattr(fd, termios.TCSANOW, old)
+        except (OSError, termios.error):
+            pass
+    m = _BG_REPLY_RE.search(got)
+    rgb = tuple(int(c, 16) / (16 ** len(c) - 1) for c in m.groups()) if m else None
+    return rgb, _DA_REPLY_RE.sub(b"", _BG_REPLY_RE.sub(b"", got))
+
+
+def _palette_for(rgb: tuple[float, float, float] | None) -> str | None:
+    """"light" or "dark", whichever reads better on this background; without an answer, what COLORFGBG says."""
+    if rgb is None:
+        last = os.environ.get("COLORFGBG", "").rsplit(";", 1)[-1]
+        return ("light" if int(last) in (7, 15) else "dark") if last.isdigit() and int(last) < 16 else None
+    ground = _luminance(rgb)
+
+    def worst(name: str) -> float:
+        return min(_contrast(ground, _luminance(tuple(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)))) for c in PALETTES[name])
+
+    return max(("light", "dark"), key=worst)
+
+
+def set_palette(name: str | None) -> None:
+    """Use these greens and oranges from now on, also in the markup of the i18n strings."""
+    global SAFE, WARN, EXTRA_STYLE
+    SAFE, WARN = PALETTES[name]
+    EXTRA_STYLE = Style(color=WARN, bold=True, underline=True)
+    i18n.PALETTE.update({"#0B6B43": SAFE, "#B45F06": WARN})
+
+
+set_palette(None)
 
 
 def _version() -> str:
@@ -544,11 +619,11 @@ class TuiApp:
         local_model = _esc((self.cfg.get("local_label") or self.cfg.get("local_model", "")))
         remote = self._remote_local_host()
         if remote:
-            local_desc = f"[bold #B45F06]{local_model}[/] [dim]({_esc(self.t('local_remote', host=remote))})[/]"
+            local_desc = f"[bold {WARN}]{local_model}[/] [dim]({_esc(self.t('local_remote', host=remote))})[/]"
         else:
-            local_desc = f"[bold #0B6B43]{local_model}[/] [dim]({self.t('local_mac')})[/]"
-        mode_tag = f"[bold #0B6B43]{self.t('mode_private')}[/]" if self.local_mode else f"[bold]{self.t('mode_hybrid')}[/]"
-        gate_txt = f"[#0B6B43]{self.t('gate_active')}[/]" if not self.local_mode else f"[dim]{self.t('gate_inactive')}[/]"
+            local_desc = f"[bold {SAFE}]{local_model}[/] [dim]({self.t('local_mac')})[/]"
+        mode_tag = f"[bold {SAFE}]{self.t('mode_private')}[/]" if self.local_mode else f"[bold]{self.t('mode_hybrid')}[/]"
+        gate_txt = f"[{SAFE}]{self.t('gate_active')}[/]" if not self.local_mode else f"[dim]{self.t('gate_inactive')}[/]"
 
         lines = [
             f"[bold]◈ Veilo[/]  [dim]v{_esc(_version())}[/]   Cloud: {cloud_desc}  ·  {self.t('banner_local')} {local_desc}",
@@ -560,18 +635,18 @@ class TuiApp:
         if self.cfg.get("always_local"):
             lines.append(f"[dim]{self.t('banner_always_local', n=len(self.cfg['always_local']))}[/]")
         if self.cfg.get("strict_privacy"):
-            lines.append(f"[#0B6B43]{self.t('banner_strict')}[/]")
+            lines.append(f"[{SAFE}]{self.t('banner_strict')}[/]")
         if self.cfg.get("review_outgoing"):
-            lines.append(f"[#0B6B43]{_esc(self.t('banner_review'))}[/]")
+            lines.append(f"[{SAFE}]{_esc(self.t('banner_review'))}[/]")
         if not self.local_mode and not shutil.which(app.CLOUD_BINARY.get(str(self.cfg.get("cloud", "")), "")):
-            lines.append(f"[bold #B45F06]⚠ {self.t('not_installed', bin=_esc(app.CLOUD_BINARY.get(str(self.cfg.get('cloud', '')), cloud))).strip()} /cloud · /local[/]")
+            lines.append(f"[bold {WARN}]⚠ {self.t('not_installed', bin=_esc(app.CLOUD_BINARY.get(str(self.cfg.get('cloud', '')), cloud))).strip()} /cloud · /local[/]")
         elif not self.local_mode:
             auth_ok, _ = app.cloud_auth_status(str(self.cfg.get("cloud", "")))
             if auth_ok is False:
-                lines.append(f"[bold #B45F06]{self.t('banner_not_logged_in', cloud=cloud)}[/]")
+                lines.append(f"[bold {WARN}]{self.t('banner_not_logged_in', cloud=cloud)}[/]")
         home = Path.home().resolve()
         if any(core._path_is_under(home, r) and core._path_is_under(r, home) for r in self.session.roots):
-            lines.append(f"[#B45F06]{self.t('banner_home_warn')}[/]")
+            lines.append(f"[{WARN}]{self.t('banner_home_warn')}[/]")
         if self.cfg.get("cloud") == "opencode":
             lines.append(f"[dim]{self.t('banner_opencode_note')}[/]")
         elif self.cfg.get("cloud") == "codex":
@@ -841,7 +916,7 @@ class TuiApp:
                                 remote = self._remote_local_host()
                                 where = self.t("on_host", host=_esc(remote)) if remote else ""
                                 self.console.print(
-                                    f"[bold #0B6B43]{self.t('local_ai_header')}[/] "
+                                    f"[bold {SAFE}]{self.t('local_ai_header')}[/] "
                                     f"[dim]({_esc((self.cfg.get('local_label') or self.cfg.get('local_model', '')))}{where})[/]"
                                 )
                             else:
@@ -932,7 +1007,7 @@ class TuiApp:
                             body.append("/local", style="bold")
                             body.append(self.t("auth_body_4"), style="dim")
                             self.console.print(
-                                Panel(body, title=f"[bold #B45F06]{self.t('auth_title', cloud=cloud_err)}[/]",
+                                Panel(body, title=f"[bold {WARN}]{self.t('auth_title', cloud=cloud_err)}[/]",
                                       border_style=WARN, box=box.ROUNDED, expand=False)
                             )
                         else:
@@ -1006,10 +1081,10 @@ class TuiApp:
         if is_local_only:
             if remote:
                 self.console.print(
-                    f"[dim]{self.t('footer_label')}[/] [#B45F06]{self.t('footer_private_remote', host=_esc(remote))}[/]\n"
+                    f"[dim]{self.t('footer_label')}[/] [{WARN}]{self.t('footer_private_remote', host=_esc(remote))}[/]\n"
                 )
             else:
-                self.console.print(f"[dim]{self.t('footer_label')}[/] [#0B6B43]{self.t('footer_private_mac')}[/]\n")
+                self.console.print(f"[dim]{self.t('footer_label')}[/] [{SAFE}]{self.t('footer_private_mac')}[/]\n")
             return
         if had_error and not self.last_outbox:
             self.console.print(f"[dim]{self.t('footer_label')} {self.t('footer_not_sent')}[/]\n")
@@ -1026,7 +1101,7 @@ class TuiApp:
             parts.append(f"[bold red]{self.t('footer_unchecked')}[/]")
         elif n_sent:
             lbl = self.t("footer_redacted_1") if n_sent == 1 else self.t("footer_redacted_n", n=n_sent)
-            parts.append(f"[#B45F06]{lbl}[/] [dim]{self.t('footer_yellow_hint')}[/]")
+            parts.append(f"[{WARN}]{lbl}[/] [dim]{self.t('footer_yellow_hint')}[/]")
         else:
             parts.append(f"[dim]{self.t('footer_zero_redacted')}[/]")
         if n_local:
@@ -1035,7 +1110,7 @@ class TuiApp:
             tr_lbl = self.t("footer_transfers_1") if n_out == 1 else self.t("footer_transfers_n", n=n_out)
             parts.append(f"[dim]{tr_lbl}[/]")
         if remote:
-            parts.append(f"[#B45F06]{self.t('footer_remote_local', host=_esc(remote))}[/]")
+            parts.append(f"[{WARN}]{self.t('footer_remote_local', host=_esc(remote))}[/]")
         if self.fetch_locked:
             parts.append(f"[dim]{self.t('footer_web_off' if app.web_when_locked(self.cfg) == 'off' else 'footer_fetch_locked')}[/]")
         if was_stopped:
@@ -1642,7 +1717,7 @@ class TuiApp:
                 self.console.print(
                     Panel(
                         Text.from_markup(self.t("cloud_not_logged_in", cloud=_esc(new_cloud), cmd=_esc(login_hint))),
-                        title=f"[bold #B45F06]{self.t('auth_title', cloud=_esc(new_cloud))}[/]",
+                        title=f"[bold {WARN}]{self.t('auth_title', cloud=_esc(new_cloud))}[/]",
                         border_style=WARN,
                         box=box.ROUNDED,
                         expand=False,
@@ -1651,7 +1726,7 @@ class TuiApp:
             if new_cloud == "opencode":
                 self.console.print(f"[dim]{self.t('banner_opencode_note')}[/]\n")
             elif new_cloud == "codex":
-                self.console.print(f"[#B45F06]{self.t('banner_codex_note')}[/]\n")
+                self.console.print(f"[{WARN}]{self.t('banner_codex_note')}[/]\n")
             return True
 
         self.console.print(Text(self.t("unknown_cmd", cmd=_safe(cmd)), style="red"))
@@ -1873,7 +1948,7 @@ class TuiApp:
 
         style = PtStyle.from_dict({
             "prompt": "bold",
-            "prompt-local": "bold #0B6B43",
+            "prompt-local": f"bold {SAFE}",
             "bottom-toolbar": "bg:#18181C #D1D5DB",
             "completion-menu": "bg:#1F232A #F3F4F6",
             "completion-menu.completion": "bg:#1F232A #F3F4F6",
@@ -1944,6 +2019,9 @@ class TuiApp:
         app.say_quiet = True
         try:
             with self.runner:
+                rgb, typed_early = _ask_background()
+                set_palette(_palette_for(rgb))
+                self.typeahead = _typeahead(typed_early)
                 self.print_banner()
                 if initial_prompt.strip():
                     self.console.print(Text(f"❯ {_safe(initial_prompt.strip())}", style="bold"))
