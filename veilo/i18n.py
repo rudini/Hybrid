@@ -1272,8 +1272,13 @@ STRINGS: dict[str, dict[str, str]] = {
 }
 
 
+PALETTE: dict[str, str] = {}  # colour written in a string -> colour shown; set by the TUI for the terminal's background
+
+
 def tr(lang: str | None, key: str, **kwargs) -> str:
     """The string `key` in `lang`; a string missing there falls back to English, then German, then the key."""
     code = normalize_lang(lang)
     tmpl = STRINGS[code].get(key) or STRINGS["en"].get(key) or STRINGS["de"].get(key, key)
+    for written, shown in PALETTE.items():
+        tmpl = tmpl.replace(written, shown)
     return tmpl.format(**kwargs) if kwargs else tmpl
