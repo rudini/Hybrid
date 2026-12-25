@@ -602,6 +602,54 @@ def run_e2e() -> None:
                 cfg.update(local_url=good_url)
                 console_errors[:] = [e for e in console_errors if "409" not in e]
 
+                # 16. Down to 320 px (also 400 % zoom on a small screen) nothing runs out of the window sideways
+                fits = """() => {
+                  const w = document.documentElement.clientWidth, bad = [];
+                  const root = document.querySelector("dialog[open]") || document.body;
+                  if (document.documentElement.scrollWidth > w) bad.push("page " + document.documentElement.scrollWidth);
+                  if (root !== document.body && root.scrollWidth > root.clientWidth) bad.push("dialog " + root.scrollWidth);
+                  for (const el of root.querySelectorAll("button, a, input, select, textarea, h1, h2, p, .gate")) {
+                    const r = el.getBoundingClientRect(), inScroller = el.closest(".scroll, pre, .tablewrap, table");
+                    if (!r.width || inScroller || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+                    const name = (el.id || el.className || el.tagName) + ": " + (el.getAttribute("aria-label") || el.textContent).trim().slice(0, 30);
+                    if (r.right > w + 1 || r.left < -1) bad.push(`${name} at ${Math.round(r.left)}–${Math.round(r.right)}`);
+                    if (el.closest(".topbar") && el.tagName === "BUTTON" && (r.width < 40 || r.height < 40)) bad.push(`${name} only ${Math.round(r.width)}x${Math.round(r.height)}`);
+                  }
+                  return bad;
+                }"""
+                misfits = []
+                if page.get_attribute("#privmode", "aria-pressed") == "true":
+                    page.click("#privmode")
+                for lang in ("de", "en", "fr", "it"):
+                    cfg.update(language=lang)
+                    page.set_viewport_size({"width": 1280, "height": 800})
+                    page.reload()
+                    page.wait_for_function(f"() => document.documentElement.lang === '{lang}'")
+                    page.evaluate("document.getElementById('seg-cloud').textContent = 'Antigravity'")  # the longest name
+                    for view in ("start", "answer", "menu", "settings", "audit"):
+                        page.set_viewport_size({"width": 1280, "height": 800})
+                        if view == "answer":
+                            page.fill("#q", "Budget?")
+                            page.click("#send")
+                            page.locator("#thread .turn.finished").first.wait_for(timeout=10000)
+                        elif view == "settings":
+                            page.click("aside .gear[data-settings]")
+                            page.locator("#settings[open]").wait_for()
+                        elif view == "audit":
+                            page.click("#openaudit")
+                            page.locator("#auditdlg[open]").wait_for()
+                        for width in (320, 360, 375, 414):
+                            page.set_viewport_size({"width": width, "height": 700})
+                            if view == "menu":
+                                page.click("#menubtn")
+                            misfits += [f"{lang} {view} {width}: {b}" for b in page.evaluate(fits)]
+                            if view == "menu":
+                                page.keyboard.press("Escape")
+                        if view in ("settings", "audit"):
+                            page.keyboard.press("Escape")
+                assert not misfits, "\n".join(misfits)
+                cfg.update(language="en")
+
                 assert not page_errors, f"Uncaught page errors: {page_errors}"
                 assert not console_errors, f"Console errors: {console_errors}"
                 browser.close()
