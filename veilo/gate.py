@@ -248,6 +248,17 @@ def local_reason(text: str, hard: list[Span], found: list[Span]) -> str:
     return "besondere Kategorie (Gesundheit, Lohn, Strafrecht)" if sensitive_category(text) else ""
 
 
+def native_bf16(cpuinfo: Path = Path("/proc/cpuinfo")) -> bool:
+    """False only when the CPU lists its features and bfloat16 is not among them. The weights are bfloat16; without
+    hardware support float32 is about three times as fast, for twice the memory. Unknown: leave them as they are."""
+    try:
+        text = cpuinfo.read_text()
+    except OSError:  # no Linux
+        return True
+    line = next((l for l in text.splitlines() if l.lower().startswith(("flags", "features"))), None)
+    return line is None or not {"avx512_bf16", "amx_bf16", "bf16"}.isdisjoint(line.split())
+
+
 class _Model:
     def __init__(self) -> None:
         import torch
@@ -261,6 +272,8 @@ class _Model:
         self.model.eval()
         if torch.backends.mps.is_available():
             self.model.to("mps")
+        elif not native_bf16():
+            self.model.float()
 
     def scan(self, text: str) -> tuple[list[Span], float]:
         spans, sensitivity = [], 0.0
