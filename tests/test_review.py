@@ -337,4 +337,33 @@ assert "gpu.example" in tui._format_log_line(line, "de", "gpu.example").plain
 assert "(sensitive: pattern: iban): a.txt" in tui._format_log_line("bleibt lokal (sensibel: Muster: iban): a.txt", "en").plain
 assert "claude exited with code 1: x" in tui._format_log_line("claude beendet mit Code 1: x", "en").plain
 
+# The local model runs on another device: panel and footer agree on whether something went there
+import socket
+import threading
+
+drop_srv = socket.create_server(("127.0.0.1", 0))
+
+
+def drop() -> None:
+    while True:
+        conn, _ = drop_srv.accept()
+        conn.recv(65536)
+        conn.close()
+
+
+threading.Thread(target=drop, daemon=True).start()
+for url, went in (("http://127.0.0.1:1/v1", False), (f"http://127.0.0.1:{drop_srv.getsockname()[1]}/v1", True)):
+    with tempfile.TemporaryDirectory() as wd:
+        dcfg = {**core.DEFAULTS, **cfg, "language": "en", "local_url": url, "local_model": "m"}
+        dbuf = StringIO()
+        dt = tui.TuiApp(dcfg, app.Session(dcfg, [root], FakeGate()), FakeGate(), "http://127.0.0.1:9/mcp", wd,
+                        console=Console(file=dbuf, width=140, force_terminal=False, color_system=None))
+        dt._remote_local_host = lambda: "gpu.example.net"
+        dt.local_mode = True
+        with dt.runner:
+            dt.run_turn("What is in the note?")
+        shown = dbuf.getvalue()
+        assert ("may already have gone to gpu.example.net" in shown) == ("sent unredacted to gpu.example.net" in shown) == went, shown
+        assert ("files stayed protected" in shown) == ("nothing sent" in shown) == (not went), shown
+
 print("ok")
