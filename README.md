@@ -130,7 +130,7 @@ By default the current folder is connected. Main options:
 | `--strict` | block web search once file contents are in the conversation |
 | `--lang de\|en\|fr\|it` | interface language |
 | `--no-open` | with `--ui`: print the address, do not open a browser |
-| `--stop-gate` | stop the resident Privacy Gate process |
+| `--stop-gate` | stop the Privacy Gate process at once; it otherwise keeps running after you quit and ends one hour after the last check |
 
 In the terminal interface (`--tui`) the commands are `/local`, `/hybrid`, `/strict`, `/review`, `/lang de|en|fr|it`, `/login`,
 `/status`, `/help` and `/quit`.

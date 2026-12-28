@@ -789,6 +789,10 @@
       <h3 id="rules-legend"></h3>
       <p class="fine" id="rulesnote"></p>
     </div>
+    <div class="set" role="group" aria-labelledby="gate-legend">
+      <h3 id="gate-legend"></h3>
+      <p class="fine" id="gatenote"></p>
+    </div>
     <p class="note" id="setnote">Gespeichert in <code id="cfgpath"></code>, der API-Key separat in <code id="envpath"></code> (Variable <code>VEILO_LOCAL_API_KEY</code>). Beide nur für Ihr Benutzerkonto lesbar; der Key wird nie an diese Seite zurückgegeben.</p>
     </details>
     <div class="foot"><p class="msg" id="savemsg" role="status"></p>
@@ -1066,6 +1070,11 @@ function applyLang(lang) {
   $("termadd").textContent = L("Hinzufügen", "Add", "Ajouter", "Aggiungi");
   title($("public-legend"), L("Freigegebene Namen (werden nicht ersetzt)", "Released names (not replaced)", "Noms autorisés (non remplacés)", "Nomi autorizzati (non sostituiti)"));
   title($("rules-legend"), L("Weitere Regeln (nur in config.toml änderbar)", "More rules (change them in config.toml)", "Autres règles (modifiables uniquement dans config.toml)", "Altre regole (modificabili solo in config.toml)"));
+  title($("gate-legend"), L("Prüfmodell (Privacy Gate)", "Checking model (Privacy Gate)", "Modèle de contrôle (Privacy Gate)", "Modello di controllo (Privacy Gate)"));
+  $("gatenote").textContent = L("Das Prüfmodell läuft nach dem Beenden von Veilo weiter, damit der nächste Start schnell geht. Eine Stunde nach der letzten Prüfung beendet es sich selbst. Sofort beenden: im Terminal «veilo --stop-gate».",
+    "The checking model keeps running after you quit Veilo, so that the next start is fast. It stops by itself one hour after the last check. To stop it at once: “veilo --stop-gate” in the terminal.",
+    "Le modèle de contrôle continue de tourner après la fermeture de Veilo, pour que le prochain démarrage soit rapide. Il s’arrête de lui-même une heure après le dernier contrôle. Pour l’arrêter tout de suite : « veilo --stop-gate » dans le terminal.",
+    "Il modello di controllo resta attivo dopo la chiusura di Veilo, così il prossimo avvio è rapido. Si chiude da solo un’ora dopo l’ultimo controllo. Per chiuderlo subito: «veilo --stop-gate» nel terminale.");
   title($("review-legend"), L("Freigabe vor dem Senden", "Approve before sending", "Valider avant l’envoi", "Approva prima dell’invio"));
   $("review-check").textContent = L("Jeden Text zeigen, bevor er an die Online-KI geht", "Show each text before it goes to the cloud AI", "Afficher chaque texte avant son envoi à l’IA en ligne", "Mostra ogni testo prima che vada all’IA online");
   $("review-note").textContent = L("Sie sehen den Text so, wie die Online-KI ihn bekäme, und entscheiden: senden, vorher weitere Stellen ersetzen oder zurückhalten. Ohne Ihre Freigabe geht nichts hinaus. Gilt auch im Terminal (/review).",
@@ -1413,6 +1422,7 @@ function addTurn(question) {
   };
 
   const alerts = el.querySelector(".alerts");
+  const asksAgain = () => !!alerts.querySelector(".retry, [data-retry]");  // one "ask again" per answer is enough
   const alert = (title, text, detail, retry, kind = "alert") => {
     const box = document.createElement("div"); box.className = kind; box.setAttribute("role", kind === "alert" ? "alert" : "status");
     box.innerHTML = (kind === "alert" ? SPOT_UNPLUGGED : "") + `<strong>${kind === "alert" ? ICON.warn : ICON.dot}<span></span></strong><p></p>`;
@@ -1421,7 +1431,7 @@ function addTurn(question) {
       const d = document.createElement("details"); d.innerHTML = `<summary>${L("Technische Details", "Technical details", "Détails techniques", "Dettagli tecnici")}</summary><code></code>`;
       d.querySelector("code").textContent = detail; box.append(d);
     }
-    if (retry) {
+    if (retry && !asksAgain()) {
       const b = document.createElement("button"); b.type = "button"; b.className = "retry"; b.textContent = L("Nochmals fragen", "Ask again", "Redemander", "Chiedi di nuovo");
       b.onclick = () => { if (!running) submit(question); }; box.append(b);
     }
@@ -1784,7 +1794,7 @@ function addTurn(question) {
       link.onclick = () => n && showTab("steps");
       el.querySelector(".note").replaceChildren(link);
     }
-    const again = el.querySelector(".again"); again.hidden = false; again.onclick = () => { if (!running) submit(question); };
+    const again = el.querySelector(".again"); again.hidden = asksAgain(); again.onclick = () => { if (!running) submit(question); };
     const btn = el.querySelector(".copy");
     btn.hidden = !raw.trim();
     btn.onclick = async () => {
@@ -2593,7 +2603,7 @@ const fill = (c) => {
   sf.review_outgoing.checked = c.review_outgoing === true;
   $("rulesnote").textContent = L(
     `Ausnahmeliste, Dateien gehen ungeprüft an die Cloud: ${R.upload_anyway || 0} Muster. Sperrliste, Dateien bleiben immer lokal und sind nur im Modus «Nur lokal» nutzbar: ${R.always_local || 0} Muster. Unverschlüsseltes HTTP im Netzwerk erlaubt: ${yn(R.insecure_http)}. Aufbewahrung des Verlaufs: ${c.history_days ? c.history_days + " Tage" : "ohne Ablauf"}.`,
-    `Exception list, files go to the cloud unchecked: ${R.upload_anyway || 0} patterns. Block list, files always stay local and can only be used in “Local only” mode: ${R.always_local || 0} patterns. Unencrypted HTTP on the network allowed: ${yn(R.insecure_http)}. History is kept: ${c.history_days ? c.history_days + " days" : "without limit"}.`,
+    `Exception list, files go to the cloud unchecked: ${R.upload_anyway || 0} ${pl(R.upload_anyway || 0, "pattern", "patterns")}. Block list, files always stay local and can only be used in “Local only” mode: ${R.always_local || 0} ${pl(R.always_local || 0, "pattern", "patterns")}. Unencrypted HTTP on the network allowed: ${yn(R.insecure_http)}. History is kept: ${c.history_days ? c.history_days + " days" : "without limit"}.`,
     `Liste d’exceptions, les fichiers partent vers le cloud sans contrôle : ${R.upload_anyway || 0} ${pl(R.upload_anyway || 0, "motif", "motifs")}. Liste de blocage, les fichiers restent toujours en local et ne sont utilisables qu’en mode « Local uniquement » : ${R.always_local || 0} ${pl(R.always_local || 0, "motif", "motifs")}. HTTP non chiffré autorisé sur le réseau : ${yn(R.insecure_http)}. Conservation de l’historique : ${c.history_days ? c.history_days + " jours" : "sans expiration"}.`,
     `Elenco eccezioni, i file vanno al cloud senza controllo: ${R.upload_anyway || 0} pattern. Elenco di blocco, i file restano sempre in locale e sono utilizzabili solo in modalità «Solo locale»: ${R.always_local || 0} pattern. HTTP non cifrato consentito in rete: ${yn(R.insecure_http)}. Conservazione della cronologia: ${c.history_days ? c.history_days + " giorni" : "senza scadenza"}.`);
   $("cfgpath").textContent = c.config_path; $("envpath").textContent = c.env_path;

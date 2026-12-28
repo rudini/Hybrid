@@ -105,7 +105,7 @@ Funktionalität: Verlauf
     Und der Treuhänder "/history clear" eingibt
     Dann zeigt die TUI "Zum Bestätigen: /history clear yes"
     Wenn der Treuhänder "/history clear yes" eingibt
-    Dann zeigt die TUI "1 gespeicherte Gespräche gelöscht."
+    Dann zeigt die TUI "1 gespeichertes Gespräch gelöscht."
 
   @web @desktop
   Szenario: Gespräche, die älter sind als die Aufbewahrungsdauer, verschwinden aus dem Verlauf

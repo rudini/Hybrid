@@ -131,7 +131,7 @@ Standardmässig ist der aktuelle Ordner verbunden. Wichtige Optionen:
 | `--strict` | Websuche sperren, sobald Dateiinhalte im Gespräch sind |
 | `--lang de\|en\|fr\|it` | Sprache der Oberfläche |
 | `--no-open` | mit `--ui`: nur die Adresse ausgeben, keinen Browser öffnen |
-| `--stop-gate` | den residenten Privacy-Gate-Prozess beenden |
+| `--stop-gate` | den Privacy-Gate-Prozess sofort beenden; er läuft sonst nach dem Beenden weiter und endet eine Stunde nach der letzten Prüfung |
 
 Im Terminal (`--tui`) gibt es `/local`, `/hybrid`, `/strict`, `/review`, `/lang de|en|fr|it`, `/login`, `/status`, `/help` und `/quit`.
 
