@@ -428,8 +428,11 @@ save_history = false</code></pre>
 
       <section id="update">
         <h2>Updating and removing</h2>
-<pre><code><span class="p">$ </span>brew update && brew upgrade veilo   <span class="c"># new version</span>
+<pre><code><span class="p">$ </span>brew update                                 <span class="c"># look for a new version</span>
+<span class="p">$ </span>brew upgrade --formula rudini/hybrid/veilo  <span class="c"># backend</span>
+<span class="p">$ </span>brew upgrade --cask rudini/hybrid/veilo     <span class="c"># app</span>
 <span class="p">$ </span>brew uninstall --zap --cask veilo  <span class="c"># remove, including settings and audit log</span></code></pre>
+        <p>Backend and app are two packages, so it takes two commands. Then quit Veilo with ⌘Q and open it again.</p>
         <p>Without <code>--zap</code>, settings, audit log and history are kept. Downloaded models are in the Hugging Face cache under <code>~/.cache/huggingface</code>.</p>
       </section>
 

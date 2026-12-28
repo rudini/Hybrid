@@ -92,7 +92,9 @@ jobs:
           git tag "v$VERSION"
           git push origin "v$VERSION"
           gh release create "v$VERSION" --verify-tag --title "Veilo $VERSION" --generate-notes \
-            --notes "Install or update: \`brew install --cask rudini/hybrid/veilo\` (or \`brew upgrade --cask veilo\`)."
+            --notes "Install: \`brew install --cask rudini/hybrid/veilo\`
+
+          Update: \`brew update\`, then \`brew upgrade --formula rudini/hybrid/veilo\` (backend) and \`brew upgrade --cask rudini/hybrid/veilo\` (app). Then quit Veilo with ⌘Q and open it again."
 
       - name: Build bottle and app for the tag
         if: env.DRY_RUN != 'true'
