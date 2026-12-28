@@ -591,6 +591,7 @@ def run_ui(cfg: dict, session, gate, mcp_url: str, workdir: str, open_browser: b
                                    # standing rules the user must see before a file goes out, not after
                                    "strict": bool(cfg.get("strict_privacy")),
                                    "web_when_locked": app.web_when_locked(cfg),
+                                   "web_never": app.web_never(cfg),
                                    "upload_anyway": len(cfg.get("upload_anyway") or []),
                                    "save_history": bool(cfg.get("save_history", False))})
             nonce = secrets.token_urlsafe(16)

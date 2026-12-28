@@ -548,6 +548,16 @@ try:
                 saved = {"turns": [{"cloud": turn_cloud, "model": ""}, {"cloud": cloud, "model": "", "local_only": True}]}
                 lcfg = {"cloud": cloud, "cloud_model": "", "strict_privacy": strict}
                 assert (app.web_when_locked(lcfg) if tui.history.fetch_locked(saved, lcfg) else "") == lock, (cloud, lock)
+            # Strict mode with Codex: off from the start, not "allowed until the first file access"
+            was_cfg = dict(t_r.cfg)
+            t_r.cfg.update(cloud="codex", strict_privacy=True)
+            try:
+                with t_r.console.capture() as cap:
+                    assert t_r.handle_command("/status") is True
+                assert "🔒 off (strict mode" in cap.get() or "🔒 aus (strikter Modus" in cap.get(), cap.get()
+            finally:
+                t_r.cfg.clear()
+                t_r.cfg.update(was_cfg)
             # Resuming a private (local_only) conversation auto-enables Private Mode
             tui.history.save_turn("tui-bbbbbbbb0001", "Geheime Frage", "Geheime Antwort", local_only=True)
             t_r.local_mode = False

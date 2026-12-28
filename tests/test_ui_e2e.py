@@ -502,6 +502,14 @@ def run_e2e() -> None:
                                           " return w.classList.contains('fetchoff') ? [w.dataset.off, w.title] : ['', w.title]; }")
                     assert shown[0] == (f"Web: {lock}" if lock else ""), (cloud, strict, opened, shown)
                     assert ("web search and web pages are locked" in shown[1]) == (lock == "off"), shown
+                # strict mode with Codex or OpenCode: no web search at all, so the button says so before any file access
+                for cloud, strict, never in (("codex", True, True), ("opencode", True, True), ("claude", True, False), ("codex", False, False)):
+                    cfg.update(cloud=cloud, strict_privacy=strict)
+                    page.evaluate("async () => { await loadInfo(); fetchOff(false); }")
+                    shown = page.evaluate("() => { const w = document.getElementById('webtool');"
+                                          " return [w.classList.contains('fetchoff'), w.dataset.off, w.title, document.getElementById('stricttxt').textContent]; }")
+                    assert shown[0] == never and ("not even before" in shown[2]) == never, (cloud, strict, shown)
+                    assert (shown[3] == "Strict mode: no web search") == never and (not never or shown[1] == "Web: off"), shown
                 cfg.update(cloud="claude", strict_privacy=False)
                 console_errors[:] = [e for e in console_errors if "409" not in e]  # the reload above met a running question
 
@@ -648,6 +656,34 @@ def run_e2e() -> None:
                         if view in ("settings", "audit"):
                             page.keyboard.press("Escape")
                 assert not misfits, "\n".join(misfits)
+                cfg.update(language="en")
+
+                # 16b. A low window (400 % zoom on a laptop): the answer keeps about half of the height, the composer stays whole
+                low = []
+                for lang in ("de", "fr"):
+                    cfg.update(language=lang)
+                    page.set_viewport_size({"width": 1280, "height": 800})
+                    page.reload()
+                    page.wait_for_function(f"() => document.documentElement.lang === '{lang}'")
+                    page.fill("#q", "Budget?")
+                    page.click("#send")
+                    page.locator("#thread .turn.finished").first.wait_for(timeout=10000)
+                    for width, height in ((320, 256), (640, 360), (1000, 300), (1280, 400)):
+                        page.set_viewport_size({"width": width, "height": height})
+                        covered = page.evaluate("""() => {
+                          const bar = document.querySelector(".topbar");
+                          return document.getElementById("dock").offsetHeight + (getComputedStyle(bar).position === "sticky" ? bar.offsetHeight : 0);
+                        }""")
+                        if covered > .52 * height:
+                            low.append(f"{lang} {width}x{height}: {covered} px covered")
+                        low += [f"{lang} {width}x{height}: {b}" for b in page.evaluate(fits)]
+                    page.set_viewport_size({"width": 320, "height": 256})
+                    page.click("#foldersbtn")
+                    page.locator("#folderpanel button").first.wait_for()
+                    if (top := page.evaluate("document.getElementById('dock').getBoundingClientRect().top")) < 0:
+                        low.append(f"{lang}: the folder panel starts above the window ({top})")
+                    page.keyboard.press("Escape")
+                assert not low, "\n".join(low)
                 cfg.update(language="en")
 
                 # 17. Screen reader: repeated buttons say what they belong to; the model download speaks up now and then

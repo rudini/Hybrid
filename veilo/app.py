@@ -2895,6 +2895,12 @@ def web_when_locked(cfg: dict) -> str:
     return "off" if cfg.get("strict_privacy") or cfg.get("cloud") in ("codex", "opencode") else "search"
 
 
+def web_never(cfg: dict) -> bool:
+    """Strict mode with Codex or OpenCode: they have no same-turn hook, so cloud_command turns their web search off
+    from the first question on, not only after a file access."""
+    return bool(cfg.get("strict_privacy")) and cfg.get("cloud") in ("codex", "opencode")
+
+
 def missing_cloud_cli(cfg: dict) -> str:
     """The program of the chosen cloud AI when it is not installed on this Mac, else ""."""
     binary = CLOUD_BINARY.get(str(cfg.get("cloud") or ""), "")

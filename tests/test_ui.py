@@ -597,6 +597,13 @@ for cl, off in (("codex", 'web_search="disabled"'), ("opencode", '"websearch": "
     lk.touch()
     assert off in _cmd_text(False), cl
     assert app.web_when_locked(cfg_l) == "off", cl  # what the UIs say about the lock is what the command does
+    lk.unlink()  # strict mode: off before any file access, and the UIs say so from the start
+    assert not app.web_never(cfg_l), cl
+    cfg_l["strict_privacy"] = True
+    assert off in _cmd_text(True) and app.web_never(cfg_l), cl
+    lk.touch()
+assert not app.web_never({**core.DEFAULTS, "cloud": "claude", "strict_privacy": True})
+assert not app.web_never({**core.DEFAULTS, "cloud": "antigravity", "strict_privacy": True})
 for strict_l, web_l, says_l in ((False, "WebSearch", "search"), (True, "", "off")):
     cfg_l = {**core.DEFAULTS, "cloud": "claude", "strict_privacy": strict_l}
     cmd_l = app.cloud_command(cfg_l, "q", "http://127.0.0.1:9/mcp", wd_lock, "sess1", False, lk)
