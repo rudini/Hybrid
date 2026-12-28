@@ -1263,10 +1263,12 @@ class TuiApp:
                 Text(self.t("status_strict_on") if self.cfg.get("strict_privacy") else self.t("status_strict_off"),
                      style=SAFE if self.cfg.get("strict_privacy") else "dim"),
             )
-            if self.fetch_locked:
+            if app.web_never(self.cfg):
+                fl_txt, fl_style = self.t("status_web_never"), SAFE
+            elif self.fetch_locked:
                 off = app.web_when_locked(self.cfg) == "off"
                 fl_txt, fl_style = self.t("status_web_off" if off else "status_fetchlock_on"), SAFE
-            elif cloud_name == "codex" and not self.cfg.get("strict_privacy"):
+            elif cloud_name == "codex":
                 fl_txt, fl_style = self.t("status_fetchlock_codex"), WARN
             else:
                 fl_txt, fl_style = self.t("status_fetchlock_off"), "dim"
@@ -1908,8 +1910,9 @@ class TuiApp:
             strict_plain = f" · {self.t('tb_strict')}" if self.cfg.get("strict_privacy") else ""
             strict_tag = f" · <style fg='#5FD497'>{html.escape(self.t('tb_strict'))}</style>" if self.cfg.get("strict_privacy") else ""
             fl_name = "Web" if app.web_when_locked(self.cfg) == "off" else "WebFetch"
-            fl_plain = f" · 🔒 {fl_name}" if self.fetch_locked else ""
-            fl_tag = f" · <style fg='#FFE84D'>🔒 {fl_name}</style>" if self.fetch_locked else ""
+            web_locked = self.fetch_locked or app.web_never(self.cfg)
+            fl_plain = f" · 🔒 {fl_name}" if web_locked else ""
+            fl_tag = f" · <style fg='#FFE84D'>🔒 {fl_name}</style>" if web_locked else ""
             keys_txt = self.t("tb_keys")
 
             # Fit to terminal width (accounting for wide emoji like 🔒) so the toolbar never wraps on 80-col terminals.

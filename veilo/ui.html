@@ -586,6 +586,21 @@
     .seg svg { display: none; }
   }
 
+  @media (max-height: 480px) {  /* low window, or high zoom: most of the height belongs to the answer */
+    html { scroll-padding-top: 0; }
+    .topbar { position: static; }
+    body:not(.home) .dock { padding: var(--s-3) var(--s-3) 6px; }
+    body:not(.home) .disclose { display: none; }
+    body:not(.home) .pill { padding: 4px 6px 4px var(--s-3); }
+    body:not(.home) textarea { max-height: 72px; }
+    body:not(.home) .tools { padding: 2px 6px; }
+    body:not(.home) .tools:not(:has(.fetchoff)) { flex-wrap: nowrap; }
+    body:not(.home) .tool:not(.lock) { padding: 0 var(--s-2); }
+    body:not(.home) .tool:not(.lock):not(.fetchoff)::after { content: none; }
+    body:not(.home) .tool.lock { min-width: 0; }
+    body:not(.home) :is(.folderpanel, .attached) { max-height: calc(100vh - 170px); overflow-y: auto; }
+  }
+
   @media (min-width: 861px) and (max-width: 1040px) {
     :root { --side-w: 236px; }
     .tool:not(.lock):not(.fetchoff)::after { content: none; }  /* icon only; title and aria-label still name it */
@@ -1982,6 +1997,7 @@ function setRunning(on) {
 }
 
 let current = null, privateMode = false;
+let fileLock = false, webNever = false;  // webNever: strict mode with a service whose search can only be off from the start
 let webOff = false;  // once locked: web search is off too, not only web pages (from /info: it depends on the service and strict mode)
 const ph = (home = document.body.classList.contains("home")) => privateMode ? L("Frage nur an Ihr lokales Modell …", "Ask your local model only …", "Question à votre modèle local uniquement…", "Domanda solo al suo modello locale…")
   : home ? I18N[LANG].placeholder : L("Folgefrage stellen …", "Ask a follow-up …", "Poser une question de suivi…", "Faccia un’altra domanda…");
@@ -1989,8 +2005,13 @@ const ph = (home = document.body.classList.contains("home")) => privateMode ? L(
 function syncState() {
   $("disclosetxt").textContent = privateMode ? L("Nur lokal: nichts geht an die Online-KI", "Local only: nothing goes to the cloud AI", "Local uniquement : rien ne part vers l’IA en ligne", "Solo locale: nulla va all’IA online") : I18N[LANG].disclose;
   const w = $("webtool");
+  w.classList.toggle("fetchoff", fileLock || webNever);
   w.dataset.off = webOff ? L("Web: aus", "Web: off", "Web : désactivé", "Web: disattivato") : L("Web: nur Suche", "Web: search only", "Web : recherche seulement", "Web: solo ricerca");
   w.title = privateMode ? L("Mit «Nur lokal» gibt es keine Websuche", "No web search with “Local only”", "Pas de recherche Web en « Local uniquement »", "Nessuna ricerca web con «Solo locale»")  // the local model has no internet
+    : webNever ? L(`Strikter Modus: ${CLOUD} sucht nicht im Web, auch nicht vor dem ersten Dateizugriff. Mit Claude oder Antigravity geht die Websuche bis dahin.`,
+                   `Strict mode: ${CLOUD} does not search the web, not even before the first file access. With Claude or Antigravity web search works until then.`,
+                   `Mode strict : ${CLOUD} ne cherche pas sur le Web, même avant le premier accès aux fichiers. Avec Claude ou Antigravity, la recherche Web fonctionne jusque-là.`,
+                   `Modalità rigorosa: ${CLOUD} non cerca sul web, nemmeno prima del primo accesso ai file. Con Claude o Antigravity la ricerca web funziona fino ad allora.`)
     : w.classList.contains("fetchoff") && webOff ? L("In diesem Gespräch kein Web mehr: Dateiinhalte gingen an die Cloud, darum sind Websuche und Webseiten gesperrt. Ein neues Gespräch hebt das auf.",
                                                      "No more web in this conversation: file contents went to the cloud, so web search and web pages are locked. A new chat lifts this.",
                                                      "Plus de Web dans cette conversation : des contenus de fichiers sont partis vers le cloud, la recherche et les pages Web sont donc bloquées. Une nouvelle conversation lève ce blocage.",
@@ -2340,7 +2361,7 @@ async function newThread() {
 }
 // after file contents went to the cloud, this conversation may at most search the web, not open pages
 function fetchOff(on) {
-  $("webtool").classList.toggle("fetchoff", on);
+  fileLock = on;
   syncState();
 }
 function resetView() {
@@ -2817,7 +2838,7 @@ async function loadInfo() {
     $("folderrow").title = r.folders.map((f) => f.path).join("\n");
     $("firstrun").hidden = connectedFolders.length > 0;
     PUBLIC = r.public_names || [];
-    webOff = r.web_when_locked === "off"; syncState();
+    webOff = r.web_when_locked === "off"; webNever = !!r.web_never; syncState();
     const dev = r.local_host && `«${r.local_host.split(".")[0]}»`;  // rogers-mac-mini.tail….ts.net -> «rogers-mac-mini»
     DEV = dev ? { left: L(`diesen Mac und das Gerät ${dev}`, `this Mac and the device ${dev}`, `ce Mac et l’appareil ${dev}`, `questo Mac e il dispositivo ${dev}`), on: L(`diesem Mac und dem Gerät ${dev}`, `this Mac and the device ${dev}`, `sur ce Mac et l’appareil ${dev}`, `su questo Mac e sul dispositivo ${dev}`), host: dev, full: r.local_host }
               : MAC();
@@ -2830,7 +2851,8 @@ async function loadInfo() {
       : I18N[LANG].how1;
     $("howlocal").title = r.local_host || "";
     const n = r.upload_anyway || 0;
-    $("stricttxt").textContent = r.strict ? L("Strikter Modus: keine Websuche nach Dateizugriff", "Strict mode: no web search after file access", "Mode strict : pas de recherche Web après un accès aux fichiers", "Modalità rigorosa: nessuna ricerca web dopo l’accesso ai file") : "";
+    $("stricttxt").textContent = webNever ? L("Strikter Modus: keine Websuche", "Strict mode: no web search", "Mode strict : pas de recherche Web", "Modalità rigorosa: nessuna ricerca web")
+      : r.strict ? L("Strikter Modus: keine Websuche nach Dateizugriff", "Strict mode: no web search after file access", "Mode strict : pas de recherche Web après un accès aux fichiers", "Modalità rigorosa: nessuna ricerca web dopo l’accesso ai file") : "";
     $("rulestxt").textContent = n ? L(`${n} Ausnahme${n === 1 ? "" : "n"}: passende Dateien gehen ungeprüft an die Cloud`, `${n} exception rule${n === 1 ? "" : "s"}: matching files go to the cloud unchecked`, `${n} ${pl(n, "exception", "exceptions")} : les fichiers concernés partent vers le cloud sans contrôle`, `${n} ${pl(n, "eccezione", "eccezioni")}: i file corrispondenti vanno al cloud senza controllo`) : "";
     $("strictrow").hidden = !r.strict; $("rulesrow").hidden = !n;
     document.body.classList.toggle("remote", !!dev);
