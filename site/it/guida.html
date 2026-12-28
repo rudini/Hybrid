@@ -428,8 +428,11 @@ save_history = false</code></pre>
 
       <section id="aggiornare">
         <h2>Aggiornare e disinstallare</h2>
-<pre><code><span class="p">$ </span>brew update && brew upgrade veilo   <span class="c"># nuova versione</span>
+<pre><code><span class="p">$ </span>brew update                                 <span class="c"># cercare una nuova versione</span>
+<span class="p">$ </span>brew upgrade --formula rudini/hybrid/veilo  <span class="c"># backend</span>
+<span class="p">$ </span>brew upgrade --cask rudini/hybrid/veilo     <span class="c"># app</span>
 <span class="p">$ </span>brew uninstall --zap --cask veilo  <span class="c"># disinstallare, incluse impostazioni e registro</span></code></pre>
+        <p>Il backend e l’app sono due pacchetti, perciò servono due comandi. Poi esca da Veilo con ⌘Q e lo riapra.</p>
         <p>Senza <code>--zap</code> impostazioni, registro e cronologia vengono conservati. I modelli scaricati si trovano nella cache di Hugging Face, in <code>~/.cache/huggingface</code>.</p>
       </section>
 
