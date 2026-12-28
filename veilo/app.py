@@ -3552,7 +3552,10 @@ def main() -> None:
     for note in migrate_legacy():  # data of the former name "hybrid" (~/.hybrid, ~/.config/hybrid)
         print(f"veilo: moved {note}", file=sys.stderr)
     if args.stop_gate:
-        print("Privacy Gate gestoppt." if gate_mod.stop() else "Privacy Gate lief nicht.")
+        lang = args.lang
+        with contextlib.suppress(ValueError):  # a broken config must not keep the process from being stopped
+            lang = lang or load_config().get("language")
+        print(i18n.server_message("Privacy Gate gestoppt." if gate_mod.stop() else "Privacy Gate lief nicht.", lang))
         return
     if args.ui and args.local:
         ap.error("--ui works with a cloud agent, not with --local")

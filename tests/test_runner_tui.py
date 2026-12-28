@@ -1029,7 +1029,7 @@ with tempfile.TemporaryDirectory() as wd_m:
         assert t_m.handle_command("/help") is True
         ps_en = t_m._build_prompt_session()
         tb_en = "".join(frag[1] for frag in ps_en.bottom_toolbar().formatted_text) if hasattr(ps_en.bottom_toolbar(), "formatted_text") else str(ps_en.bottom_toolbar())
-        assert "Hybrid Mode" in tb_en and "folders" in tb_en, tb_en
+        assert "Hybrid Mode" in tb_en and "· 1 folder ·" in tb_en, tb_en
         en_out = core.sanitize_terminal(buf_en.getvalue())
         assert "Hybrid Mode" in en_out and "English (en)" in en_out and "Commands" in en_out, en_out
         # French and Italian: names work as well as codes, and banner, status, help, toolbar and completion follow
@@ -1147,6 +1147,12 @@ try:
     assert _i18n.tr("fr", "_only_en") == "EN" and _i18n.tr("it", "_only_de") == "DE" and _i18n.tr("it", "_nowhere") == "_nowhere"
 finally:
     del _i18n.STRINGS["en"]["_only_en"], _i18n.STRINGS["de"]["_only_de"]
+# one of something: the singular, in every language
+for _lang, _want in (("de", "1 Ordner"), ("en", "1 folder"), ("fr", "1 dossier"), ("it", "1 cartella")):
+    assert _i18n.tr(_lang, "tb_folders", n=1) == _want, _i18n.tr(_lang, "tb_folders", n=1)
+assert _i18n.tr("en", "tb_folders", n=2) == "2 folders" and _i18n.tr("en", "tb_folders", n=0) == "0 folders"
+assert _i18n.tr("en", "status_reachable_n", n=1) == "● reachable (1 model loaded)" and "1 Stelle ersetzt" in _i18n.tr("de", "outbox_sub_replaced", n=1, chars=5)
+assert _i18n.server_message("Privacy Gate gestoppt.", "en") == "Privacy Gate stopped."
 assert _i18n.tr("fr", "files_count", n=3) == "3 fichiers" and _i18n.tr("it", "status_lang_val") == "Italiano (it)"
 assert _i18n.review_label("Text aus a.txt", "fr") == "Texte de a.txt" and _i18n.review_label("Ihre Frage", "it") == "La sua domanda"
 assert _i18n.review_label("Ihre Frage", "de") == "Ihre Frage" and _i18n.review_label_en("Ihre Frage") == "Your question"

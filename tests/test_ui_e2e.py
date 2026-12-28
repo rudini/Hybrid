@@ -701,6 +701,20 @@ def run_e2e() -> None:
                 page.unroute("**/settings/test*")
                 page.unroute("**/local/status*")
 
+                # 18. One "Ask again" per answer, whatever went wrong; the settings say that the checking model stays on
+                for case, alerts in (("plain", []), ("error with retry", [True]), ("error without", [False]), ("two alerts", [True, True])):
+                    shown = page.evaluate("""([alerts]) => {
+                      const t = addTurn("Case");
+                      for (const retry of alerts) t.alert("Title", "Text", null, retry);
+                      t.done("", "Fehler.");
+                      return [...document.querySelector("#thread .turn:last-child").querySelectorAll("button")]
+                        .filter((b) => b.textContent.trim() === "Ask again" && b.checkVisibility()).length;
+                    }""", [alerts])
+                    assert shown == 1, (case, shown)
+                from veilo import gate as gate_mod
+                assert gate_mod.IDLE_SECONDS == 3600  # "one hour" below
+                assert "one hour after the last check" in page.text_content("#gatenote")
+
                 assert not page_errors, f"Uncaught page errors: {page_errors}"
                 assert not console_errors, f"Console errors: {console_errors}"
                 browser.close()
