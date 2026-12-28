@@ -529,6 +529,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
           .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--safe);
                  margin-right: 8px; animation: pulse 1.2s ease-in-out infinite; vertical-align: middle; }
           .status { color: var(--muted); font-size: 15px; }
+          #live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
           .hint { color: var(--muted); font-size: 13px; margin-top: 14px; visibility: hidden; opacity: 0; animation: show .6s 8s forwards; }
           .bar { width: 280px; height: 6px; margin: 16px auto 0; border-radius: 3px; overflow: hidden;
                  background: color-mix(in srgb, var(--muted) 25%, transparent); }
@@ -536,7 +537,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
           .fill { height: 100%; width: 0; border-radius: 3px; background: var(--safe); transition: width .4s ease; }
           .bar.busy .fill { width: 30%; animation: slide 1.4s ease-in-out infinite; }
           @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
-          @media (prefers-reduced-motion: reduce) { .bar.busy .fill { animation: none; width: 100%; opacity: .5; } .fill { transition: none; } }
+          @media (prefers-reduced-motion: reduce) { .bar.busy .fill { animation: none; width: 100%; opacity: .5; } .fill { transition: none; } .dot { animation: none; } }
           @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
           @keyframes show { to { visibility: visible; opacity: 1; } }
         </style></head><body>
@@ -549,6 +550,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             </svg>
             <div class="brand">Veilo</div>
             <div class="status"><span class="dot"></span><span id="st">\(safe)</span></div>
+            <div id="live" role="status"></div>
             <div class="bar" id="bar" role="progressbar" aria-label="\(L("Prüfmodell", "Checking model", "Modèle de contrôle", "Modello di controllo"))" aria-valuemin="0" aria-valuemax="100" hidden><div class="fill" id="fill"></div></div>
             <div class="hint">\(L("Beim ersten Start lädt Veilo das Prüfmodell (ca. 1.2 GB) herunter. Das kann einige Minuten dauern und passiert nur einmal.",
                                   "On first start Veilo downloads the checking model (about 1.2 GB). This can take a few minutes and happens only once.",
@@ -569,6 +571,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
           if (!st || !bar || !fill) return;
           var p = \(pct);
           st.textContent = \(jsonString(text));
+          var live = document.getElementById('live'), step = p === null ? 'load' : String(Math.floor(p / 10));
+          if (live && live.dataset.step !== step) { live.dataset.step = step; live.textContent = st.textContent; }  // VoiceOver: every tenth, not every figure
           bar.hidden = false;
           bar.classList.toggle('busy', p === null);
           if (p === null) { bar.removeAttribute('aria-valuenow'); fill.style.width = ''; }
@@ -579,7 +583,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     }
 
     private func updateLoadingStatus(_ status: String) {
-        let js = "if (document.getElementById('st')) document.getElementById('st').textContent = \(jsonString(status));"
+        let js = "for (const id of ['st', 'live']) if (document.getElementById(id)) document.getElementById(id).textContent = \(jsonString(status));"
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
 

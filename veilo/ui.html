@@ -193,6 +193,7 @@
     background: rgb(var(--shadow) / .4); backdrop-filter: blur(2px); }
   .modelwait[hidden] { display: none; }
   .modelwait > div { display: grid; gap: var(--s-4); width: min(460px, 100%); padding: var(--s-6); border-radius: var(--r-l); background: var(--panel); box-shadow: var(--e-2); }
+  .modelwait h2:focus { outline: 0; }  /* focused by script only, as a place to read on from */
   .modelwait h2 { margin: 0; font-size: var(--t-l); }
   .modelwait p { margin: 0; }
   .modelwait progress, #builtin-bar { width: 100%; height: 8px; accent-color: var(--safe); }
@@ -629,9 +630,9 @@
   </div>
 </aside>
 <div class="modelwait" id="modelwait" hidden><div>
-  <h2 id="mw-title"></h2>
-  <p id="mw-state" role="status"></p>
-  <progress id="mw-bar" max="1"></progress>
+  <h2 id="mw-title" tabindex="-1"></h2>
+  <p id="mw-state"></p><div class="sr" id="mw-live" role="status"></div>
+  <progress id="mw-bar" max="1" aria-labelledby="mw-title"></progress>
   <p class="fine" id="mw-note"></p>
   <div class="actions"><button class="btn primary" type="button" id="mw-retry" hidden>Nochmals versuchen</button><button class="btn" type="button" id="mw-settings">Anderes Modell wählen …</button><button class="btn" type="button" id="mw-close" hidden>Schliessen</button></div>
 </div></div>
@@ -729,7 +730,7 @@
         <option value="builtin"></option><option value="network"></option></select></label>
       <div class="stack" id="builtinbox" hidden>
         <label class="field"><span id="builtin-label">Modell</span><select name="local_builtin"></select></label>
-        <p class="msg" id="builtin-state" role="status"></p>
+        <p class="msg" id="builtin-state"></p><div class="sr" id="builtin-live" role="status"></div>
         <progress id="builtin-bar" max="1" hidden></progress>
         <p class="fine" id="builtin-note"></p>
       </div>
@@ -2257,7 +2258,7 @@ async function loadHistory() {
       btn.addEventListener("click", () => openConversation(c.id));
       const del = document.createElement("button");
       del.type = "button"; del.className = "hdel"; del.textContent = "×";
-      del.setAttribute("aria-label", L("Gespräch löschen", "Delete conversation", "Supprimer la conversation", "Elimina la conversazione"));
+      del.setAttribute("aria-label", L(`Gespräch «${c.title || c.id}» löschen`, `Delete conversation “${c.title || c.id}”`, `Supprimer la conversation « ${c.title || c.id} »`, `Elimina la conversazione «${c.title || c.id}»`));
       del.addEventListener("click", async (e) => {
         e.stopPropagation();
         if (running || !confirm(L(`«${c.title || c.id}» löschen?`, `Delete “${c.title || c.id}”?`, `Supprimer « ${c.title || c.id} » ?`, `Eliminare «${c.title || c.id}»?`))) return;
@@ -2449,6 +2450,7 @@ function extRow(name, info, onEdit, onDelete, onTest) {
     row.append(t);
   }
   row.append(e, d);
+  for (const b of row.querySelectorAll("button")) b.setAttribute("aria-label", `${b.textContent}: ${name}`);  // the same words in every row
   const wrap = document.createElement("div"); wrap.append(row, out);
   return wrap;
 }
@@ -2522,6 +2524,13 @@ const builtinText = (r) => r.state === "unsupported" ? L("Das eingebaute Modell 
   : r.state === "downloading" ? L(`Wird heruntergeladen: ${r.done_gb} von ${r.size_gb} GB`, `Downloading: ${r.done_gb} of ${r.size_gb} GB`, `Téléchargement : ${r.done_gb} sur ${r.size_gb} Go`, `Download in corso: ${r.done_gb} di ${r.size_gb} GB`)
   : r.done_gb >= r.size_gb * 0.98 ? L("Bereits auf diesem Mac. Startet beim Speichern.", "Already on this Mac. Starts when you save.", "Déjà sur ce Mac. Démarre à l’enregistrement.", "Già su questo Mac. Si avvia al salvataggio.")
   : L(`Beim Speichern lädt Veilo ${r.size_gb} GB von Hugging Face und startet das Modell.`, `When you save, Veilo downloads ${r.size_gb} GB from Hugging Face and starts the model.`, `À l’enregistrement, Veilo télécharge ${r.size_gb} Go depuis Hugging Face et démarre le modèle.`, `Al salvataggio Veilo scarica ${r.size_gb} GB da Hugging Face e avvia il modello.`);
+// Screen readers hear a new state and every tenth of the download, not each refresh of the figures
+const hear = (el, r) => {
+  const tenth = r.state === "downloading" ? Math.min(10, Math.floor(r.done_gb / r.size_gb * 10) || 0) : null;
+  const step = [r.state, r.repo, tenth, LANG].join();
+  if (el.dataset.step === step) return;
+  el.dataset.step = step; el.textContent = builtinText(r) + (tenth === null ? "" : ` (${tenth * 10} %)`);
+};
 async function showBuiltin() {
   clearTimeout(builtinTimer);
   const builtin = sf.local_mode.value === "builtin";
@@ -2538,11 +2547,11 @@ async function showBuiltin() {
     pickEl.replaceChildren(...models.map((m, i) => new Option(`${m.name} · ${m.size_gb} GB` + (i ? "" : L(" (empfohlen)", " (recommended)", " (recommandé)", " (consigliato)")), i ? m.repo : "")));
     pickEl.value = models.findIndex((m) => m.repo === r.repo) > 0 ? r.repo : "";
     $("builtin-state").className = "msg" + (r.state === "ready" ? " ok" : r.state === "unsupported" || r.state === "none" ? " bad" : "");
-    $("builtin-state").textContent = builtinText(r);
+    $("builtin-state").textContent = builtinText(r); hear($("builtin-live"), r);
     const bar = $("builtin-bar");  // download: how far; loading into memory: busy, without a value
     bar.hidden = r.state !== "downloading" && r.state !== "loading";
     if (r.state === "downloading") bar.value = r.size_gb ? r.done_gb / r.size_gb : 0; else bar.removeAttribute("value");
-    bar.setAttribute("aria-label", builtinText(r));
+    bar.setAttribute("aria-label", r.model || "");
     $("builtin-note").textContent = r.model ? L(
       `Braucht rund ${r.need_gb} GB Arbeitsspeicher (Modell ${r.size_gb} GB, Kontext ${Math.round(r.ctx / 1024)}k Token). Empfohlen ist das grösste Modell, das auf diesen Mac passt; ein kleineres antwortet schneller, liest aber weniger genau. Veilo beendet das Modell mit der App. Ihre Dateien bleiben auf diesem Mac.`,
       `Needs about ${r.need_gb} GB of memory (model ${r.size_gb} GB, context ${Math.round(r.ctx / 1024)}k tokens). Recommended is the largest model that fits this Mac; a smaller one answers faster but reads less accurately. Veilo stops the model with the app. Your files stay on this Mac.`,
@@ -2728,6 +2737,7 @@ $("choosefolder").addEventListener("click", async () => {
 
 // sidebar: is the local model reachable, and which folders can the tools see
 let localOff = false, modelFailed = false;
+const mwState = (text) => { $("mw-state").textContent = text; if ($("mw-live").textContent !== text) $("mw-live").textContent = text; delete $("mw-live").dataset.step; };
 async function checkLocal(quiet) {
   const t = I18N[LANG];
   if (quiet !== true) { $("localdot").className = "dot wait"; $("localtxt").textContent = t.localChecking; }
@@ -2742,17 +2752,17 @@ async function checkLocal(quiet) {
     if (checkLocal.waiting && !waiting && b.active && b.state === "off") modelFailed = true;
     else if (r.ok || waiting || !b.active) modelFailed = false;
     checkLocal.waiting = waiting;
-    const over = waiting || modelFailed;
+    const over = waiting || modelFailed, wasOver = !$("modelwait").hidden, at = document.activeElement;
     $("modelwait").hidden = !over; document.querySelector("main").inert = over;  // no questions until the model is there
     $("mw-bar").hidden = $("mw-note").hidden = !waiting; $("mw-retry").hidden = $("mw-close").hidden = !modelFailed;
     if (modelFailed) {
       $("mw-title").textContent = L("Das lokale Modell ist nicht gestartet", "The local model did not start", "Le modèle local n’a pas démarré", "Il modello locale non si è avviato");
-      $("mw-state").textContent = L("Download oder Laden wurde unterbrochen. Versuchen Sie es nochmals, oder wählen Sie ein anderes Modell.", "The download or loading was interrupted. Try again, or choose another model.", "Le téléchargement ou le chargement a été interrompu. Réessayez ou choisissez un autre modèle.", "Il download o il caricamento è stato interrotto. Riprovi oppure scelga un altro modello.");
+      mwState(L("Download oder Laden wurde unterbrochen. Versuchen Sie es nochmals, oder wählen Sie ein anderes Modell.", "The download or loading was interrupted. Try again, or choose another model.", "Le téléchargement ou le chargement a été interrompu. Réessayez ou choisissez un autre modèle.", "Il download o il caricamento è stato interrotto. Riprovi oppure scelga un altro modello."));
     }
     if (waiting) {
       $("localdot").className = "dot wait"; $("localtxt").textContent = builtinText(b);
       $("mw-title").textContent = L(`${b.model} wird eingerichtet`, `Setting up ${b.model}`, `Installation de ${b.model}`, `Configurazione di ${b.model}`);
-      $("mw-state").textContent = builtinText(b);
+      $("mw-state").textContent = builtinText(b); hear($("mw-live"), b);
       b.state === "downloading" ? $("mw-bar").value = b.done_gb / b.size_gb : $("mw-bar").removeAttribute("value");
       $("mw-note").textContent = L("Einmaliger Download. Veilo ist bereit, sobald das Modell geladen ist. Sie können das Fenster offen lassen.",
                                    "One-time download. Veilo is ready as soon as the model has loaded. You can leave the window open.",
@@ -2760,18 +2770,26 @@ async function checkLocal(quiet) {
                                    "Download una tantum. Veilo è pronto non appena il modello è caricato. Può lasciare la finestra aperta.");
       clearTimeout(checkLocal.timer); checkLocal.timer = setTimeout(checkLocal, 3000);
     }
+    // the page behind the panel is out of reach, and so are buttons that just went away: whoever was there goes on in the
+    // panel, and back to the question field once the model is there
+    const lost = !at || at === document.body;
+    if (!document.querySelector("dialog[open]")) {
+      if (over && ((lost && !wasOver) || at?.closest("main, .modelwait [hidden]"))) $("mw-title").focus();
+      else if (!over && wasOver && (lost || at.closest(".modelwait"))) $("q").focus();
+    }
+    if (!over && wasOver && r.ok) say(t.localReady);
   } catch { localOff = true; $("localdot").className = "dot bad"; $("localtxt").textContent = L("Veilo-Server offline", "Veilo server offline", "Serveur Veilo hors ligne", "Server Veilo offline"); }
 }
 // offline is not final: look again now and then, while someone can see it
 setInterval(() => { if (localOff && !checkLocal.waiting && !document.hidden) checkLocal(true); }, 15000);
 $("mw-close").addEventListener("click", () => { modelFailed = false; $("modelwait").hidden = true; document.querySelector("main").inert = false; $("q").focus(); });
 $("mw-retry").addEventListener("click", async () => {  // saving "built in" again is what starts the model
-  $("mw-state").textContent = L("Wird gestartet …", "Starting …", "Démarrage…", "Avvio in corso…");
+  mwState(L("Wird gestartet …", "Starting …", "Démarrage…", "Avvio in corso…"));
   try {
     const res = await api("/settings", { local_mode: "builtin" });
-    if (!res.ok) { $("mw-state").textContent = srv((await res.json().catch(() => ({}))).error || "") || L("Start fehlgeschlagen.", "Starting failed.", "Échec du démarrage.", "Avvio non riuscito."); return; }
+    if (!res.ok) { mwState(srv((await res.json().catch(() => ({}))).error || "") || L("Start fehlgeschlagen.", "Starting failed.", "Échec du démarrage.", "Avvio non riuscito.")); return; }
     checkLocal.waiting = true; checkLocal();  // if it is off again at once, that counts as failed
-  } catch { $("mw-state").textContent = L("Veilo-Server offline", "Veilo server offline", "Serveur Veilo hors ligne", "Server Veilo offline"); }
+  } catch { mwState(L("Veilo-Server offline", "Veilo server offline", "Serveur Veilo hors ligne", "Server Veilo offline")); }
 });
 async function loadInfo() {
   try {

@@ -650,6 +650,57 @@ def run_e2e() -> None:
                 assert not misfits, "\n".join(misfits)
                 cfg.update(language="en")
 
+                # 17. Screen reader: repeated buttons say what they belong to; the model download speaks up now and then
+                page.set_viewport_size({"width": 1280, "height": 800})
+                page.reload()
+                page.locator("#history .hdel").first.wait_for()
+                rows = page.eval_on_selector_all("#history .hrow", "rs => rs.map(r => [r.querySelector('.hopen').textContent, r.querySelector('.hdel').getAttribute('aria-label')])")
+                assert rows and all(label == f"Delete conversation “{title}”" for title, label in rows), rows
+                names = page.evaluate("""() => {
+                  const wrap = extRow("notes", "", () => {}, () => {}, true);
+                  return [...wrap.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
+                }""")
+                assert names == ["Test: notes", "Edit: notes", "Delete: notes"], names
+
+                model = {"ok": False, "state": "downloading", "done_gb": 0.1}
+                page.route("**/settings/test*", lambda r: r.fulfill(json={"ok": model["ok"]}))
+                page.route("**/local/status*", lambda r: r.fulfill(json={
+                    "active": True, "model": "Gemma", "repo": "g", "size_gb": 10.0, "state": model["state"], "done_gb": model["done_gb"]}))
+                page.focus("#q")
+                page.evaluate("""() => { window.heard = [];
+                  new MutationObserver(() => { const t = document.getElementById("mw-live").textContent; if (t) heard.push(t); })
+                    .observe(document.getElementById("mw-live"), { childList: true, characterData: true, subtree: true }); }""")
+                focused = lambda: page.evaluate("document.activeElement.id")
+                for done in (0.1, 0.3, 0.6, 0.9, 1.1, 1.4, 1.9, 2.0):
+                    model["done_gb"] = done
+                    page.evaluate("checkLocal(true)")
+                assert "2 of 10 GB" in page.text_content("#mw-state") and focused() == "mw-title", focused()
+                assert page.evaluate("heard") == ["Downloading: 0.1 of 10 GB (0 %)", "Downloading: 1.1 of 10 GB (10 %)",
+                                                  "Downloading: 2 of 10 GB (20 %)"], page.evaluate("heard")
+                assert not page.locator("#mw-state[role]").count()
+                assert page.get_by_role("progressbar", name="Setting up Gemma").count() == 1
+                model["state"] = "loading"
+                page.evaluate("checkLocal(true)")
+                page.evaluate("checkLocal(true)")
+                model["state"] = "off"
+                page.evaluate("checkLocal(true)")
+                assert page.evaluate("heard.slice(3).map((t) => t.slice(0, 12))") == ["Loading into", "The download"], page.evaluate("heard")
+                page.focus("#mw-retry")  # it goes away once the model starts again
+                model["state"] = "loading"
+                page.evaluate("checkLocal(true)")
+                assert focused() == "mw-title", focused()
+                model["ok"] = True
+                page.evaluate("checkLocal(true)")
+                assert focused() == "q" and page.locator("#modelwait").is_hidden(), focused()
+                page.wait_for_function("() => document.getElementById('live').textContent === I18N.en.localReady")
+                # the settings dialog shows the same figures: heard there in the same steps, under a steady name
+                heard = page.evaluate("""() => { const el = document.createElement("div"), out = [];
+                  for (const done_gb of [1, 1.5, 1.9, 2.2]) { hear(el, { state: "downloading", repo: "g", done_gb, size_gb: 10 }); out.push(el.textContent); }
+                  return new Set(out).size; }""")
+                assert heard == 2 and page.get_attribute("#builtin-live", "role") == "status" and not page.locator("#builtin-state[role]").count()
+                page.unroute("**/settings/test*")
+                page.unroute("**/local/status*")
+
                 assert not page_errors, f"Uncaught page errors: {page_errors}"
                 assert not console_errors, f"Console errors: {console_errors}"
                 browser.close()
