@@ -53,6 +53,12 @@ and processes (assumed); the local model may run on another device reached over 
   Reason: intended behaviour. Source: README.
 - N3 A local model on another device reading files unredacted. Reason: the user confirms trust. Source: README, settings.
 - N4 Codex opening web pages in the same answer after file contents were shared (from the next question on, web is off). Reason: known limit of that CLI. Source: README.
+- N5 A value that an exception in `veilo/gate.py` `clean` leaves readable on purpose: clock times and weekdays,
+  timetable entries, workplaces and destinations, device codes, fractions, hotlines, job mailboxes, dates of job starts,
+  festivals and deliveries, contact details in a complete company imprint. Reason: replacing them makes harmless documents
+  less useful. Accepted: times, timetable entries, device codes and fractions stay readable even when the text names a person.
+  Source: README. Still wanted (W1): a value that gets out although a guard of its exception should have held, such as an
+  event date next to a detected person, AHV number, card or secret.
 
 ## Validation
 - V1 A W1/W3 finding names the input (file, prompt or tool call), the principal that controls it, and the code path to
