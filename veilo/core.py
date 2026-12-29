@@ -595,11 +595,12 @@ _HEALTH_APPOINTMENT = re.compile(
     rf"\b{_CARER}[- ]?termin\b|\bArzttermin\w*",
     re.IGNORECASE,
 )
-# Counted together with _SENSITIVE_HEALTH: two different ones are needed. "Sucht" only as a noun, not "sucht" (seeks).
+# Counted together with _SENSITIVE_HEALTH: two different ones are needed. "Sucht" and "Befunden" only as nouns, not
+# "sucht" (seeks) or "befunden" (found).
 _HEALTH_MORE = re.compile(
-    r"\b(?:Diagnosen|Befunde[ns]?|Therapien|Patient(?:en|innen)|Spit[aä]l\w+|Haus[aä]rzt\w*|Krankschreibungen|"
+    r"\b(?:Diagnosen|(?-i:Befunde[ns]?)|Therapien|Patient(?:en|innen)|Spit[aä]l\w+|Haus[aä]rzt\w*|Krankschreibungen|"
     r"krankgeschrieben\w*|arbeitsunfähig\w*|Arztzeugnis\w*|Medikament\w*|(?-i:Sucht)|süchtig\w*|Krebs|Tumor\w*|"
-    r"Onkolog\w*|Metastas\w*|Diabet\w*|Epileps\w*|Demenz|dement\w*|Alzheimer|Parkinson|Multiple\s+Sklerose|"
+    r"Onkolog\w*|Metastas\w*|Diabet\w*|Epileps\w*|Demenz|dement(?:e[nrsm]?)?|Alzheimer|Parkinson|Multiple\s+Sklerose|"
     r"Hepatitis|Asthma|Burn-?out|Angststörung\w*|Panikattacke\w*|Essstörung\w*|Magersucht|Bulimie|ADHS|Autis\w*|"
     r"Borderline|bipolar\w*|Belastungsstörung\w*|Psycholog\w*|schwanger\w*|Abtreibung\w*|Gynäkolog\w*|"
     r"Geschlechtskrankheit\w*|Klinik(?:en)?|Rehabilitation|Invalidität|Behinderung\w*|Pflegeheim|Spitex|"

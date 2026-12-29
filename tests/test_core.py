@@ -446,6 +446,7 @@ for hit in (
     "Ich bin seit drei Wochen wegen Burnout krankgeschrieben",
     "Die Diagnosen und Befunde liegen bei",
     "Kampf gegen die Sucht, jetzt in der Klinik",
+    "Die demente Bewohnerin kommt ins Spital",
 ):
     assert sensitive_category(hit), hit
 for miss in (
@@ -455,6 +456,8 @@ for miss in (
     "Sitzung der Gewerkschaft am Montag",
     "Das Spital Baden sucht eine Informatikerin",  # the verb, not "Sucht"
     "Fehler-Diagnose: Die Diagnosen des Servers sind leer",  # one word in two forms
+    "Das Spital dementiert die Vorwürfe",  # to deny, not "dement"
+    "Das Spital hat die Offerte für gut befunden",  # the verb, not "Befunden"
     "Termine der Klinik-IT: Wartungsfenster am Montag",
     "Termin für die Sitzung des Vorstands: 14.30 Uhr",
     "Bei Krankheit ist ab dem dritten Tag ein Arztzeugnis einzureichen",
