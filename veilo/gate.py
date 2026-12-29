@@ -213,62 +213,75 @@ _BEFORE_EVENT_DATE = re.compile(
     r"(?:\b[Ww]ir suchen (?:per|ab)(?: dem)?|\b(?:Sommer|Herbst|Winter|Frühlings|Dorf|Quartier|Schul|Stadt)fest (?:am|vom)"
     r"|\bLiefertermin verschiebt sich auf den \d{1,2}\.\d{1,2}\.\d{4}, die (?:Rechnung|Bestellung|Offerte) vom"
     r"|\bLiefertermin(?: verschiebt sich auf den| ist der|:)) (?:" + _DAY + r",? )?$")
+# The checks below run once per hit: test the hit and its close surroundings first, the line (which can be the whole
+# file) last, and never copy the rest of the text.
 def _line_at(text: str, s: int, e: int) -> str:
-    return text[text.rfind("\n", 0, s) + 1:e] + text[e:].split("\n", 1)[0]
-def _trim(text: str, s: int, e: int) -> tuple[int, str, str]:
-    start = s + len(text[s:e]) - len(text[s:e].lstrip())
-    return start, text[s:e].strip().rstrip(" .,;"), _line_at(text, start, e)
+    end = text.find("\n", e)
+    return text[text.rfind("\n", 0, s) + 1:end if end >= 0 else len(text)]
+def _trim(text: str, s: int, e: int) -> tuple[int, str]:
+    """(start, value) without the blanks and punctuation around the hit."""
+    return s + len(text[s:e]) - len(text[s:e].lstrip()), text[s:e].strip().rstrip(" .,;")
 def _homelike(value: str, line: str) -> bool:
     return bool(_STREET_LIKE.search(value) or _HOME_HINT.search(line) or re.search(r"\b\d{4,5}\s+[A-ZÄÖÜ]", line))
 def _time_without_date(text: str, s: int, e: int) -> bool:
     value = text[s:e].strip(" \t\n,;")
-    if _LIFE_EVENT.search(_line_at(text, s, e)):
-        return False
     if _CLOCK.fullmatch(value) or (value and _CLOCK.fullmatch(value + " Uhr") and re.match(r"\s*Uhr\b", text[e:e + 8])):
-        return s == 0 or not (text[s - 1].isdigit() or text[s - 1] in ".:/-")
-    return bool(re.fullmatch(_DAY, value) and _BEFORE_WEEKDAY.search(text[max(0, s - 12):s]))
+        fits = s == 0 or not (text[s - 1].isdigit() or text[s - 1] in ".:/-")
+    else:
+        fits = re.fullmatch(_DAY, value) and _BEFORE_WEEKDAY.search(text[max(0, s - 12):s])
+    return bool(fits) and not _LIFE_EVENT.search(_line_at(text, s, e))
 def _event_date(text: str, s: int, e: int) -> bool:
-    s, value, line = _trim(text, s, e)
-    return bool(_FULL_DATE.fullmatch(value) and text.count(value) == 1 and not _LIFE_EVENT.search(line)
-                and not _HOME_HINT.search(line) and not re.match(r"[ .]?\d", text[s + len(value):])
-                and _BEFORE_EVENT_DATE.search(text[max(0, s - 80):s]))
+    s, value = _trim(text, s, e)
+    end = s + len(value)
+    if (not _FULL_DATE.fullmatch(value) or not _BEFORE_EVENT_DATE.search(text[max(0, s - 80):s])
+            or re.match(r"[ .]?\d", text[end:end + 2]) or text.count(value) != 1):
+        return False
+    line = _line_at(text, s, e)
+    return not _LIFE_EVENT.search(line) and not _HOME_HINT.search(line)
 def _timetable_entry(text: str, s: int, e: int) -> bool:
-    s, value, line = _trim(text, s, e)
-    if (not value or counts(value, "private_address") or _homelike(value, line)
-            or not _HAS_STOP_TIME.search(line) or not _TRANSIT_LINE.search(line)):
+    s, value = _trim(text, s, e)
+    if not value or counts(value, "private_address"):
         return False
     time_next = bool(re.match(r"\s+" + _STOP_TIME + r"\b", text[e:e + 14]))
     if _ITINERARY.fullmatch(value):
-        return bool(re.search(r"\d", value) or re.match(r"Umsteigen|Anschluss", value)) or time_next
-    before = re.search(r"\b(ab|an|Abfahrt|Ankunft)\s$", text[max(0, s - 10):s])
-    return bool(before and _ITINERARY.fullmatch(before.group(1) + " " + value)
+        fits = re.search(r"\d", value) or re.match(r"Umsteigen|Anschluss", value) or time_next
+    else:
+        before = re.search(r"\b(ab|an|Abfahrt|Ankunft)\s$", text[max(0, s - 10):s])
+        fits = (before and _ITINERARY.fullmatch(before.group(1) + " " + value)
                 and (_HAS_STOP_TIME.search(value) or time_next))
-def _train_stop(text: str, s: int, e: int, label: str) -> bool:
-    start, value, line = _trim(text, s, e)
-    if label not in ("account_number", "private_date", "private_person") or _LIFE_EVENT.search(line):
+    if not fits:
         return False
-    fits = (re.fullmatch(_TRAIN, value) and _DEPARTURE.match(text[start + len(value):])
+    line = _line_at(text, s, e)
+    return bool(_HAS_STOP_TIME.search(line) and _TRANSIT_LINE.search(line)) and not _homelike(value, line)
+def _train_stop(text: str, s: int, e: int, label: str) -> bool:
+    if label not in ("account_number", "private_date", "private_person"):
+        return False
+    start, value = _trim(text, s, e)
+    fits = (re.fullmatch(_TRAIN, value) and _DEPARTURE.match(text, start + len(value))
             if label == "account_number" else re.fullmatch(_PLACE + r"(?: " + _STOP_TIME + r")?", value)
             and _BEFORE_STATION.search(text[max(0, start - 80):start]))
-    return bool(fits) and _timetable_entry(text, s, e)
+    return bool(fits) and _timetable_entry(text, s, e) and not _LIFE_EVENT.search(_line_at(text, start, e))
 def _names_somebody(text: str, hits: list[Span]) -> bool:
     return any(counts(text[s:e], label) if label in ("private_person", "private_address")
                else label in ("private_email", "private_phone") and not public_contact(text[s:e], label)
                for s, e, label in hits)
 def _public_place(text: str, s: int, e: int) -> bool:
-    s, value, line = _trim(text, s, e)
-    before = text[max(0, s - 80):s]
-    return bool(re.fullmatch(_PLACE, value) and not _homelike(line, line) and not re.match(r"[\s,]*\d", text[e:e + 6])
-                and (_BEFORE_PUBLIC_PLACE.search(before) or _BEFORE_NEWS_PLACE.search(before)
-                     and not _LIFE_EVENT.search(line) and re.match(r" mit[.,]", text[s + len(value):])))
+    s, value = _trim(text, s, e)
+    if not re.fullmatch(_PLACE, value) or re.match(r"[\s,]*\d", text[e:e + 6]):
+        return False
+    before, end = text[max(0, s - 80):s], s + len(value)
+    public = _BEFORE_PUBLIC_PLACE.search(before)
+    if not public and not (_BEFORE_NEWS_PLACE.search(before) and re.match(r" mit[.,]", text[end:end + 5])):
+        return False
+    line = _line_at(text, s, e)
+    return not _homelike(line, line) and bool(public or not _LIFE_EVENT.search(line))
 def _follows(text: str, s: int, e: int, shape: re.Pattern, before: re.Pattern) -> bool:
-    s, value = _trim(text, s, e)[:2]
+    s, value = _trim(text, s, e)
     end = s + len(value)
     return bool(shape.fullmatch(value) and not re.match(r"\w|[ \t]*[-./:]?[ \t]*\d|[-/]\w", text[end:end + 8])
                 and before.search(text[max(0, s - 24):s]))
-def _imprint_contact(text: str, span: Span, hits: list[Span]) -> bool:
+def _imprint_contact(text: str, span: Span, hits: list[Span], m: re.Match | None) -> bool:
     s, e, label = span
-    m = _IMPRINT.search(text)
     if (not m or not (m.start(2) <= s and e <= m.end(2)) or not has_org_legal(m.group(1)) or _HOME_HINT.search(text)
             or re.search(r"c/o|inhaber", text, re.IGNORECASE) or text.count(text[s:e].strip()) != 1
             or any(kind == "private_person" and counts(text[a:b], kind) for a, b, kind in hits)):
@@ -278,13 +291,13 @@ def _imprint_contact(text: str, span: Span, hits: list[Span]) -> bool:
         return public_contact(text[s:e], label) and any(w in domain for w in re.findall(r"[^\W\d_]{4,}", m.group(1).lower()))
     return (label in ("private_address", "private_phone")
             or label == "account_number" and bool(re.fullmatch(_UID, text[s:e].strip())))
-def _released(text: str, span: Span, hits: list[Span], personal: bool) -> bool:
+def _released(text: str, span: Span, hits: list[Span], personal: bool, imprint: re.Match | None) -> bool:
     s, e, label = span
     return (label == "account_number" and _follows(text, s, e, _DEVICE_CODE, _BEFORE_DEVICE_CODE)
             or label == "private_date" and _follows(text, s, e, _FRACTION, _BEFORE_FRACTION)
             or label == "private_phone" and not personal and _follows(text, s, e, _HOTLINE, _BEFORE_HOTLINE)
             or label == "private_email" and not personal and _follows(text, s, e, _JOB_MAIL, _BEFORE_JOB_MAIL)
-            or _imprint_contact(text, span, hits))
+            or _imprint_contact(text, span, hits, imprint))
 def clean(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], list[Span]]:
     merged: list[Span] = []
     for s, e, label in split_long(text, found):
@@ -296,7 +309,10 @@ def clean(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], l
     col = column_spans(text)
     col_hard = [h for h in col if h[2] == "account_number"]
     hits = hard + merged + col
-    personal = any(h[2] == "account_number" for h in hard + col_hard) or _names_somebody(text, hits)
+    imprint = _IMPRINT.search(text)
+    # An AHV number, card, account or secret points to somebody just as a name does.
+    personal = (any(h[2] not in SOFT_LABELS for h in hard + col_hard) or any(h[2] == "secret" for h in hits)
+                or _names_somebody(text, hits))
     out: list[Span] = []
     for s, e, label in merged:
         left_mid = s > 0 and text[s - 1].isalpha() and text[s].isalpha()
@@ -305,13 +321,13 @@ def clean(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], l
             continue
         if label == "private_person" and left_mid and not right_mid and (s == 1 or not text[s - 2].isalpha()):
             s -= 1
-        if _released(text, (s, e, label), hits, personal) or not left_mid and not right_mid and (
+        if _released(text, (s, e, label), hits, personal, imprint) or not left_mid and not right_mid and (
                 label == "private_date" and (_time_without_date(text, s, e) or not personal and _event_date(text, s, e))
                 or label == "private_address" and (_timetable_entry(text, s, e) or not personal and _public_place(text, s, e))
                 or _train_stop(text, s, e, label)):
             continue
         out.append((s, e, label))
-    kept = [h for h in hard if h[2] not in ("private_phone", "private_email") or not _released(text, h, hits, personal)]
+    kept = [h for h in hard if h[2] not in ("private_phone", "private_email") or not _released(text, h, hits, personal, imprint)]
     return kept + col_hard, out + [h for h in col if h[2] != "account_number"]
 
 
