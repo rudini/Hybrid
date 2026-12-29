@@ -4,6 +4,7 @@ from pathlib import Path
 
 import importlib.metadata
 import os
+import time
 
 import veilo
 from veilo import version
@@ -121,6 +122,65 @@ for v, l in (("Seestrasse 4", "private_address"), ("3011 Bern", "private_address
 assert clean("in Genf", [], [(3, 6, "private_address"), (6, 7, "private_address")])[1] == [(3, 7, "private_address")]
 assert clean("Geschäftsführer", [], [(10, 13, "private_person")])[1] == []
 assert clean("[13:18] Gerd: hi", [], [(9, 12, "private_person")])[1] == [(8, 12, "private_person")]
+
+
+def stays_readable(text: str, value: str, label: str, *also: tuple[str, str]) -> bool:
+    """Whether clean() releases `value`, given as a model hit next to the fixed patterns and the hits in `also`."""
+    found = [(text.index(v), text.index(v) + len(v), l) for v, l in ((value, label), *also)]
+    hard, soft = clean(text, regex_spans(text), found)
+    return value in Pseudonyms().redact(text, hard + soft)[0]
+
+
+# gate.clean: harmless values stay readable, and each exception has a guard that keeps the private look-alike replaced
+imprint = ("Impressum\nKeller Gartenbau GmbH\nRebweg 4\n4058 Basel\nTel. 061 626 35 51\ninfo@keller-gartenbau.ch\n"
+           "UID: CHE-123.456.789")
+for ok_text, guarded, value, label in (
+        ("Beginn um 14.30 Uhr im Saal", "Geburt um 14.30 Uhr im Saal", "14.30 Uhr", "private_date"),
+        ("Offen am Sonntag", "Es grüsst Herr Sonntag", "Sonntag", "private_date"),
+        ("IR 36 ab Baden 17.02 Uhr, Gleis 3", "Wohnort: IR 36 ab Baden 17.02 Uhr, Gleis 3", "ab Baden 17.02 Uhr", "private_address"),
+        ("IC 7 ab Bern 15.16 Uhr, an Brig 19.37 Uhr", "Herr Brig kommt mit IC 7 ab Bern 15.16 Uhr", "Brig", "private_person"),
+        ("Arbeitsort: Appenzell", "Wohnort: Appenzell", "Appenzell", "private_address"),
+        ("Ausflug nach Engelberg", "Ausflug nach Engelberg 12", "Engelberg", "private_address"),
+        ("Plus 5 Prozent, teilte sie am Montag in Trogen mit.", "Sie wohnt seit Montag in Trogen mit.", "Trogen", "private_address"),
+        ("Fehlercode AL1352 am Display", "Fehlercode AL1352-7781 am Display", "AL1352", "account_number"),
+        ("Kürze 12/18 vollständig", "Geboren 12/18 in Bern", "12/18", "private_date"),
+        ("Hotline 0800 123 456", "Privat 0800 123 456", "0800 123 456", "private_phone"),
+        ("Bewerbungen an jobs@keller-gmbh.ch", "Bewerbungen an jobs@keller.ch", "jobs@keller-gmbh.ch", "private_email"),
+        ("Wir suchen per 13.3.2027 Verstärkung", "Geboren am 13.3.2027", "13.3.2027", "private_date"),
+        ("Sommerfest am 13.6.2026", "Sommerfest am 13.6.2026 zum Geburtstag", "13.6.2026", "private_date"),
+        (imprint, imprint + "\nInhaber wohnt im Haus", "Rebweg 4", "private_address"),
+        (imprint, imprint.replace(" GmbH", ""), "061 626 35 51", "private_phone"),
+        (imprint, imprint.replace("info@", "petra@"), "info@keller-gartenbau.ch", "private_email")):
+    assert stays_readable(ok_text, value, label), ok_text
+    value = {"jobs@keller-gmbh.ch": "jobs@keller.ch", "info@keller-gartenbau.ch": "petra@keller-gartenbau.ch"}.get(value, value)
+    assert not stays_readable(guarded, value, label), guarded
+# whoever the text identifies, by name or by number, closes the exceptions that rely on an anonymous text
+for ok_text, value, label in (("Arbeitsort: Appenzell", "Appenzell", "private_address"),
+                              ("Hotline 0800 123 456", "0800 123 456", "private_phone"),
+                              ("Bewerbungen an jobs@keller-gmbh.ch", "jobs@keller-gmbh.ch", "private_email"),
+                              ("Wir suchen per 13.3.2027 Verstärkung", "13.3.2027", "private_date")):
+    for who, hit in (("Anna Keller", "private_person"), ("Rosengarten7!", "secret"), ("079 412 55 08", "private_phone")):
+        assert not stays_readable(f"{who}\n{ok_text}", value, label, (who, hit)), (who, ok_text)
+    for number in ("AHV 756.1234.5678.97", "Karte 4111 1111 1111 1111", "CH93 0076 2011 6238 5295 7"):
+        assert not stays_readable(f"{number}\n{ok_text}", value, label), (number, ok_text)
+# a person in the imprint keeps its contact details replaced
+assert not stays_readable(imprint + "\nAnna Keller", "Rebweg 4", "private_address", ("Anna Keller", "private_person"))
+# fixed-pattern hits other than phone and mailbox are never released
+assert all(h in clean(imprint, regex_spans(imprint), [])[0] for h in regex_spans(imprint)
+           if h[2] not in ("private_phone", "private_email"))
+# many hits in a large text, also on one single line: the work per hit must not grow with the text
+for row, value, label, released in (
+        ("Termin 13.3.2027 im Werk, Position 12 geliefert und geprüft", "13.3.2027", "private_date", False),
+        ("Beginn um 14.30 Uhr im Saal, Position 12 geliefert, geprüft", "14.30 Uhr", "private_date", True),
+        ("Sommerfest am 13.6.2026 im Saal, Position 12 ist geliefert", "13.6.2026", "private_date", False),
+        ("IR 36 ab Baden 17.02 Uhr, Gleis 3, der Zug ist pünktlich da", "ab Baden 17.02 Uhr", "private_address", True),
+        ("Arbeitsort: Appenzell, die Stelle ist ab sofort frei, 100 %", "Appenzell", "private_address", True)):
+    for sep in ("\n", " "):
+        big, at, step = (row + sep) * 8000, row.index(value), len(row + sep)
+        rows = [(i * step + at, i * step + at + len(value), label) for i in range(8000)]
+        t0 = time.perf_counter()
+        assert clean(big, [], rows)[1] == ([] if released else rows), row
+        assert time.perf_counter() - t0 < 3, f"clean() is quadratic again: {row}"
 
 # bare company imprints stay cloud-eligible; adding a person or personal email keeps them local
 imp = "Impressum\nMuster Elektro GmbH\nIndustriestrasse 56\n3600 Thun\nTelefon 044 510 37 84\ninfo@muster-elektro.ch\nUID CHE-883.442.581"
