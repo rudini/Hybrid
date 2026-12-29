@@ -43,6 +43,27 @@ Gold-Label: *lokal*, wenn das Dokument eine identifizierbare Privatperson betrif
 Geburtsdatum, private E-Mail oder Telefonnummer, Konto, Ausweisnummer, Secret). Ein reiner Firmenname gilt
 nicht als privat.
 
+## Optimierungsschleife für den Gate
+
+`gate_loop.py` lässt ein Modell neue Fassungen von `gate.clean()` vorschlagen, damit harmlose Dokumente weniger
+unnötig geschwärzt werden. Der Benchmark entscheidet: Eine Fassung bleibt nur, wenn sie besser ist, kein privater Wert
+neu lesbar wird, kein sensibles Dokument neu in die Cloud dürfte und die Tests bestehen. Die Anweisung für das Modell
+steht in `gate_loop_program.md`.
+
+| Schritt | Was er tut |
+|---|---|
+| `uv run python -m eval.gate_loop prepare` | PII-Tracer liest alle Dokumente einmal, die Funde werden gespeichert (rund 4 min auf einem Mac mit Apple Silicon) |
+| `uv run python -m eval.gate_loop run --claude opus --rounds 10` | Vorschläge von Claude Code; mit `--model <name>` von einem lokalen Modell |
+| `uv run python -m eval.gate_loop final` | einmal am Schluss: Testdaten, die weder Modell noch Schleife gesehen haben; schreibt `best.patch` |
+
+Die Daten sind dreigeteilt: `dev` (das Modell sieht Beispiele), `guard` (es erfährt nur, dass es dort gescheitert ist)
+und `test` (nur für `final`). Die Schleife ändert `veilo/gate.py` nie selbst, den Patch prüft und übernimmt ein Mensch.
+
+Lauf vom 29.12.2026 mit Opus, 21 Runden: auf den Testdaten 172 → 92 unnötige Ersetzungen, lesbare private Werte
+unverändert 70. Zwei der vorgeschlagenen Ausnahmen (Kürzel, Kundennummern) wurden von Hand weggelassen, weil sie eine
+Person kennzeichnen können; die Zahlen gelten für die Fassung davor. In `dev` sank die Zahl von 162 auf 0: Ein Teil der
+Regeln passt also nur auf die Vorlagen. Die Testdaten sind damit verbraucht, ein neuer Lauf braucht neue Seeds.
+
 ## Mock des lokalen LLMs
 
 `mock_llm.py` ist ein OpenAI-kompatibler Server. Er ruft die Tools wie ein Modell auf und antwortet in fünf

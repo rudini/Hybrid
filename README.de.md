@@ -49,6 +49,8 @@ Text senden oder zurückhalten. Ein Text, den niemand innert 25 Minuten freigibt
 ## Was Veilo nicht verspricht
 
 - Die Prüfung ist best effort. Was sie nicht als privat erkennt, geht unverändert an die Online-KI.
+- Harmlose Angaben wie Uhrzeiten, Fahrpläne, Hotlines oder das Impressum einer Firma bleiben absichtlich lesbar. Im
+  Zusammenhang kann auch eine Uhrzeit etwas verraten, zum Beispiel bei einem Arzttermin.
 - Namen bekannter Grossunternehmen, die Sie selbst tippen, und Namen, die Sie freigegeben haben (`public_names`),
   bleiben lesbar.
 - Läuft das lokale Modell auf einem anderen Gerät, liest dieses Ihre Dateien ungeschwärzt. Das Protokoll führt

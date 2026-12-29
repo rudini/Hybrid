@@ -48,6 +48,8 @@ keep it); there you type the passage to replace.
 ## What Veilo does not promise
 
 - The check is best effort. Whatever it does not recognise as private goes to the cloud AI unchanged.
+- Harmless details such as clock times, timetables, hotlines or a company's imprint stay readable on purpose. In
+  context even a time can reveal something, for example with a doctor's appointment.
 - Names of well-known large companies that you type yourself, and names you have released (`public_names`),
   stay readable.
 - If the local model runs on another device, that device reads your files unredacted. The audit log then also
