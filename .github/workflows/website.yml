@@ -1,0 +1,66 @@
+name: website
+
+# Publishes site/ to https://rudini.github.io/Hybrid/ after every change on main, or by hand:
+# Actions → website → Run workflow. GitHub Pages serves the branch gh-pages; this mirrors site/ into it.
+# Always publishes the current main, so re-running an old run cannot bring back old pages.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/website.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: website
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+
+      - name: Mirror site/ into gh-pages
+        run: |
+          test -s site/index.html  # never publish an empty site
+          source=$(git rev-parse --short HEAD)
+          git fetch --depth=1 origin gh-pages
+          git worktree add --detach "$RUNNER_TEMP/pages" FETCH_HEAD
+          rsync -rc --delete --exclude=/.git --exclude=/.nojekyll site/ "$RUNNER_TEMP/pages/"
+          cd "$RUNNER_TEMP/pages"
+          touch .nojekyll
+          git add -A
+          if git diff --cached --quiet; then
+            echo "gh-pages already matches site/"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Publish site/ from $source"
+            git push origin HEAD:gh-pages
+          fi
+          echo "PAGES_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      # A push with the workflow token may not start a Pages build, so request it explicitly.
+      - name: Build the pages and wait until they are live
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
+          for _ in $(seq 60); do
+            sleep 10
+            build=$(gh api "repos/$GITHUB_REPOSITORY/pages/builds/latest" --jq '.commit + " " + .status') || continue
+            echo "$build"
+            case "$build" in
+              "$PAGES_SHA built") exit 0 ;;
+              "$PAGES_SHA errored") exit 1 ;;
+            esac
+          done
+          echo "The pages were not live after 10 minutes" >&2; exit 1
