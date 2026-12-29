@@ -590,15 +590,18 @@ _CARER = (r"(?:Psychiat\w*|Psycholog\w*|Psychotherap\w*|Therapeut\w*|Therapie\w*
           r"Zahn[aä]rzt\w*|Spital|Klinik|Arztpraxis|Schwangerschaftsberatung|"
           r"psychiatrist|therapist|oncologist|gyna?ecologist|psychiatre|psychologue|gynécologue|oncologue|"
           r"psichiatra|psicologo|ginecologo|oncologo)")
+# Up to 80 characters of the same sentence: the dots in "14.30 Uhr", "14. März" and "Dr. med." do not end it
+_SAME_SENTENCE = r"(?:[^\n.!?]|(?<=\d)\.|(?<=\bDr)\.|(?<=\bProf)\.|(?<=\bmed)\.){0,80}"
 _HEALTH_APPOINTMENT = re.compile(
-    rf"\b(?:Termin|Sprechstunde|appointment|rendez-vous|appuntamento)\b[^\n.!?]{{0,50}}\b{_CARER}\b|"
+    rf"\b(?:Termin|Sprechstunde|appointment|rendez-vous|appuntamento)\b{_SAME_SENTENCE}\b{_CARER}\b|"
     rf"\b{_CARER}[- ]?termin\b|\bArzttermin\w*",
     re.IGNORECASE,
 )
 # Counted together with _SENSITIVE_HEALTH: two different ones are needed. "Sucht" and "Befunden" only as nouns, not
 # "sucht" (seeks) or "befunden" (found).
 _HEALTH_MORE = re.compile(
-    r"\b(?:Diagnosen|(?-i:Befunde[ns]?)|Therapien|Patient(?:en|innen)|Spit[aä]l\w+|Haus[aä]rzt\w*|Krankschreibungen|"
+    r"\b(?:Diagnosen|(?-i:Befunde[ns]?)|Therapien|Patient(?:en|innen)|Spitals|Spitäler[ns]?|"
+    r"Spital(?:aufenthalt|eintritt|austritt)\w*|Haus[aä]rzt(?:in|innen|en?|es)?|Krankschreibungen|"
     r"krankgeschrieben\w*|arbeitsunfähig\w*|Arztzeugnis\w*|Medikament\w*|(?-i:Sucht)|süchtig\w*|Krebs|Tumor\w*|"
     r"Onkolog\w*|Metastas\w*|Diabet\w*|Epileps\w*|Demenz|dement(?:e[nrsm]?)?|Alzheimer|Parkinson|Multiple\s+Sklerose|"
     r"Hepatitis|Asthma|Burn-?out|Angststörung\w*|Panikattacke\w*|Essstörung\w*|Magersucht|Bulimie|ADHS|Autis\w*|"
@@ -633,6 +636,14 @@ _SENSITIVE_LEGAL = re.compile(
 )
 
 
+_INFLECTION = re.compile(r"(?<=\w{5})(?:innen|ien|ern|ie|in|en|er|es|e|n|s)$")
+
+
+def _health_word(word: str) -> str:
+    """One key for the forms of a word: Diagnose/Diagnosen, Spital/Spitäler, Hausarzt/Hausärztin."""
+    return _INFLECTION.sub("", word.casefold().translate(str.maketrans("äöü", "aou")))
+
+
 def sensitive_category(text: str) -> bool:
     """Detect special-category personal data (Art. 5 lit. c revDSG / Art. 9 DSGVO: health, salary/tax,
     social security, criminal/legal records) even when no person name or ID was detected."""
@@ -643,7 +654,7 @@ def sensitive_category(text: str) -> bool:
         if len(hits) >= 2:
             return True
     # The same word in singular and plural ("Diagnose", "Diagnosen") is one hint, not two
-    return len({m.group().casefold()[:6] for rx in (_SENSITIVE_HEALTH, _HEALTH_MORE) for m in rx.finditer(text)}) >= 2
+    return len({_health_word(m.group()) for rx in (_SENSITIVE_HEALTH, _HEALTH_MORE) for m in rx.finditer(text)}) >= 2
 
 
 def company_imprint(text: str, hard: list[Span], eff: list[Span]) -> bool:

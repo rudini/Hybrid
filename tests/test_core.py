@@ -447,6 +447,10 @@ for hit in (
     "Die Diagnosen und Befunde liegen bei",
     "Kampf gegen die Sucht, jetzt in der Klinik",
     "Die demente Bewohnerin kommt ins Spital",
+    "Termin um 14.30 Uhr beim Psychiater",  # dots in times, dates and titles do not end the sentence
+    "Termin am Donnerstag, 14.03.2027 um 14.30 Uhr beim Onkologen",
+    "Termin bei Dr. med. Keller, Psychiater",
+    "Ich bin in Psychotherapie bei einem Psychologen",  # two words, though they start alike
 ):
     assert sensitive_category(hit), hit
 for miss in (
@@ -456,6 +460,9 @@ for miss in (
     "Sitzung der Gewerkschaft am Montag",
     "Das Spital Baden sucht eine Informatikerin",  # the verb, not "Sucht"
     "Fehler-Diagnose: Die Diagnosen des Servers sind leer",  # one word in two forms
+    "Das Spital Baden und die Spitäler im Aargau: die Spitalleitung informiert",
+    "Hausarzt gesucht: Hausärzte und Hausärztinnen fehlen auf dem Land",
+    "Der Termin steht. Die Klinik sucht Personal.",
     "Das Spital dementiert die Vorwürfe",  # to deny, not "dement"
     "Das Spital hat die Offerte für gut befunden",  # the verb, not "Befunden"
     "Termine der Klinik-IT: Wartungsfenster am Montag",
