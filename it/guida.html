@@ -428,8 +428,11 @@ save_history = false</code></pre>
 
       <section id="aggiornare">
         <h2>Aggiornare e disinstallare</h2>
-<pre><code><span class="p">$ </span>brew update && brew upgrade veilo   <span class="c"># nuova versione</span>
+<pre><code><span class="p">$ </span>brew update                                 <span class="c"># cercare una nuova versione</span>
+<span class="p">$ </span>brew upgrade --formula rudini/hybrid/veilo  <span class="c"># backend</span>
+<span class="p">$ </span>brew upgrade --cask rudini/hybrid/veilo     <span class="c"># app</span>
 <span class="p">$ </span>brew uninstall --zap --cask veilo  <span class="c"># disinstallare, incluse impostazioni e registro</span></code></pre>
+        <p>Il backend e l’app sono due pacchetti, perciò servono due comandi. Poi esca da Veilo con ⌘Q e lo riapra.</p>
         <p>Senza <code>--zap</code> impostazioni, registro e cronologia vengono conservati. I modelli scaricati si trovano nella cache di Hugging Face, in <code>~/.cache/huggingface</code>.</p>
       </section>
 
@@ -437,6 +440,7 @@ save_history = false</code></pre>
         <h2>Limiti</h2>
         <ul>
           <li><b>Il controllo può lasciarsi sfuggire qualcosa.</b> Ciò che non riconosce come privato va all’IA online senza modifiche. Per questo esistono «Sostituisci sempre», l’approvazione prima dell’invio e «Solo locale».</li>
+          <li><b>Le indicazioni innocue restano leggibili</b>, per esempio gli orari, gli orari dei treni, i numeri di assistenza o le note legali di un’azienda. Anche un orario può rivelare qualcosa nel contesto, per esempio nel caso di una visita medica. Controlli questi testi prima dell’invio o usi «Solo locale».</li>
           <li><b>I nomi di aziende note restano leggibili</b> quando li digita lei stessa, altrimenti la ricerca sul web non troverebbe nulla. Lo stesso vale per i nomi che ha autorizzato.</li>
           <li><b>Anche un altro dispositivo legge i file</b> se il modello locale non gira sul suo Mac.</li>
           <li><b>Il servizio online</b> vede i segnaposto e tutto ciò che non è stato sostituito, e lo conserva secondo le proprie regole.</li>

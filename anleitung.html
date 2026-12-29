@@ -428,8 +428,11 @@ save_history = false</code></pre>
 
       <section id="aktualisieren">
         <h2>Aktualisieren und entfernen</h2>
-<pre><code><span class="p">$ </span>brew update && brew upgrade veilo   <span class="c"># neue Version</span>
+<pre><code><span class="p">$ </span>brew update                                 <span class="c"># neue Version suchen</span>
+<span class="p">$ </span>brew upgrade --formula rudini/hybrid/veilo  <span class="c"># Backend</span>
+<span class="p">$ </span>brew upgrade --cask rudini/hybrid/veilo     <span class="c"># App</span>
 <span class="p">$ </span>brew uninstall --zap --cask veilo  <span class="c"># entfernen, samt Einstellungen und Protokoll</span></code></pre>
+        <p>Backend und App sind zwei Pakete, darum zwei Befehle. Beenden Sie Veilo danach mit ⌘Q und öffnen Sie es neu.</p>
         <p>Ohne <code>--zap</code> bleiben Einstellungen, Protokoll und Verlauf erhalten. Die heruntergeladenen Modelle liegen im Cache von Hugging Face unter <code>~/.cache/huggingface</code>.</p>
       </section>
 
@@ -437,6 +440,7 @@ save_history = false</code></pre>
         <h2>Grenzen</h2>
         <ul>
           <li><b>Die Prüfung kann etwas übersehen.</b> Was sie nicht als privat erkennt, geht unverändert an die Online-KI. Darum gibt es «Immer ersetzen», die Freigabe vor dem Senden und «Nur lokal».</li>
+          <li><b>Harmlose Angaben bleiben lesbar</b>, etwa Uhrzeiten, Fahrpläne, Hotlines oder das Impressum einer Firma. Auch eine Uhrzeit kann im Zusammenhang etwas verraten, zum Beispiel bei einem Arzttermin. Prüfen Sie solche Texte vor dem Senden oder verwenden Sie «Nur lokal».</li>
           <li><b>Bekannte Firmennamen bleiben lesbar</b>, wenn Sie sie selbst tippen, sonst fände die Websuche nichts. Ebenso Namen, die Sie freigegeben haben.</li>
           <li><b>Ein fremdes Gerät liest mit</b>, wenn das lokale Modell nicht auf Ihrem Mac läuft.</li>
           <li><b>Der Online-Dienst</b> sieht die Platzhalter und alles, was nicht ersetzt wurde, und behält es nach seinen eigenen Regeln.</li>

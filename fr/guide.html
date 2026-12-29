@@ -428,8 +428,11 @@ save_history = false</code></pre>
 
       <section id="mise-a-jour">
         <h2>Mettre à jour et désinstaller</h2>
-<pre><code><span class="p">$ </span>brew update && brew upgrade veilo   <span class="c"># nouvelle version</span>
+<pre><code><span class="p">$ </span>brew update                                 <span class="c"># chercher une nouvelle version</span>
+<span class="p">$ </span>brew upgrade --formula rudini/hybrid/veilo  <span class="c"># backend</span>
+<span class="p">$ </span>brew upgrade --cask rudini/hybrid/veilo     <span class="c"># app</span>
 <span class="p">$ </span>brew uninstall --zap --cask veilo  <span class="c"># désinstaller, réglages et journal compris</span></code></pre>
+        <p>Le backend et l’app sont deux paquets, d’où les deux commandes. Quittez ensuite Veilo avec ⌘Q et rouvrez-le.</p>
         <p>Sans <code>--zap</code>, les réglages, le journal et l’historique sont conservés. Les modèles téléchargés se trouvent dans le cache de Hugging Face, sous <code>~/.cache/huggingface</code>.</p>
       </section>
 
@@ -437,6 +440,7 @@ save_history = false</code></pre>
         <h2>Limites</h2>
         <ul>
           <li><b>Le contrôle peut laisser passer quelque chose.</b> Ce qu’il ne reconnaît pas comme privé part tel quel vers l’IA en ligne. C’est pourquoi il existe «&nbsp;Toujours remplacer&nbsp;», la validation avant l’envoi et «&nbsp;Local uniquement&nbsp;».</li>
+          <li><b>Les indications anodines restent lisibles</b>, par exemple les heures, les horaires de train, les numéros d’assistance ou les mentions légales d’une entreprise. Même une heure peut révéler quelque chose selon le contexte, par exemple pour un rendez-vous médical. Vérifiez ces textes avant l’envoi ou utilisez «&nbsp;Local uniquement&nbsp;».</li>
           <li><b>Les noms d’entreprises connues restent lisibles</b> lorsque vous les tapez vous-même, sinon la recherche sur le Web ne trouverait rien. Il en va de même des noms que vous avez autorisés.</li>
           <li><b>Un autre appareil lit aussi</b> si le modèle local ne tourne pas sur votre Mac.</li>
           <li><b>Le service en ligne</b> voit les marqueurs et tout ce qui n’a pas été remplacé, et le conserve selon ses propres règles.</li>
