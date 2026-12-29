@@ -575,6 +575,38 @@ _SENSITIVE_HEALTH = re.compile(
     r"[A-TV-Z]\d{2}\.\d{1,2})\b",
     re.IGNORECASE,
 )
+# One is enough: treatment for an addiction, and records or events that are always about one person.
+_HEALTH_SINGLE = re.compile(
+    r"\b(?:Sucht(?:beratung|therapie|klinik|fachstelle|behandlung|krank|problem)\w*|"
+    r"(?:Drogen|Alkohol|Medikamenten|Spiel)(?:sucht|süchtig\w*|entzug\w*)|Drogenabhängig\w*|Alkoholiker\w*|"
+    r"Entzugsklinik\w*|Methadon\w*|HIV-positiv\w*|Fehlgeburt\w*|Krebsdiagnose\w*|"
+    r"Patienten(?:akte|dossier|verfügung)\w*|Operationsbericht\w*|Laborbefund\w*|"
+    r"addiction\s+counsel\w*|rehab\s+clinic|miscarriage|consultation\s+addiction\w*|fausse\s+couche|"
+    r"aborto\s+spontaneo)\b",
+    re.IGNORECASE,
+)
+_CARER = (r"(?:Psychiat\w*|Psycholog\w*|Psychotherap\w*|Therapeut\w*|Therapie\w*|Onkolog\w*|Gynäkolog\w*|"
+          r"Frauen[aä]rzt\w*|Urolog\w*|Neurolog\w*|Kardiolog\w*|Dermatolog\w*|Haus[aä]rzt\w*|[AÄ]rzt\w*|"
+          r"Zahn[aä]rzt\w*|Spital|Klinik|Arztpraxis|Schwangerschaftsberatung|"
+          r"psychiatrist|therapist|oncologist|gyna?ecologist|psychiatre|psychologue|gynécologue|oncologue|"
+          r"psichiatra|psicologo|ginecologo|oncologo)")
+_HEALTH_APPOINTMENT = re.compile(
+    rf"\b(?:Termin|Sprechstunde|appointment|rendez-vous|appuntamento)\b[^\n.!?]{{0,50}}\b{_CARER}\b|"
+    rf"\b{_CARER}[- ]?termin\b|\bArzttermin\w*",
+    re.IGNORECASE,
+)
+# Counted together with _SENSITIVE_HEALTH: two different ones are needed. "Sucht" only as a noun, not "sucht" (seeks).
+_HEALTH_MORE = re.compile(
+    r"\b(?:Diagnosen|Befunde[ns]?|Therapien|Patient(?:en|innen)|Spit[aä]l\w+|Haus[aä]rzt\w*|Krankschreibungen|"
+    r"krankgeschrieben\w*|arbeitsunfähig\w*|Arztzeugnis\w*|Medikament\w*|(?-i:Sucht)|süchtig\w*|Krebs|Tumor\w*|"
+    r"Onkolog\w*|Metastas\w*|Diabet\w*|Epileps\w*|Demenz|dement\w*|Alzheimer|Parkinson|Multiple\s+Sklerose|"
+    r"Hepatitis|Asthma|Burn-?out|Angststörung\w*|Panikattacke\w*|Essstörung\w*|Magersucht|Bulimie|ADHS|Autis\w*|"
+    r"Borderline|bipolar\w*|Belastungsstörung\w*|Psycholog\w*|schwanger\w*|Abtreibung\w*|Gynäkolog\w*|"
+    r"Geschlechtskrankheit\w*|Klinik(?:en)?|Rehabilitation|Invalidität|Behinderung\w*|Pflegeheim|Spitex|"
+    r"cancer|tumou?r|epilep\w*|dementia|pregnan\w*|patients?|patiente|"
+    r"grossesse|enceinte|gravidanza|incinta|tumore|paziente)\b",
+    re.IGNORECASE,
+)
 _SENSITIVE_FINANCE = re.compile(
     r"\b(?:Bruttolohn|Nettolohn|AHV-Beitrag|BVG-Beitrag|ALV-Beitrag|Quellensteuer|"
     r"Steuerbares\s+Einkommen|Steuerbares\s+Vermögen|Sozialhilfe|IV-Rente|Betreibungsregister|"
@@ -603,13 +635,14 @@ _SENSITIVE_LEGAL = re.compile(
 def sensitive_category(text: str) -> bool:
     """Detect special-category personal data (Art. 5 lit. c revDSG / Art. 9 DSGVO: health, salary/tax,
     social security, criminal/legal records) even when no person name or ID was detected."""
-    if _SENSITIVE_SINGLE.search(text):
+    if any(rx.search(text) for rx in (_SENSITIVE_SINGLE, _HEALTH_SINGLE, _HEALTH_APPOINTMENT)):
         return True
     for rx in (_SENSITIVE_HEALTH, _SENSITIVE_FINANCE, _SENSITIVE_LEGAL, _SENSITIVE_BELIEF):
         hits = {m.group().casefold() for m in rx.finditer(text)}
         if len(hits) >= 2:
             return True
-    return False
+    # The same word in singular and plural ("Diagnose", "Diagnosen") is one hint, not two
+    return len({m.group().casefold()[:6] for rx in (_SENSITIVE_HEALTH, _HEALTH_MORE) for m in rx.finditer(text)}) >= 2
 
 
 def company_imprint(text: str, hard: list[Span], eff: list[Span]) -> bool:
