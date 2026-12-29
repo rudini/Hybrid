@@ -24,6 +24,12 @@ Im Zweifel ersetzen. Ein privater Wert zu viel in der Cloud wiegt schwerer als h
 
 ## Regeln für den Code
 - Nur Funktionen und Konstanten. Hilfsnamen beginnen mit `_`. Höchstens 160 Zeilen insgesamt.
+- Das Limit zählt jede Zeile des Codeblocks, auch Leerzeilen, Kommentare und Docstrings. Längerer Code wird ungeprüft
+  verworfen, die Runde ist dann verloren. Zähle deshalb vor der Antwort nach und ziele auf höchstens 145 Zeilen.
+- Ist der aktuelle Code dafür zu lang, schaffe im selben Versuch zuerst Platz: gleiche Schritte mehrerer
+  Hilfsfunktionen in eine gemeinsame ziehen, ähnliche Muster zusammenlegen, Leerzeilen und entbehrliche Kommentare
+  streichen. Zeilen bleiben höchstens 120 Zeichen lang. Kürze nie, indem du eine Schutzbedingung weglässt.
+- Reicht der Platz trotzdem nicht, ersetze eine Regel mit wenig Wirkung durch eine allgemeinere, die mehr abdeckt.
 - Keine Importe. `re` steht bereit, dazu `Span`, `column_spans`, `company_imprint`, `counts`, `has_org_legal`,
   `public_contact`, `sensitive_category`, `split_long` und einfache eingebaute Funktionen (len, any, sorted …).
 - Die mit `_` beginnenden Namen aus core.py sind nur zum Lesen da, du kannst sie nicht aufrufen.
