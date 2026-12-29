@@ -169,12 +169,18 @@ assert not stays_readable(imprint + "\nAnna Keller", "Rebweg 4", "private_addres
 assert all(h in clean(imprint, regex_spans(imprint), [])[0] for h in regex_spans(imprint)
            if h[2] not in ("private_phone", "private_email"))
 # many hits in a large text, also on one single line: the work per hit must not grow with the text
-for sep in ("\n", " "):
-    row = "Termin 13.3.2027 im Werk, Position 12 geliefert und geprüft" + sep
-    big, rows = row * 8000, [(i * len(row) + 7, i * len(row) + 16, "private_date") for i in range(8000)]
-    t0 = time.perf_counter()
-    assert clean(big, [], rows)[1] == rows
-    assert time.perf_counter() - t0 < 3, "clean() is quadratic again"
+for row, value, label, released in (
+        ("Termin 13.3.2027 im Werk, Position 12 geliefert und geprüft", "13.3.2027", "private_date", False),
+        ("Beginn um 14.30 Uhr im Saal, Position 12 geliefert, geprüft", "14.30 Uhr", "private_date", True),
+        ("Sommerfest am 13.6.2026 im Saal, Position 12 ist geliefert", "13.6.2026", "private_date", False),
+        ("IR 36 ab Baden 17.02 Uhr, Gleis 3, der Zug ist pünktlich da", "ab Baden 17.02 Uhr", "private_address", True),
+        ("Arbeitsort: Appenzell, die Stelle ist ab sofort frei, 100 %", "Appenzell", "private_address", True)):
+    for sep in ("\n", " "):
+        big, at, step = (row + sep) * 8000, row.index(value), len(row + sep)
+        rows = [(i * step + at, i * step + at + len(value), label) for i in range(8000)]
+        t0 = time.perf_counter()
+        assert clean(big, [], rows)[1] == ([] if released else rows), row
+        assert time.perf_counter() - t0 < 3, f"clean() is quadratic again: {row}"
 
 # bare company imprints stay cloud-eligible; adding a person or personal email keeps them local
 imp = "Impressum\nMuster Elektro GmbH\nIndustriestrasse 56\n3600 Thun\nTelefon 044 510 37 84\ninfo@muster-elektro.ch\nUID CHE-883.442.581"

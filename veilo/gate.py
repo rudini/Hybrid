@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+from bisect import bisect_left
 from pathlib import Path
 
 from .core import SOFT_LABELS, Span, column_spans, company_imprint, counts, has_org_legal, public_contact, regex_spans, sensitive_category, split_long
@@ -213,32 +214,52 @@ _BEFORE_EVENT_DATE = re.compile(
     r"(?:\b[Ww]ir suchen (?:per|ab)(?: dem)?|\b(?:Sommer|Herbst|Winter|Frühlings|Dorf|Quartier|Schul|Stadt)fest (?:am|vom)"
     r"|\bLiefertermin verschiebt sich auf den \d{1,2}\.\d{1,2}\.\d{4}, die (?:Rechnung|Bestellung|Offerte) vom"
     r"|\bLiefertermin(?: verschiebt sich auf den| ist der|:)) (?:" + _DAY + r",? )?$")
-# The checks below run once per hit: test the hit and its close surroundings first, the line (which can be the whole
-# file) last, and never copy the rest of the text.
-def _line_at(text: str, s: int, e: int) -> str:
-    end = text.find("\n", e)
-    return text[text.rfind("\n", 0, s) + 1:end if end >= 0 else len(text)]
+class _Lines:
+    """What the exceptions ask about the line around a hit. Each line is searched once, however many hits it holds:
+    a line can be the whole file."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.breaks = [m.start() for m in re.finditer("\n", text)]
+        self.seen: dict[tuple[int, int], frozenset[str]] = {}
+        self.counts: dict[str, int] = {}
+
+    def about(self, s: int, e: int) -> frozenset[str]:
+        """The hints on the line or lines that hold text[s:e]."""
+        i, j = bisect_left(self.breaks, s), bisect_left(self.breaks, e)
+        if (i, j) not in self.seen:
+            line = self.text[self.breaks[i - 1] + 1 if i else 0:self.breaks[j] if j < len(self.breaks) else len(self.text)]
+            self.seen[i, j] = frozenset(name for name, pattern in _LINE_HINTS.items() if pattern.search(line))
+        return self.seen[i, j]
+
+    def count(self, value: str) -> int:
+        if value not in self.counts:
+            self.counts[value] = self.text.count(value)
+        return self.counts[value]
+
+
+_LINE_HINTS = {"life": _LIFE_EVENT, "home": _HOME_HINT, "street": _STREET_LIKE, "stop_time": _HAS_STOP_TIME,
+               "transit": _TRANSIT_LINE, "town": re.compile(r"\b\d{4,5}\s+[A-ZÄÖÜ]")}
+
+
 def _trim(text: str, s: int, e: int) -> tuple[int, str]:
     """(start, value) without the blanks and punctuation around the hit."""
     return s + len(text[s:e]) - len(text[s:e].lstrip()), text[s:e].strip().rstrip(" .,;")
-def _homelike(value: str, line: str) -> bool:
-    return bool(_STREET_LIKE.search(value) or _HOME_HINT.search(line) or re.search(r"\b\d{4,5}\s+[A-ZÄÖÜ]", line))
-def _time_without_date(text: str, s: int, e: int) -> bool:
+def _time_without_date(text: str, s: int, e: int, lines: _Lines) -> bool:
     value = text[s:e].strip(" \t\n,;")
     if _CLOCK.fullmatch(value) or (value and _CLOCK.fullmatch(value + " Uhr") and re.match(r"\s*Uhr\b", text[e:e + 8])):
         fits = s == 0 or not (text[s - 1].isdigit() or text[s - 1] in ".:/-")
     else:
         fits = re.fullmatch(_DAY, value) and _BEFORE_WEEKDAY.search(text[max(0, s - 12):s])
-    return bool(fits) and not _LIFE_EVENT.search(_line_at(text, s, e))
-def _event_date(text: str, s: int, e: int) -> bool:
+    return bool(fits) and "life" not in lines.about(s, e)
+def _event_date(text: str, s: int, e: int, lines: _Lines) -> bool:
     s, value = _trim(text, s, e)
     end = s + len(value)
     if (not _FULL_DATE.fullmatch(value) or not _BEFORE_EVENT_DATE.search(text[max(0, s - 80):s])
-            or re.match(r"[ .]?\d", text[end:end + 2]) or text.count(value) != 1):
+            or re.match(r"[ .]?\d", text[end:end + 2]) or lines.count(value) != 1):
         return False
-    line = _line_at(text, s, e)
-    return not _LIFE_EVENT.search(line) and not _HOME_HINT.search(line)
-def _timetable_entry(text: str, s: int, e: int) -> bool:
+    return not {"life", "home"} & lines.about(s, e)
+def _timetable_entry(text: str, s: int, e: int, lines: _Lines) -> bool:
     s, value = _trim(text, s, e)
     if not value or counts(value, "private_address"):
         return False
@@ -251,21 +272,21 @@ def _timetable_entry(text: str, s: int, e: int) -> bool:
                 and (_HAS_STOP_TIME.search(value) or time_next))
     if not fits:
         return False
-    line = _line_at(text, s, e)
-    return bool(_HAS_STOP_TIME.search(line) and _TRANSIT_LINE.search(line)) and not _homelike(value, line)
-def _train_stop(text: str, s: int, e: int, label: str) -> bool:
+    hints = lines.about(s, e)
+    return {"stop_time", "transit"} <= hints and not {"home", "town"} & hints and not _STREET_LIKE.search(value)
+def _train_stop(text: str, s: int, e: int, label: str, lines: _Lines) -> bool:
     if label not in ("account_number", "private_date", "private_person"):
         return False
     start, value = _trim(text, s, e)
     fits = (re.fullmatch(_TRAIN, value) and _DEPARTURE.match(text, start + len(value))
             if label == "account_number" else re.fullmatch(_PLACE + r"(?: " + _STOP_TIME + r")?", value)
             and _BEFORE_STATION.search(text[max(0, start - 80):start]))
-    return bool(fits) and _timetable_entry(text, s, e) and not _LIFE_EVENT.search(_line_at(text, start, e))
+    return bool(fits) and _timetable_entry(text, s, e, lines) and "life" not in lines.about(start, e)
 def _names_somebody(text: str, hits: list[Span]) -> bool:
     return any(counts(text[s:e], label) if label in ("private_person", "private_address")
                else label in ("private_email", "private_phone") and not public_contact(text[s:e], label)
                for s, e, label in hits)
-def _public_place(text: str, s: int, e: int) -> bool:
+def _public_place(text: str, s: int, e: int, lines: _Lines) -> bool:
     s, value = _trim(text, s, e)
     if not re.fullmatch(_PLACE, value) or re.match(r"[\s,]*\d", text[e:e + 6]):
         return False
@@ -273,8 +294,8 @@ def _public_place(text: str, s: int, e: int) -> bool:
     public = _BEFORE_PUBLIC_PLACE.search(before)
     if not public and not (_BEFORE_NEWS_PLACE.search(before) and re.match(r" mit[.,]", text[end:end + 5])):
         return False
-    line = _line_at(text, s, e)
-    return not _homelike(line, line) and bool(public or not _LIFE_EVENT.search(line))
+    hints = lines.about(s, e)
+    return not {"home", "street", "town"} & hints and bool(public or "life" not in hints)
 def _follows(text: str, s: int, e: int, shape: re.Pattern, before: re.Pattern) -> bool:
     s, value = _trim(text, s, e)
     end = s + len(value)
@@ -309,7 +330,7 @@ def clean(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], l
     col = column_spans(text)
     col_hard = [h for h in col if h[2] == "account_number"]
     hits = hard + merged + col
-    imprint = _IMPRINT.search(text)
+    imprint, lines = _IMPRINT.search(text), _Lines(text)
     # An AHV number, card, account or secret points to somebody just as a name does.
     personal = (any(h[2] not in SOFT_LABELS for h in hard + col_hard) or any(h[2] == "secret" for h in hits)
                 or _names_somebody(text, hits))
@@ -322,9 +343,9 @@ def clean(text: str, hard: list[Span], found: list[Span]) -> tuple[list[Span], l
         if label == "private_person" and left_mid and not right_mid and (s == 1 or not text[s - 2].isalpha()):
             s -= 1
         if _released(text, (s, e, label), hits, personal, imprint) or not left_mid and not right_mid and (
-                label == "private_date" and (_time_without_date(text, s, e) or not personal and _event_date(text, s, e))
-                or label == "private_address" and (_timetable_entry(text, s, e) or not personal and _public_place(text, s, e))
-                or _train_stop(text, s, e, label)):
+                label == "private_date" and (_time_without_date(text, s, e, lines) or not personal and _event_date(text, s, e, lines))
+                or label == "private_address" and (_timetable_entry(text, s, e, lines) or not personal and _public_place(text, s, e, lines))
+                or _train_stop(text, s, e, label, lines)):
             continue
         out.append((s, e, label))
     kept = [h for h in hard if h[2] not in ("private_phone", "private_email") or not _released(text, h, hits, personal, imprint)]
