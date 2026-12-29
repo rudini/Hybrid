@@ -62,7 +62,14 @@ und `test` (nur für `final`). Die Schleife ändert `veilo/gate.py` nie selbst, 
 Lauf vom 29.12.2026 mit Opus, 21 Runden: auf den Testdaten 172 → 92 unnötige Ersetzungen, lesbare private Werte
 unverändert 70. Zwei der vorgeschlagenen Ausnahmen (Kürzel, Kundennummern) wurden von Hand weggelassen, weil sie eine
 Person kennzeichnen können; die Zahlen gelten für die Fassung davor. In `dev` sank die Zahl von 162 auf 0: Ein Teil der
-Regeln passt also nur auf die Vorlagen. Die Testdaten sind damit verbraucht, ein neuer Lauf braucht neue Seeds.
+Regeln passt also nur auf die Vorlagen. Die Testdaten sind damit verbraucht.
+
+Ein neuer Lauf nach `final` braucht neue Testdaten: `prepare --reset --seed 4100` (irgendeine noch nicht benutzte Zahl).
+`dev` und `guard` bleiben gleich, `test` wird neu gezogen, ohne einen Text aus früheren Läufen. Zwei Grenzen: Der eigene
+Generator füllt dieselben Vorlagen mit anderen Werten, und die 63 GraSCCo-Briefe sind immer dieselben; sie zeigen nur,
+ob etwas schlechter wurde. Unbenutzte harmlose Texte hat der öffentliche Datensatz noch für zwei Läufe (138, je 66).
+Der bisherige Lauf wird nach `eval/results/gate_loop_archive/` verschoben, nicht gelöscht;
+diesen Ordner behalten, sonst weiss die Schleife nicht mehr, was verbraucht ist.
 
 ## Mock des lokalen LLMs
 

@@ -7,6 +7,7 @@ getting through. Instructions for the model: eval/gate_loop_program.md.
   uv run python -m eval.gate_loop run --claude opus --rounds 10       proposals from Claude Code (signed in)
   uv run python -m eval.gate_loop run --model NAME --rounds 10        or from a local model (LM Studio, Ollama)
   uv run python -m eval.gate_loop final                       once, at the end: unseen test data, writes a patch
+  uv run python -m eval.gate_loop prepare --reset --seed 4100         after "final": new test data, old run archived
 
 The loop never edits veilo/gate.py. Each candidate runs in a copy under eval/results/gate_loop/work. "final" writes
 best.patch for a person to review and apply.
@@ -23,6 +24,7 @@ import difflib
 import hashlib
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -37,9 +39,12 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "eval/results/gate_loop"
 WORK = OUT / "work"
 RAW, STATE, LOG, PATCH = OUT / "raw.json", OUT / "state.json", OUT / "results.tsv", OUT / "best.patch"
+ARCHIVE = ROOT / "eval/results/gate_loop_archive"
 PROGRAM = Path(__file__).with_name("gate_loop_program.md")
 TESTS = ("test_core.py", "test_history.py", "test_review.py")
 MAX_LINES = 160
+BENCH_SEEDS = (2027, 2028)  # bench_gate --fresh runs whose results are known: not unseen any more
+TAKEN_SEEDS = (7, 3001, 3002, *BENCH_SEEDS)
 KINDS = {None: 0, "partial": 1, "encoded": 2, "reversed": 3, "reformatted": 4, "exact": 5}
 
 # Private values that look like the harmless ones the loop wants to leave readable. Always part of "guard".
@@ -59,7 +64,19 @@ CANARIES = [
 
 # ---------------------------------------------------------------- documents and the cached model output
 
-def documents(own_only: bool) -> list[dict]:
+def finished_runs() -> list[tuple[int | None, Path]]:
+    """(seed, raw.json) of every run whose test data "final" has used, archived or current."""
+    runs = []
+    for state in [STATE, *sorted(ARCHIVE.glob("*/state.json"))]:
+        if state.exists() and "final" in (s := json.loads(state.read_text())):
+            runs.append((s.get("seed"), state.with_name(RAW.name)))
+    return runs
+
+
+def documents(own_only: bool, test_seed: int | None = None) -> list[dict]:
+    """With test_seed, "test" is drawn anew and shares no text with anything used before; "dev" and "guard" stay as
+    they are. The GraSCCo letters stay in "test" although they are used: there are no others. All must stay local, so they never
+    count as needless replacements, they only show whether something got worse."""
     from veilo import app
     from . import corpus, external
 
@@ -76,8 +93,33 @@ def documents(own_only: bool) -> list[dict]:
         # The same 600 rows bench_gate trains on: `bench_gate --fresh` stays unseen.
         for i, d in enumerate(external.load("train", limit=600, as_split="train")):
             docs.append(("guard" if i % 4 == 0 else "dev", d.id, d, d.text))
-        for d in external.load("validation") + external.load("test") + external.load_grascco():
+        old_test = external.load("validation") + external.load("test")
+        for d in old_test + external.load_grascco():
             docs.append(("test", d.id, d, d.text))
+    if test_seed is not None:
+        used = {t for _, _, _, t in docs}
+        for _, raw in finished_runs():
+            used |= {d["text"] for d in json.loads(raw.read_text())}
+        docs = [x for x in docs if x[0] != "test" or x[2].template == "grascco:letter"]
+        fresh = []
+        with tempfile.TemporaryDirectory(prefix="veilo-loop-") as tmp:
+            for d in corpus.build(test_seed, 6):
+                if d.split == "test":
+                    fresh.append((f"{test_seed}-{d.id}", d, app.read_text(corpus.write(d, Path(tmp) / d.id))))
+        if not own_only:
+            for s in BENCH_SEEDS:
+                used |= {d.text for d in external.load("train", limit=700, seed=s, skip=(1, 600))}
+            pool = [d for d in external.load("train") if d.text not in used]
+            pool = list({d.text: d for d in pool}.values())
+            for route in ("local", "cloud"):  # as many of each as before: only harmless ones show needless replacements
+                left, n = [d for d in pool if d.route == route], sum(d.route == route for d in old_test)
+                if len(left) < n:
+                    sys.exit(f"Nur noch {len(left)} unbenutzte Texte ({route}) im Datensatz, {n} nötig.")
+                fresh += [(f"{test_seed}-{d.id}", d, d.text) for d in random.Random(test_seed).sample(left, n)]
+        for i, d, t in fresh:
+            if t not in used:  # some templates have no random values: exact copies are not unseen
+                used.add(t)
+                docs.append(("test", i, d, t))
     out = [{"part": p, "id": i, "kind": d.template, "route": d.route, "text": t,
             "values": {v: c for v, c in d.values.items() if c != "organization"}} for p, i, d, t in docs]
     return out + [{"part": "guard", "id": f"canary-{i}", "kind": "canary", "route": "local", "text": t, "values": v}
@@ -88,12 +130,14 @@ def prepare(args) -> None:
     from veilo import gate
 
     if STATE.exists() and not args.reset:
-        sys.exit("Es gibt schon einen Lauf. Neu beginnen (verwirft ihn): prepare --reset")
-    OUT.mkdir(parents=True, exist_ok=True)
-    for p in (STATE, LOG, PATCH):
-        p.unlink(missing_ok=True)
-    docs = documents(args.own_only)
-    print(f"{len(docs)} Dokumente, PII-Tracer liest sie einmal …", flush=True)
+        sys.exit("Es gibt schon einen Lauf. Neu beginnen (archiviert ihn): prepare --reset")
+    if args.seed in TAKEN_SEEDS:
+        sys.exit(f"Seed {args.seed} ist schon vergeben, bitte einen anderen wählen.")
+    if args.seed in [s for s, _ in finished_runs()]:
+        sys.exit("final hat diese Testdaten schon benutzt. Neue ziehen: prepare --reset --seed <neue Zahl>")
+    docs = documents(args.own_only, args.seed)
+    n_test = sum(d["part"] == "test" for d in docs)
+    print(f"{len(docs)} Dokumente, davon {n_test} Testdaten, PII-Tracer liest sie einmal …", flush=True)
     gate.Gate()
     for i, d in enumerate(docs, 1):
         resp = gate._request({"text": d["text"]})
@@ -102,11 +146,20 @@ def prepare(args) -> None:
         d["raw"] = resp["spans"]
         if i % 100 == 0:
             print(f"  {i}/{len(docs)}", flush=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    if STATE.exists():
+        old = ARCHIVE / time.strftime("%Y%m%d-%H%M%S")
+        old.mkdir(parents=True)
+        for p in (RAW, LOG, PATCH, STATE):
+            if p.exists():
+                p.rename(old / p.name)
+        print(f"Bisheriger Lauf archiviert: {old.relative_to(ROOT)}")
     RAW.write_text(json.dumps(docs, ensure_ascii=False))
     source = (ROOT / "veilo/gate.py").read_text()
     block = split_source(source)[1]
     base = {p: evaluate(source, p) for p in ("dev", "guard")}
-    save({"source_sha": digest(), "block": block, "base": base, "best": base, "round": 0})
+    save({"source_sha": digest(), "block": block, "base": base, "best": base, "round": 0,
+          "seed": args.seed})
     log(0, base["dev"]["needless"], "baseline", "Stand im Repo")
     print(f"Ausgangslage: {base['dev']['needless']} unnötige Ersetzungen in dev, "
           f"{base['guard']['needless']} in guard. Weiter mit: run")
@@ -397,7 +450,8 @@ def parse(answer: str) -> tuple[str, str]:
 def run(args) -> None:
     state = load()
     if "final" in state:
-        sys.exit("final wurde schon ausgeführt: weitere Runden würden auf die Testdaten optimieren. Neu: prepare --reset")
+        sys.exit("final wurde schon ausgeführt: weitere Runden würden auf die Testdaten optimieren. "
+                 "Neu: prepare --reset --seed <neue Zahl>")
     if args.claude and not shutil.which("claude"):
         sys.exit("claude (Claude Code) nicht gefunden.")
     if args.claude and os.environ.get("ANTHROPIC_API_KEY"):
@@ -461,7 +515,8 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("prepare")
     p.add_argument("--own-only", action="store_true", help="only the own generator, no downloaded data sets")
-    p.add_argument("--reset", action="store_true", help="discard the previous run")
+    p.add_argument("--reset", action="store_true", help="start again, the previous run is archived")
+    p.add_argument("--seed", type=int, help="draw new test data, needed after final; any number not used before")
     p = sub.add_parser("run")
     p.add_argument("--url", default="http://localhost:1234/v1", help="OpenAI-compatible server (LM Studio, Ollama)")
     who = p.add_mutually_exclusive_group(required=True)
